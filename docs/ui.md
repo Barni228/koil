@@ -29,10 +29,20 @@
   doesn't show them. Their defaults (Cmd+0, `:set fs&`) are the saved values
   (vim's `default*` properties are bound to `settings`), not Koil's defaults.
   Koil's own options (`:set hidden`, `gitignore`, `regex`, `sort`,
-  `sortreverse`) aren't saved, and start off (sorted by name). Start in
+  `sortreverse`) aren't saved, and start off (sorted by name). `:settings`
+  takes `:set`'s arguments for the saved ones, as the window changes them
+  (`vim.savedSettings`, main.qml's `savedOptions`): vim's that are saved,
+  and the window's others as options of its own (`theme`, `confirm`,
+  `startdir`, and `shellenv` on macOS, as the window has it), but the
+  shortcuts. `fs?` shows the saved value and `fs+=2` adds to it, not to the
+  one in use, and `&` is Koil's own default (the window's `defaults()`), as
+  its reset buttons are. An option it doesn't save is an error that says
+  `:set` has it, rather than a change that's quietly lost at quitting, and
+  a setting of its own is one to `:set`, which says `:settings` has it.
+  Alone, it opens the window (Space ,). Start in
   (`startDir`, empty for the home dir) is only read at
   startup, with no path on the command line, so the Settings window writes
-  it to `settings` alone. It's a dir or pattern as the path field takes it,
+  it to `settings` alone, and so does `changeSetting`. It's a dir or pattern as the path field takes it,
   read from the home dir (`Document.startDir`), so it can't open a file;
   the folder button puts a picked one in with `~` (not on the web, whose
   picker gives no paths: see docs/platform.md, Web). The color scheme sets `Application.styleHints.colorScheme` (Qt 6.8+), which

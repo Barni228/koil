@@ -141,7 +141,7 @@ function sections(help) {
                 "sidescrolloff", "siso", "hidden", "hid",
                 "gitignore", "ignore", "regex", "re", "sort", "sortreverse", "sr", "dirsfirst", "df", "colors"],
             intro: "`:set` alone lists the options that aren't at their default. Several can be set at "
-                + "once: `:set nu rnu fs=18`.",
+                + "once: `:set nu rnu fs=18`. They last until Koil quits; `:settings` saves them (see `:h settings`).",
             rows: [
                 ["`fontsize`  `fs`", "Font size in pixels, 6 to 72. Default 16."],
                 ["`guifont`  `gfn`", "An installed monospaced font. Default `" + defaultFontFamily
@@ -208,7 +208,27 @@ function sections(help) {
                 ["`:set gfn&`  `:set gfn=`", "Back to the font in Settings."]
             ],
             note: "Zoom and `:set` last until Koil quits. Settings (`" + cmdKey + ",`) holds what Koil "
-                + "starts with and `&` goes back to."
+                + "starts with and `&` goes back to, which `:settings` sets too."
+        },
+        {
+            title: "Saved settings (:settings)",
+            tags: ["settings", ":settings", "sett", ":sett", "saved", "theme", "startdir", "shellenv"],
+            intro: "`:settings` takes what `:set` does, but for the settings Koil saves and starts with (those "
+                + "Settings shows), and uses them now too: `:settings fs=15 nowrap theme=dark`. `fs?` shows "
+                + "the saved one, and `&` goes back to Koil's own default. Alone, it opens Settings (`Space ,`). "
+                + "Only `:set` has `sidescrolloff`, `hidden`, `gitignore`, `regex`, `sort` and `sortreverse`, "
+                + "which aren't saved.",
+            rows: [
+                ["`fontsize`  `guifont` …", "The other options, as `:set` takes them (see `:h set`)."],
+                ["`theme`", "`system` (the system's), `light` or `dark`. Default `system`."],
+                ["`confirm`", "When applying asks first: `always`, `deleting` (when it would delete something) "
+                    + "or `never`. Default `always`."],
+                ["`startdir`", "The folder Koil lists when it's opened without one, written as in the path field "
+                    + "(a pattern works too), from the next start: `:settings startdir=~/src`. Empty (the "
+                    + "default) for your home folder."],
+                ...(isMac ? [["`shellenv`", "Shell commands (`:!`) get the environment your shell has in a "
+                    + "terminal, `.zshrc`'s too. Default off."]] : [])
+            ]
         },
         {
             title: "Commands",
@@ -246,7 +266,7 @@ function sections(help) {
                     + "clears it (`d` the picked ones). Its other keys are any list's: see `:h pick`."],
                 ["`:apply`  `:open` …", "Each key starting with `Space`, and `K`, is a command too, for a "
                     + "shortcut or `koil -c` to say what it does: `:apply`, `:confirm apply`, `:undolist`, "
-                    + "`:reveal`, `:open`, `:openwith`, `:shortcuts` and `:info` (see `:h space`)."],
+                    + "`:reveal`, `:open`, `:openwith`, `:shortcuts`, `:settings` and `:info` (see `:h space`)."],
                 ["`:norm keys`", "Press keys, as a macro does, like `:norm gss` (keys such as `<CR>` and `<Esc>` "
                     + "written as in a shortcut: see `:h keynames`). With a range, on each line, from its start (`:%norm A;`). "
                     + "`:norm!` leaves your shortcuts out."],
@@ -668,9 +688,10 @@ function sections(help) {
         },
         {
             title: "Keys starting with Space",
-            tags: ["space", "<space>", "leader", "undolist", "undol"],
+            tags: ["space", "<space>", "leader", "undolist", "undol", ":settings", ":sett"],
             intro: "Koil's own, in the listing and the path field. In a file, `Space Space` saves, `Space r`, "
-                + "`Space o` and `Space O` take the file, and `Space q` works everywhere, in visual mode too. Each is "
+                + "`Space o` and `Space O` take the file, and `Space q` and `Space ,` work everywhere, `Space q` in "
+                + "visual mode too. Each is "
                 + "a command too, which does the same wherever the keys do something (`:apply` in a file "
                 + "saves), so a shortcut or `koil -c` can say what it does: `koil ~/src -c undolist`.",
             rows: [
@@ -684,11 +705,13 @@ function sections(help) {
                 ["`Space O`  `:openwith`", "Open it with an app picked from those that can, or with "
                     + "`:openwith app`, the app of that name, listed or not (see `:h openwith`)."],
                 ["`Space q`  `:shortcuts`", "List your shortcuts, and the built-in ones (see `:h shortcuts`)."],
+                ["`Space ,`  `:settings`", "Open Settings, as `" + cmdKey + ",` does. `:settings fs=15` sets "
+                    + "one (see `:h settings`)."],
                 ["`Space i`  `Space I`  `Space e`", "In a browser: import files or a folder, or export (see "
                     + "`:h import`)."]
             ],
             note: "Shortcuts of yours can start with `Space` too, like `Space c`. The commands can be cut "
-                + "short, as vim's: `:ap`, `:undol`, `:rev`, `:o`, `:openw`, `:sho`, `:imp`, `:exp`."
+                + "short, as vim's: `:ap`, `:undol`, `:rev`, `:o`, `:openw`, `:sho`, `:sett`, `:imp`, `:exp`."
         },
         {
             title: "Ctrl keys",
@@ -746,7 +769,7 @@ function sections(help) {
         },
         {
             title: "Other keys",
-            tags: ["keys", "other", "zoom", "settings", "undo", "word", "=", "==", "g=", "g==", "indent", "reindent",
+            tags: ["keys", "other", "zoom", "undo", "word", "=", "==", "g=", "g==", "indent", "reindent",
                 "Y", "startofline", "sol", "nostartofline", "column"],
             rows: [
                 ["`Y`", "Yank to the line's end, as `y$` (and as Neovim's), like `D` and `C`. Vim's yanks "
@@ -772,9 +795,10 @@ function sections(help) {
                     "Undo and redo, like `u` and `Ctrl-R`."],
                 [isMac ? "`⌘+`  `⌘-`  `⌘0`" : "`Ctrl+=`  `Ctrl+-`  `Ctrl+0`",
                     "Zoom in, out, or back to the Settings size."],
-                ["`" + cmdKey + ",`", "Settings: font, line numbers, syntax colors, word wrap, whitespace in "
+                ["`" + cmdKey + ",`  `Space ,`", "Settings: font, line numbers, syntax colors, word wrap, whitespace in "
                     + "selection, theme, folders first, when applying asks, start dir, shell and more. The "
-                    + "pointer on a setting's name shows what it does."]
+                    + "pointer on a setting's name shows what it does. `:settings` sets them too (see "
+                    + "`:h settings`)."]
             ]
         },
         {

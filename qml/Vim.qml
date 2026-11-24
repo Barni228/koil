@@ -97,6 +97,14 @@ QtObject {
     property string shell: ""
     property string defaultShell: ""
     property string systemShell: ""
+    // Koil's saved settings, which :settings changes as :set changes the
+    // ones in use (see setOptions), or null where there are none: an
+    // object with saves(property), whether it saves that one of `options`;
+    // moreOptions(), its settings that aren't vim's options, as `options`'
+    // entries are (:settings theme=dark); value(property), the saved one;
+    // change(property, value), which saves it and uses it now; and
+    // defaultOf(property), Koil's own default, which & goes back to.
+    property var savedSettings: null
     // Koil's :set hidden, gitignore and regex: show hidden entries, hide
     // what git ignores, and read the path to open as a regex (see Settings
     // in koil-core). The view applies them to the listing.
@@ -7126,6 +7134,10 @@ QtObject {
             // And K, :info.
             { names: /^inf(?:o)?$/, run: (arg, name) => commandKey("K", name) },
             { names: /^sho(?:r|rt|rtc|rtcu|rtcut|rtcuts)?$/, run: (arg, name) => commandKey(" q", name) },
+            // :settings is Space , (not :se, which is :set), and with
+            // arguments, :set for the saved settings.
+            { names: /^sett(?:i|in|ing|ings)?$/, takesArg: true,
+                run: (arg, name) => arg ? setOptions(arg, true) : commandKey(" ,", name) },
             // The web version's: :import! is Space I, a folder, and
             // :export path downloads that path.
             { names: /^imp(?:o|or|ort)?!?$/,
@@ -7311,13 +7323,13 @@ QtObject {
             if (/^conf/.test(name))
                 continue;
             const args = blanks(i);
-            if (/^se/.test(name)) {
+            if (/^set?$|^sett/.test(name)) {
                 // As setOptions reads them.
-                const words = /(?:\\.|\S)+/g;
+                const words = /(?:\\.|\S)+/g, known = optionsFor(/^sett/.test(name));
                 words.lastIndex = args;
                 for (let w; (w = words.exec(line));) {
                     const m = /^(no|inv)?([a-z]+)/.exec(w[0]);
-                    if (m && options.some(o => o.name === m[2] || o.short === m[2]))
+                    if (m && known.some(o => o.name === m[2] || o.short === m[2]))
                         add(w.index, w.index + m[0].length, "option");
                 }
             } else if (/^e(d|di|dit)?!?$/.test(name)) {
@@ -8225,7 +8237,7 @@ QtObject {
         { name: "wrap", property: "wrap", default: defaultWrap },
         { name: "visualwhitespace", short: "vws", property: "visualWhitespace", default: defaultVisualWhitespace },
         { name: "sidescrolloff", short: "siso", property: "sideScrollOff", default: 4, min: 0, max: 999 },
-        { name: "shell", short: "sh", property: "shell", default: defaultShell },
+        { name: "shell", short: "sh", property: "shell", default: defaultShell, blank: systemShell },
         { name: "hidden", short: "hid", property: "showHidden", default: false },
         { name: "gitignore", short: "ignore", property: "gitignore", default: false },
         { name: "regex", short: "re", property: "regex", default: false },
@@ -8234,11 +8246,22 @@ QtObject {
         { name: "dirsfirst", short: "df", property: "dirsFirst", default: defaultDirsFirst }
     ]
 
-    // An option as :set shows it: "  nu", "nonu", "  fs=16" or
-    // "  gfn=Fira Code". An empty shell is the system's.
-    function optionLabel(o) {
-        const value = o.property === "shell" ? shell || systemShell : vim[o.property];
+    // An option as :set shows it, at `value`: "  nu", "nonu", "  fs=16" or
+    // "  gfn=Fira Code". An empty one is its `blank`, if it has one (the
+    // system's shell).
+    function optionLabel(o, value) {
+        if (value === "" && o.blank)
+            value = o.blank;
         return typeof value === "boolean" ? (value ? "  " : "no") + o.name : "  " + o.name + "=" + value;
+    }
+
+    // The options :set takes, or with `saved` :settings: the saved
+    // settings (see savedSettings).
+    function optionsFor(saved) {
+        if (!saved)
+            return options;
+        return savedSettings ? options.filter(o => savedSettings.saves(o.property))
+            .concat(savedSettings.moreOptions()) : [];
     }
 
     // :set with args like "nu", "nonu", "nu!", "invnu", "nu?" or "nu&", for
@@ -8247,17 +8270,32 @@ QtObject {
     // option "gfn=Fira\ Code" (a backslash escapes a space or a backslash,
     // as in vim, and stays before anything else, as in a Windows path;
     // empty is the default) or "sort=size", "gfn", "gfn?" and "gfn&". No
-    // args lists the options that aren't at their default.
-    function setOptions(args) {
+    // args lists the options that aren't at their default. With `saved`,
+    // :settings: the same for the saved settings (see savedSettings), which
+    // it uses now too, where & is Koil's own default; an option it doesn't
+    // save (:set hidden) is an error there, as a setting that's no option
+    // (:settings theme) is here.
+    function setOptions(args, saved) {
         const words = args.match(/(?:\\.|\S)+/g) || [];
-        const shown = [];
+        const shown = [], known = optionsFor(saved);
+        const valueOf = o => saved ? savedSettings.value(o.property) : vim[o.property];
+        const defaultOf = o => saved ? savedSettings.defaultOf(o.property) : o.default;
+        const change = (o, value) => {
+            if (saved)
+                savedSettings.change(o.property, value);
+            else
+                vim[o.property] = value;
+        };
         if (!words.length)
-            shown.push(...options.filter(o => vim[o.property] !== o.default).map(optionLabel));
+            shown.push(...known.filter(o => valueOf(o) !== defaultOf(o)).map(o => optionLabel(o, valueOf(o))));
         for (const w of words) {
             const m = /^(no|inv)?([a-z]+)(?:([!?&])|([-+^]?[=:])(.*))?$/.exec(w);
-            const o = m && options.find(o => o.name === m[2] || o.short === m[2]);
+            const has = list => list.find(o => o.name === m[2] || o.short === m[2]);
+            const o = m && has(known);
             if (!o) {
-                showError("E518: Unknown option: " + w);
+                const other = m && has(optionsFor(!saved));
+                showError((saved ? "E518: Unknown setting: " : "E518: Unknown option: ") + w
+                    + (!other ? "" : saved ? " (not saved: :set " + w + ")" : " (a setting: :settings " + w + ")"));
                 return;
             }
             const prefix = m[1] || "", suffix = m[3] || "", op = m[4] || "";
@@ -8268,45 +8306,46 @@ QtObject {
                 return;
             }
             if (suffix === "?" || (isNumber || isString) && !suffix && !op) {
-                shown.push(optionLabel(o));
+                shown.push(optionLabel(o, valueOf(o)));
             } else if (suffix === "&") {
-                vim[o.property] = o.default;
+                change(o, defaultOf(o));
             } else if (isString && o.values) {
-                const value = m[5].replace(/\\([\\ ])/g, "$1") || o.default;
+                const value = m[5].replace(/\\([\\ ])/g, "$1") || defaultOf(o);
                 if (!o.values.includes(value)) {
                     showError("E474: Invalid argument: " + w + " (" + o.values.join(", ") + ")");
                     return;
                 }
-                vim[o.property] = value;
-            } else if (isString && o.property === "shell") {
-                vim[o.property] = m[5].replace(/\\([\\ ])/g, "$1") || o.default;
+                change(o, value);
+            } else if (isString && o.property !== "fontFamily") {
+                // The shell, or the dir Koil starts in.
+                change(o, m[5].replace(/\\([\\ ])/g, "$1") || defaultOf(o));
             } else if (isString) {
                 const value = m[5].replace(/\\([\\ ])/g, "$1");
                 if (value)
                     fontFamiliesNeeded();
                 const family = value ? fontFamilies.find(f => f.toLowerCase() === value.toLowerCase())
-                    || (fontFamilies.length ? "" : value) : o.default;
+                    || (fontFamilies.length ? "" : value) : defaultOf(o);
                 if (!family) {
                     showError("E596: Invalid font(s): " + w);
                     return;
                 }
-                vim[o.property] = family;
+                change(o, family);
             } else if (op) {
                 if (!/^-?\d+$/.test(m[5])) {
                     showError("E521: Number required after =: " + w);
                     return;
                 }
-                const n = parseInt(m[5], 10), value = vim[o.property];
+                const n = parseInt(m[5], 10), value = valueOf(o);
                 const result = op[0] === "+" ? value + n : op[0] === "-" ? value - n : op[0] === "^" ? value * n : n;
                 if (result < o.min || result > o.max) {
                     showError("E474: Invalid argument: " + w + " (" + o.min + " to " + o.max + ")");
                     return;
                 }
-                vim[o.property] = result;
+                change(o, result);
             } else if (suffix === "!" || prefix === "inv") {
-                vim[o.property] = !vim[o.property];
+                change(o, !valueOf(o));
             } else {
-                vim[o.property] = prefix !== "no";
+                change(o, prefix !== "no");
             }
         }
         if (shown.length)

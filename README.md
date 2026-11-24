@@ -24,6 +24,7 @@ until you apply, and your edits stay while you go through other dirs.
 | `Space O`      | Open it with an app picked from those that can (`:openwith app`: with any app)  |
 | `K`            | Show info about the entry: size, times, permissions, symlink's target, and more |
 | `Space q`      | Your shortcuts: run one, edit them or make one                                  |
+| `Space ,`      | Settings (`Cmd+,` too)                                                          |
 | `!`            | Run a shell command on the entry (`!git add`). `:!cmd` runs any command         |
 | `m`            | Mark lines anywhere, then `d`, `y`, `!` or `A` act on all of them at once       |
 | `:h`           | Show the help (`:h g`: the keys starting with `g`; `:h gJ`: a key)              |
@@ -140,8 +141,9 @@ until you apply, and your edits stay while you go through other dirs.
   a macro you recorded with `q`. A click in the list runs one, also one with
   no keys. Built-in shortcuts can't be changed or taken; the lock button
   shows them under yours.
-- **Settings** (`Cmd+,`): rest the pointer on a setting's name to see what
-  it does.
+- **Settings** (`Cmd+,` or `Space ,`): rest the pointer on a setting's
+  name to see what it does. `:settings` sets them as `:set` sets options,
+  but saved for the next start: `:settings fs=15 nowrap theme=dark`.
 
 ## Install
 
@@ -203,7 +205,7 @@ koil ~/src -c 'norm G'
 The keys starting with `Space` are commands too, for `-c` or a shortcut:
 `:apply` (`Space Space`), `:confirm apply` (`Space a`), `:undolist`
 (`Space u`), `:reveal`, `:open`, `:openwith` (`:openwith code` opens the
-entry with VS Code) and `:shortcuts`.
+entry with VS Code), `:shortcuts` and `:settings`.
 
 To have `koil` in your terminal:
 

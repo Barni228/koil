@@ -296,11 +296,14 @@
   pasted on the cursor's line, or else the path under the cursor, as gf
   takes it, `linkTargetAt`, see Scratchpad). `Space q` lists the user's shortcuts
   (see Shortcuts) everywhere, in visual mode too (`visualCommandKeys`), so
-  the list can run one on the selection. Each Space key is an Ex command
+  the list can run one on the selection, and `Space ,` opens Settings
+  everywhere (normal mode only). Each Space key is an Ex command
   too (in `exCommands`, `Vim.commandKey`), so a shortcut or `-c` can say
   what it does: `:apply` (`:ap`, Space Space), `:confirm apply` (Space a),
   `:undolist` (`:undol`, Space u), `:reveal` (`:rev`), `:open` (`:o`),
-  `:shortcuts` (`:sho`), and `K`'s, `:info` (`:inf`). It looks its keys
+  `:shortcuts` (`:sho`), `:settings` (`:sett`, as `:se` is `:set`; with
+  arguments, `:set` for the saved settings: see Settings), and
+  `K`'s, `:info` (`:inf`). It looks its keys
   up in `commandKeys` and emits
   `keyCommand` as if they were typed, with no count, so it does what they
   do where vim is (`:apply` in a file saves, and so does `:confirm apply`,

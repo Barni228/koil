@@ -253,6 +253,7 @@ ApplicationWindow {
             own(" O", qsTr("Open the entry with an app picked from those that can (in a file, the file)")),
             own("K", qsTr("Show all about the entry: size, times, permissions… (in a file, the file)")),
             own(" q", qsTr("List your shortcuts")),
+            own(" ,", qsTr("Open Settings")),
             ...(web ? [own(" i", qsTr("Import files from your computer into the open dir"), listing),
                 own(" I", qsTr("Import a folder from your computer into the open dir"), listing),
                 own(" e", qsTr("Download the entry (in a file, the file; a dir as a .zip)"))] : []),
@@ -1043,6 +1044,7 @@ ApplicationWindow {
             scratch: () => scratchpad ? leaveFile(false) : openScratch(),
             shell: () => bangLines(count),
             shortcuts: () => openShortcuts(true),
+            settings: () => openSettings(true),
             importFiles: () => importFiles(false),
             importFolder: () => importFiles(true),
             export: () => exportEntry(arg)
@@ -2687,10 +2689,46 @@ ApplicationWindow {
     onColorSchemeChanged: applyColorScheme()
 
     // Saves a setting and uses it now: one of vimSettings, colorScheme,
-    // confirmChanges, shellEnvironment or showOwnShortcuts.
+    // confirmChanges, shellEnvironment or showOwnShortcuts; or startDir,
+    // which only the next start uses.
     function changeSetting(name, value) {
-        (vimSettings.includes(name) ? vim : root)[name] = value;
+        if (vimSettings.includes(name))
+            vim[name] = value;
+        else if (name !== "startDir")
+            root[name] = value;
         settings[name] = value;
+    }
+
+    // The saved settings as :settings changes them (see
+    // Vim.savedSettings): vim's (vimSettings) and the Settings window's
+    // others, but the shortcuts, which their window changes.
+    QtObject {
+        id: savedOptions
+
+        function saves(property) {
+            return root.vimSettings.includes(property);
+        }
+        // The shell environment only on macOS, as in the Settings window.
+        function moreOptions() {
+            const d = settingsWindow.defaults();
+            return [
+                { name: "theme", property: "colorScheme", default: d.colorScheme,
+                    values: settingsWindow.colorSchemes.map(c => c.value) },
+                { name: "confirm", property: "confirmChanges", default: d.confirmChanges,
+                    values: settingsWindow.confirmModes.map(c => c.value) },
+                { name: "startdir", property: "startDir", default: d.startDir, blank: "~" }
+            ].concat(root.macApp ? [{ name: "shellenv", property: "shellEnvironment", default: d.shellEnvironment }]
+                : []);
+        }
+        function value(property) {
+            return settings[property];
+        }
+        function change(property, value) {
+            root.changeSetting(property, value);
+        }
+        function defaultOf(property) {
+            return settingsWindow.defaults()[property];
+        }
     }
 
     // The shortcuts saved as `json` (see shortcuts), leaving out what isn't
@@ -2803,33 +2841,42 @@ ApplicationWindow {
         helpWindow.open(topic);
     }
 
-    // The shortcuts' window. After a key (Space q), once it's up (or a
-    // moment later, if the keys came from a macro): opened while it's
-    // down, its release goes to the window, and macOS's text input, which
-    // watches a held key for its accent menu, logs warnings
-    // ("TSMSendMessageToUIServer: … FAILED").
+    // The shortcuts' window, and Settings. After a key (Space q, Space ,),
+    // once it's up (or a moment later, if the keys came from a macro):
+    // opened while it's down, its release goes to the window, and macOS's
+    // text input, which watches a held key for its accent menu, logs
+    // warnings ("TSMSendMessageToUIServer: … FAILED").
     function openShortcuts(afterKey) {
+        openWindow(shortcutsWindow, afterKey);
+    }
+
+    function openSettings(afterKey) {
+        openWindow(settingsWindow, afterKey);
+    }
+
+    function openWindow(window, afterKey) {
+        windowAfterKey.stop();
         if (afterKey) {
-            shortcutsAfterKey.restart();
+            windowAfterKey.window = window;
+            windowAfterKey.restart();
         } else {
-            shortcutsAfterKey.stop();
-            shortcutsWindow.open();
+            window.open();
         }
     }
 
-    // A key let go in the editor: the shortcuts' window, if Space q waits
-    // for it (see openShortcuts).
+    // A key let go in the editor: the window that waits for it, if one
+    // does (see openShortcuts).
     function keyReleased() {
-        if (shortcutsAfterKey.running) {
-            shortcutsAfterKey.stop();
-            Qt.callLater(openShortcuts, false);
+        if (windowAfterKey.running) {
+            windowAfterKey.stop();
+            Qt.callLater(openWindow, windowAfterKey.window, false);
         }
     }
 
     // The saved settings, which Koil starts with. The Settings window shows
-    // and changes them (along with the ones in use); the zoom and :set change
-    // only the ones in use, until Koil quits, and Cmd+0 or :set fs& goes back
-    // to the saved ones.
+    // and changes them (along with the ones in use), as :settings does (see
+    // savedOptions); the zoom and :set change only the ones in use, until
+    // Koil quits, and Cmd+0 or :set fs& goes back to the saved ones.
     Settings {
         id: settings
 
@@ -3091,6 +3138,7 @@ ApplicationWindow {
             " o": "openInApp",
             " O": "openWith",
             " q": "shortcuts",
+            " ,": "settings",
             "K": "info",
             "-": "parent",
             "[": "goBack",
@@ -3111,6 +3159,7 @@ ApplicationWindow {
         } : {}) : Object.assign({
             "  ": "save",
             " q": "shortcuts",
+            " ,": "settings",
             "!": "shell"
         }, root.filePath ? {
             " r": "reveal",
@@ -3138,6 +3187,7 @@ ApplicationWindow {
         })
         // So Space u in a file says it does nothing there.
         ownKeys: root.ownShortcuts.map(s => s.keys)
+        savedSettings: savedOptions
         // The user's, which are on and have keys, everywhere.
         shortcuts: root.shortcuts.filter(s => s.enabled && s.keys && s.macro).map(root.vimShortcut)
 
@@ -3539,10 +3589,13 @@ ApplicationWindow {
     }
 
     Timer {
-        id: shortcutsAfterKey
+        id: windowAfterKey
+
+        // The window to open (see openShortcuts).
+        property var window: null
 
         interval: 300
-        onTriggered: shortcutsWindow.open()
+        onTriggered: window.open()
     }
 
     footer: StatusLine {
@@ -3603,10 +3656,6 @@ ApplicationWindow {
             typeExCommand("e ");
         else
             folderDialog.open();
-    }
-
-    function openSettings() {
-        settingsWindow.open();
     }
 
     // About Koil: its version (for a bug report) and where it's from, in

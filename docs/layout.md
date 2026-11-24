@@ -160,7 +160,7 @@
   which every such list shares, however it's drawn (a question's, the
   shortcuts to export); `ListSearch.qml`, the line its search is typed on
   (see Lists to pick from).
-- `qml/SettingsWindow.qml`: the Settings window (Cmd+,), which scrolls,
+- `qml/SettingsWindow.qml`: the Settings window (Cmd+,, Space ,), which scrolls,
   and shows what a setting does with the pointer on it (see Settings).
 - `qml/ShortcutsWindow.qml`: the user's shortcuts, listed, edited,
   exported and imported (see Shortcuts).

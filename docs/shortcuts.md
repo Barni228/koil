@@ -76,7 +76,8 @@
   until anything else is done. Neither goes through `Document`'s
   `saveFile` or `openFile`, which would take the file for the one shown
   (`readText`, of 1 MB at most, and `writeText`). `Space q` opens it once the key is up (`openShortcuts`, on the
-  editor's `keyReleased`, or 300 ms later for a macro's keys): opened while
+  editor's `keyReleased`, or 300 ms later for a macro's keys, through
+  `windowAfterKey`, as `Space ,` opens Settings): opened while
   `q` was down, its release went to the new window, and macOS's text input
   (which watches a held key for its accent menu) logged
   "TSMSendMessageToUIServer: … FAILED" up to three times. A window becoming

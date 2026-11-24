@@ -299,6 +299,35 @@ TestCase {
         clipboard: clipboard
     }
 
+    // The saved settings :settings changes (see test_settingsCommand), as
+    // main.qml's: `saved` holds them, and vim's are used at once.
+    QtObject {
+        id: savedStore
+
+        property var saved: ({})
+
+        function saves(property) {
+            return ["fontSize", "number", "wrap", "shell"].includes(property);
+        }
+        function moreOptions() {
+            return [{ name: "theme", property: "colorScheme", default: "system", values: ["system", "light", "dark"] },
+                { name: "startdir", property: "startDir", default: "", blank: "~" }];
+        }
+        function value(property) {
+            return saved[property];
+        }
+        function change(property, value) {
+            const next = Object.assign({}, saved);
+            next[property] = value;
+            saved = next;
+            if (saves(property))
+                vim[property] = value;
+        }
+        function defaultOf(property) {
+            return { fontSize: 13, number: true, wrap: false, shell: "", colorScheme: "system", startDir: "" }[property];
+        }
+    }
+
     Theme {
         id: theme
 
@@ -1702,6 +1731,53 @@ TestCase {
         compare(vim.sort, "size");
         keys(":set sort= nosortreverse<CR>");
         compare([vim.sort, vim.sortReverse], ["name", false]);
+    }
+
+    // :settings sets the saved settings as :set sets the ones in use, and
+    // uses them now: from what's saved, & to Koil's own defaults, with the
+    // settings that aren't vim's options; those it doesn't save are
+    // errors, as are the settings to :set.
+    function test_settingsCommand() {
+        load("a");
+        vim.savedSettings = savedStore;
+        vim.systemShell = "/bin/zsh";
+        savedStore.saved = { fontSize: 15, number: false, wrap: false, shell: "", colorScheme: "system", startDir: "" };
+        vim.fontSize = 20;
+        keys(":settings fs+=2 nu theme=dark<CR>");
+        compare(savedStore.saved.fontSize, 17);
+        compare(vim.fontSize, 17);
+        verify(savedStore.saved.number && vim.number);
+        compare(savedStore.saved.colorScheme, "dark");
+        keys(":sett fs? theme sh?<CR>");
+        compare(vim.message, "  fontsize=17   theme=dark   shell=/bin/zsh");
+        keys(":sett nu! wrap<CR>");
+        verify(!savedStore.saved.number && savedStore.saved.wrap && vim.wrap);
+        keys(":sett fs& nu& theme&<CR>");
+        compare([savedStore.saved.fontSize, savedStore.saved.number, savedStore.saved.colorScheme], [13, true, "system"]);
+        keys(":sett startdir=~/my\\ src<CR>");
+        compare(savedStore.saved.startDir, "~/my src");
+        keys(":sett startdir=<CR>:sett startdir?<CR>");
+        compare(savedStore.saved.startDir, "");
+        compare(vim.message, "  startdir=~");
+        verify(!vim.messageIsError);
+        // :set still changes only the one in use.
+        keys(":set fs=30 nowrap<CR>");
+        compare([vim.fontSize, savedStore.saved.fontSize, savedStore.saved.wrap], [30, 13, true]);
+        keys(":sett hidden<CR>");
+        compare(vim.message, "E518: Unknown setting: hidden (not saved: :set hidden)");
+        keys(":set theme=dark<CR>");
+        compare(vim.message, "E518: Unknown option: theme=dark (a setting: :settings theme=dark)");
+        keys(":sett theme=blue<CR>");
+        compare(vim.message, "E474: Invalid argument: theme=blue (system, light, dark)");
+        keys(":sett bogus<CR>");
+        compare(vim.message, "E518: Unknown setting: bogus");
+        compare(savedStore.saved.colorScheme, "system");
+        // Its options are colored as :set's.
+        compare(vim.commandLineParts(":sett theme=dark hidden").map(p => p.kind), ["command", "option"]);
+        vim.savedSettings = null;
+        vim.systemShell = "";
+        vim.fontSize = vim.defaultFontSize;
+        vim.number = vim.defaultNumber;
     }
 
     // :set syntax, and vim's :syntax on and off.
@@ -3896,6 +3972,7 @@ TestCase {
             " o": "openInApp",
             " O": "openWith",
             " q": "shortcuts",
+            " ,": "settings",
             "K": "info"
         };
         keyCommands.clear();
@@ -3906,11 +3983,13 @@ TestCase {
         keys(":reveal<CR>:rev<CR>");
         keys(":open<CR>:o<CR>");
         keys(":shortcuts<CR>:sho<CR>");
+        // Space , is :settings, cut short to :sett, as :se is :set.
+        keys(":settings<CR>:sett<CR>");
         // K is :info.
         keys(":info<CR>:inf<CR>");
         compare(ran(), [["apply", 0], ["apply", 0], ["applyAsking", 0], ["applyAsking", 0], ["undoApply", 0],
             ["undoApply", 0], ["reveal", 0], ["reveal", 0], ["openInApp", 0], ["openInApp", 0],
-            ["shortcuts", 0], ["shortcuts", 0], ["info", 0], ["info", 0]]);
+            ["shortcuts", 0], ["shortcuts", 0], ["settings", 0], ["settings", 0], ["info", 0], ["info", 0]]);
         compare(vim.message, "");
         // They take no range, nor an argument.
         keys(":2reveal<CR>");
@@ -3921,7 +4000,13 @@ TestCase {
         compare(vim.message, "E492: Not an editor command: a");
         keys(":i<CR>");
         compare(vim.message, "E492: Not an editor command: i");
-        compare(keyCommands.count, 14);
+        keys(":settings x<CR>");
+        compare(vim.message, "E518: Unknown setting: x");
+        compare(keyCommands.count, 16);
+        // The keys run it too.
+        keyCommands.clear();
+        keys(" ,");
+        compare(ran(), [["settings", 0]]);
         // :openwith takes the app, as the rest of the line, which the keys
         // don't.
         keyCommands.clear();
@@ -3937,22 +4022,22 @@ TestCase {
         compare(keyCommands.count, 4);
         // In a file, Space Space saves, so :apply does, also after
         // :confirm, as Space a isn't a key there, nor is Space u.
-        vim.commandKeys = { "  ": "save", " q": "shortcuts" };
+        vim.commandKeys = { "  ": "save", " q": "shortcuts", " ,": "settings" };
         keyCommands.clear();
-        keys(":apply<CR>:confirm apply<CR>:shortcuts<CR>");
-        compare(ran(), [["save", 0], ["save", 0], ["shortcuts", 0]]);
+        keys(":apply<CR>:confirm apply<CR>:shortcuts<CR>:settings<CR>");
+        compare(ran(), [["save", 0], ["save", 0], ["shortcuts", 0], ["settings", 0]]);
         keys(":undol<CR>");
         compare(vim.message, ":undol does nothing here");
         verify(vim.messageIsError);
         keys(":info<CR>");
         compare(vim.message, ":info does nothing here");
-        compare(keyCommands.count, 3);
+        compare(keyCommands.count, 4);
         // -c's commands stop there, and go on after one that runs.
         vim.runCommands(["open", "norm x"], "-c");
         compare(vim.message, ":open does nothing here");
         compare(editor.text, "one\ntwo");
         vim.runCommands(["apply", "norm x"], "-c");
-        compare(ran(), [["save", 0], ["save", 0], ["shortcuts", 0], ["save", 0]]);
+        compare(ran(), [["save", 0], ["save", 0], ["shortcuts", 0], ["settings", 0], ["save", 0]]);
         compare(editor.text, "ne\ntwo");
     }
 

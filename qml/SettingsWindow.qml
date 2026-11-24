@@ -14,9 +14,9 @@ import QtQuick.Layouts
 // changes, the `koil` command, which it installs, and whether :! gets the
 // environment read from the user's shell. It
 // shows the saved settings, which Koil starts with; changes here are saved
-// and apply at once (app.changeSetting), but the dir only at the next start.
-// The zoom and :set change only the settings in use, so they don't show
-// here. Each setting has a button that
+// and apply at once (app.changeSetting), but the dir only at the next start,
+// as :settings's are. The zoom and :set change only the settings in use, so
+// they don't show here. Each setting has a button that
 // resets it to its default, and Restore Defaults resets them all. The
 // settings scroll past a height (maxListHeight), and the pointer on one's
 // name shows what it does (its label's `about`), so the notes under some
