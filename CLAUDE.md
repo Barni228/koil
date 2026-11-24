@@ -27,7 +27,7 @@ the only record of why things are as they are. A section named elsewhere
 | `docs/vim.md` | Buffers, Vim, Macros, Unknown keys, Batches and runs, Word completion, Edits from outside, Hidden text |
 | `docs/vim-commands.md` | Visual block, Multiple cursors, Matches, Multiple selections, Marked lines, Surround, Reindent, Guessed indent, Regular expressions, Substitute, Global, Command line colors, Find bar |
 | `docs/shortcuts.md` | Shortcuts (both), Menus |
-| `docs/editor.md` | Overlays, Text layout, Long texts, Long lines, Wrapping, Line numbers, Whitespace in the selection, Warnings and errors, Notes after lines, Icon font, Fonts |
+| `docs/editor.md` | Overlays, Text layout, Long texts, Long lines, Measured lines, Wrapping, Line numbers, Whitespace in the selection, Warnings and errors, Notes after lines, Icon font, Fonts |
 | `docs/help.md` | Help, Help window, Help links, Help folds, Scrolling boxes |
 | `docs/questions.md` | Questions, Lists to pick from, Registers' list |
 | `docs/ui.md` | Theme and zoom, Settings |

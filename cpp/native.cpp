@@ -2,6 +2,8 @@
 #include "koil/src/ffi.cxx.h"
 
 #include <algorithm>
+#include <array>
+#include <atomic>
 #include <cmath>
 #include <optional>
 
@@ -839,6 +841,13 @@ struct LongLine : QTextBlockUserData
 // rows break where Unicode's line breaking says, it places a line by its
 // characters' heights, and it gives a hidden line no room, so the lines
 // after hidden ones had to be given margins as tall as their rows.
+// In a long text (see startMeasuring), a plain line (see estimate) is only
+// measured, which tells its rows and width without Qt, and is laid out once
+// something reads its lines (see shape): the lines in view before each
+// frame (shapeInView), as Qt Quick tells which lines it draws by their
+// layouts, and any other once Qt asks where it is (blockBoundingRect, as
+// Qt's own layout does, which lays out as it goes) or what's under a point
+// (hitTest). Laying out all of a dir of 260,000 files took 6 s.
 class TextLayout : public QAbstractTextDocumentLayout
 {
 public:
@@ -850,6 +859,8 @@ public:
     // Told before each change to the text, but not before one to what it's
     // laid out by (see documentChanged).
     connect(document, &QTextDocument::contentsChange, this, [this] { textChanged = true; });
+    connect(textEdit, &QQuickItem::windowChanged, this, &TextLayout::watchWindow);
+    watchWindow(textEdit->window());
   }
 
   ~TextLayout() override
@@ -984,8 +995,10 @@ public:
   {
     Q_UNUSED(context);
     for (QTextBlock block = document()->begin(); block.isValid(); block = block.next()) {
-      if (block.isVisible())
-        block.layout()->draw(painter, blockBoundingRect(block).topLeft());
+      if (block.isVisible()) {
+        const QPointF at = blockBoundingRect(block).topLeft(); // which lays it out
+        block.layout()->draw(painter, at);
+      }
     }
   }
 
@@ -1002,6 +1015,7 @@ public:
     const qreal x = point.x() - margin;
     if (!block.isVisible())
       return positionInRow(block, r, x / charWidth());
+    shapeAsked(block);
     const QTextLayout* layout = block.layout();
     if (!layout->lineCount())
       return block.position();
@@ -1024,12 +1038,15 @@ public:
 
   // Also a hidden line's, where it is: Qt's is empty, so a TextEdit put
   // the lines it draws after one in the wrong place as they moved (it moves
-  // what it drew by how much the first line of it moved).
+  // what it drew by how much the first line of it moved). A line only
+  // measured is laid out first, as Qt asks for this before it reads a
+  // line's layout (where the cursor is, a QTextCursor going up or down).
   QRectF blockBoundingRect(const QTextBlock& block) const override
   {
     const int line = block.blockNumber();
     if (!block.isValid() || line >= rows.size())
       return {};
+    shapeAsked(block);
     const qreal margin = document()->documentMargin();
     return { margin,
              margin + qreal(rows.before(line)) * rowHeight(),
@@ -1086,8 +1103,9 @@ protected:
     std::vector<qreal> widths;
     counts.reserve(count);
     widths.reserve(count);
+    const bool measuring = startMeasuring();
     for (QTextBlock block = first;; block = block.next()) {
-      const auto [blockRows, blockWidth] = layoutBlock(block);
+      const auto [blockRows, blockWidth] = layoutBlock(block, measuring && block != doc->begin());
       counts.push_back(blockRows);
       widths.push_back(blockWidth);
       if (block == last)
@@ -1150,8 +1168,12 @@ private:
     counts.reserve(document()->blockCount());
     lineWidths.reserve(document()->blockCount());
     widest = 0;
+    measured = false;
+    const bool measuring = startMeasuring();
     for (QTextBlock block = document()->begin(); block.isValid(); block = block.next()) {
-      const auto [blockRows, blockWidth] = layoutBlock(block);
+      // The first line laid out, whose ascent is the TextEdit's baseline.
+      const auto [blockRows, blockWidth] =
+        layoutBlock(block, measuring && block != document()->begin());
       counts.push_back(blockRows);
       lineWidths.push_back(blockWidth);
       widest = qMax(widest, blockWidth);
@@ -1192,8 +1214,10 @@ private:
   }
 
   // Lays out a line (a block), or hides it from Qt if it's too long, and
-  // gives how many rows it takes and how wide it is.
-  std::pair<int, qreal> layoutBlock(QTextBlock block)
+  // gives how many rows it takes and how wide it is. Only measured if it's
+  // plain and `measure` (see estimate), and laid out once its lines are read
+  // (see shape).
+  std::pair<int, qreal> layoutBlock(QTextBlock block, bool measure)
   {
     const int length = block.length() - 1;
     const bool isLong = length > longLength;
@@ -1215,6 +1239,19 @@ private:
       const int n = rowLength();
       return { n ? qMax(1, (length + n - 1) / n) : 1, 0 };
     }
+    if (measure) {
+      if (const auto measured = estimate(block, layout)) {
+        layout->clearLayout(); // lines laid out before, as they were
+        return *measured;
+      }
+    }
+    return shapeBlock(block, layout);
+  }
+
+  // Lays out a line Qt lays out (a block that isn't hidden), and gives how
+  // many rows it takes and how wide it is.
+  std::pair<int, qreal> shapeBlock(const QTextBlock& block, QTextLayout* layout)
+  {
     const bool wrap = wrapping();
     QTextOption option = document()->defaultTextOption();
     option.setWrapMode(wrap ? QTextOption::WrapAnywhere : QTextOption::NoWrap);
@@ -1292,11 +1329,224 @@ private:
       line.setLineWidth(rowWidth); // as it was, if that didn't end it there (right to left)
   }
 
+  // Whether lines are only measured as they're laid out (see estimate): in
+  // a long text, as a TextEdit then draws only the lines in view (see
+  // largeTextSize). A short one is drawn whole, and laid out as quickly.
+  // Also readies what measuring takes (the characters' advances).
+  bool startMeasuring()
+  {
+    if (document()->characterCount() <= largeTextSize)
+      return false;
+    measured = true;
+    const auto option = document()->defaultTextOption();
+    const QFont font = document()->defaultFont();
+    if (font != measuredFont || option.useDesignMetrics() != measuredDesign) {
+      measuredFont = font;
+      measuredDesign = option.useDesignMetrics();
+      asciiAdvances.fill(-1);
+      advances.clear();
+    }
+    // A line that ends closer than a column to a row's end is laid out, as
+    // a glyph can reach past its advance (an icon over the next column).
+    measuredRoom = wrapping() ? qMax(textWidth() - rightMargin, charWidth()) - charWidth() : -1;
+    return true;
+  }
+
+  // How many rows `block` takes and how wide it is, told without laying it
+  // out if that can be: a plain line, of printable ASCII and icons (the
+  // Private Use Area's), whose characters each advance as far as alone, as
+  // in Koil's fonts, which are monospaced, and which fits a row (as a big
+  // listing's do). Its width as a line's: with the spaces it ends with, as
+  // Qt's advance of a line's last row has them. Laid out after, each of
+  // 260,000 listing lines and Vim.qml's took the rows and width measured,
+  // wrapped or not; one that didn't would be taken as laid out (see shape).
+  std::optional<std::pair<int, qreal>> estimate(const QTextBlock& block, const QTextLayout* layout)
+  {
+    if (layout->preeditAreaPosition() >= 0 || block.textDirection() != Qt::LeftToRight)
+      return std::nullopt;
+    const QString text = block.text();
+    qreal width = 0;
+    for (qsizetype i = 0; i < text.size(); ++i) {
+      char32_t c = text.at(i).unicode();
+      if (QChar::isHighSurrogate(c) && i + 1 < text.size() && text.at(i + 1).isLowSurrogate()) {
+        c = QChar::surrogateToUcs4(text.at(i), text.at(i + 1));
+        ++i;
+      }
+      const qreal advance = advanceOf(c);
+      if (advance < 0)
+        return std::nullopt;
+      width += advance;
+    }
+    if (measuredRoom >= 0 && width > measuredRoom)
+      return std::nullopt;
+    return std::pair{ 1, width };
+  }
+
+  // How far `c` advances alone, as Qt lays it out with the document's font
+  // (a fallback's, for an icon the font hasn't), or -1 if it isn't a plain
+  // line's character (see estimate).
+  qreal advanceOf(char32_t c)
+  {
+    if (c >= 0x20 && c < 0x7f) {
+      qreal& advance = asciiAdvances[c];
+      if (advance < 0)
+        advance = measureAlone(c);
+      return advance;
+    }
+    if (!((c >= 0xe000 && c <= 0xf8ff) || (c >= 0xf0000 && c <= 0x10fffd)))
+      return -1;
+    auto known = advances.constFind(c);
+    if (known == advances.cend())
+      known = advances.insert(c, measureAlone(c));
+    return *known;
+  }
+
+  qreal measureAlone(char32_t c) const
+  {
+    QTextLayout alone(QString::fromUcs4(&c, 1), measuredFont);
+    QTextOption option = document()->defaultTextOption();
+    option.setWrapMode(QTextOption::NoWrap);
+    option.setTextDirection(Qt::LeftToRight);
+    option.setAlignment(Qt::AlignLeft);
+    alone.setTextOption(option);
+    alone.beginLayout();
+    const QTextLine line = alone.createLine();
+    alone.endLayout();
+    // Past a space too, which a line's advance has at its end.
+    return line.isValid() ? line.cursorToX(alone.text().size()) : -1;
+  }
+
+  // Lays out `block` if it's a line only measured (see layoutBlock), before
+  // its lines are read. Not while an edit is told, before documentChanged
+  // counts the lines again. If it then takes other rows than it was
+  // measured to (it shouldn't), or is the widest, those are taken; true if
+  // so, and the TextEdit must hear of it.
+  bool shape(const QTextBlock& block)
+  {
+    if (!block.isValid() || !block.isVisible() || stale || !canLayout())
+      return false;
+    auto* layout = block.layout();
+    if (layout->lineCount() > 0 || rows.size() != document()->blockCount())
+      return false;
+    const int line = block.blockNumber();
+    const auto [blockRows, blockWidth] = shapeBlock(block, layout);
+    const qreal was = std::exchange(lineWidths.at(line), blockWidth);
+    bool changed = false;
+    if (blockWidth > widest) {
+      widest = blockWidth;
+      changed = true;
+    } else if (was >= widest && blockWidth < was) {
+      widest = *std::max_element(lineWidths.begin(), lineWidths.end());
+      changed = true;
+    }
+    if (blockRows != rows.at(line)) {
+      rows.replace(line, 1, { blockRows });
+      changed = true;
+    }
+    return changed;
+  }
+
+  // `shape`, as Qt asks where `block` is or what's under a point: not
+  // while the frame is synced (see syncing), when Qt Quick asks where every
+  // line is up to the view. What changed is told the TextEdit once Qt is
+  // done.
+  void shapeAsked(const QTextBlock& block) const
+  {
+    if (syncing)
+      return;
+    auto* self = const_cast<TextLayout*>(this);
+    if (self->shape(block) && !std::exchange(self->telling, true))
+      QMetaObject::invokeMethod(self, [self] { self->tell(); }, Qt::QueuedConnection);
+  }
+
+  // Lays out the lines in view before a frame is synced, as Qt Quick tells
+  // which lines it draws by their layouts (QTextLayout::boundingRect), and
+  // those a view above and below, as it draws a few lines at a time. All of
+  // them while the TextEdit draws all of its text (a short one).
+  void shapeInView()
+  {
+    if (!measured || !rows.size() || stale || !canLayout() ||
+        rows.size() != document()->blockCount())
+      return;
+    qint64 first = 0, last = rows.total() - 1;
+    if (textEdit->flags().testFlag(QQuickItem::ItemObservesViewport)) {
+      const QRectF view = textEdit->clipRect();
+      const qreal top = textEdit->property("topPadding").toReal() + document()->documentMargin();
+      const qreal height = rowHeight(), margin = qMax(view.height(), 64 * height);
+      first = qMax<qint64>(0, qint64(std::floor((view.top() - margin - top) / height)));
+      last = qMin(last, qint64(std::ceil((view.bottom() + margin - top) / height)));
+    }
+    bool changed = false;
+    for (QTextBlock block = blockAtRow(first); block.isValid() && rowOf(block) <= last;
+         block = block.next())
+      changed = shape(block) || changed;
+    if (changed)
+      tell();
+  }
+
+  // Tells the TextEdit that lines took other rows, or the widest another
+  // width, than they were measured to.
+  void tell()
+  {
+    telling = false;
+    for (const char* slot : { "updateSize", "updateWholeDocument", "moveCursorDelegate" })
+      QMetaObject::invokeMethod(textEdit, slot);
+  }
+
+  // Lays out the lines in view before each frame of `window` is synced, and
+  // lays out none as asked while it is (see shapeAsked).
+  void watchWindow(QQuickWindow* window)
+  {
+    for (const auto& connection : std::as_const(windowConnections))
+      disconnect(connection);
+    windowConnections.clear();
+    syncing = false;
+    if (!window)
+      return;
+    windowConnections = {
+      connect(window, &QQuickWindow::afterAnimating, this, &TextLayout::shapeInView),
+      // In its render thread, while this one waits.
+      connect(
+        window,
+        &QQuickWindow::beforeSynchronizing,
+        this,
+        [this] { syncing = true; },
+        Qt::DirectConnection),
+      connect(
+        window,
+        &QQuickWindow::afterSynchronizing,
+        this,
+        [this] { syncing = false; },
+        Qt::DirectConnection),
+    };
+  }
+
   QQuickItem* textEdit;
   RowCounts rows;
   // How wide each line is, by number, and the widest of them.
   std::vector<qreal> lineWidths;
   qreal widest = 0;
+  // What measuring lines goes by (see startMeasuring): the characters'
+  // advances alone, by code point, with the font they're of, and how wide a
+  // line can be to fit a row (-1 for any while lines don't wrap).
+  QFont measuredFont;
+  bool measuredDesign = false;
+  std::array<qreal, 0x80> asciiAdvances = [] {
+    std::array<qreal, 0x80> none;
+    none.fill(-1);
+    return none;
+  }();
+  QHash<char32_t, qreal> advances;
+  qreal measuredRoom = -1;
+  // Whether a line may have been only measured since the text was last
+  // laid out whole.
+  bool measured = false;
+  // Whether the TextEdit's window is syncing a frame (see shapeAsked), and
+  // what tells this.
+  std::atomic<bool> syncing = false;
+  QList<QMetaObject::Connection> windowConnections;
+  // Whether `tell` is due.
+  bool telling = false;
   // Whether the text must be laid out again (the layout was disabled).
   bool stale = true;
   // Whether the document told of a change to the text since the last

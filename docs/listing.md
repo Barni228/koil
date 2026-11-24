@@ -436,19 +436,14 @@
   four were as fast as more, and a thread for fewer than a thousand is
   slower). Parallel stats of one dir contend, so the walk's still takes
   1.5 to 2 s, and `looks` a second more, as Koil reads each file's mode
-  itself (see Colors). Koil started on it in 30 s, now in 17, and what's
-  left of entering it from its dir (14 s, a release build): `update` 3 s,
-  `render` 2 s, `JSON.parse` 0.3 s, `setText` 7 s, nearly all of it Qt
-  laying out each line (shaping it through HarfBuzz, which asks CoreText
-  for each glyph's index and advance apart: `font.preferShaping: false`
-  halved it, but takes shaping from every line, as Arabic, emoji
-  sequences and combining marks need it), then `checkListing` 0.8 s and
-  `updatePendingLines` 0.5 s. Laying out
-  only the lines in view would need the layout to place the others by
-  estimate: Qt Quick decides which blocks it draws by their layouts'
-  `boundingRect`, in its render thread, before it asks where they are
-  (`blockBoundingRect`), so those in view must be laid out before each
-  frame.
+  itself (see Colors). Koil started on it in 30 s, now in 10, and
+  entering it from its dir took 14 s, now 8 (a release build): `update`
+  3 s, `render` 2 s, `JSON.parse` 0.3 s, `setText` 1.1 s (it was 7, all
+  but a little of it Qt laying out each line, which only the lines in
+  view are now: see Measured lines), then `checkListing` 0.8 s and
+  `updatePendingLines` 0.5 s. A `:%s` of every line took 23 s, and the
+  `check` after it over a minute, as koil-core asks the disk about each
+  new name.
 - **Paths that aren't Unicode** (only on Linux, or a malformed name on
   Windows; macOS keeps only UTF-8 names): a name shows with `�`
   (`to_string_lossy`), and the listing is read back through koil-core's

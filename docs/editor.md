@@ -83,6 +83,7 @@
   them from scratch (`q_invalidate`, as its built lines may start far past
   its end).
   The layout lays out all of a text again (about a second for 100,000
+  lines, though a long text's plain lines are only measured: see Measured
   lines) when it or its grid changes, and while lines wrap, when the
   editor's width or padding does. So opening one makes it once:
   `System.setText` replaces the text in one edit block (setting it the
@@ -179,6 +180,38 @@
   put in to find its x, so native.cpp reads text with `characterAt` and
   blocks' text (`textBetween`). `big` shows in half a second, and an edit
   takes 0.1 to 0.3 s, mostly V4 copying all 54 MB.
+- **Measured lines** (`TextLayout` in native.cpp): Qt laying out each line
+  (shaping it through HarfBuzz, which asks CoreText for each glyph's index
+  and advance apart) took 6 s of opening a dir of 260,000 files, 23 µs a
+  line, every time it was laid out again. So in a long text (over
+  `largeTextSize`, 10,000 characters, as a TextEdit then draws only the
+  lines in view: `startMeasuring`), a plain line, of printable ASCII and
+  icons (the Private Use Area's), which fits a row, is only measured
+  (`estimate`): one row, as wide as its characters' advances, each as Qt
+  lays it out alone (`advanceOf`, kept by code point for the font), with
+  the spaces it ends with, as Qt's advance of a line's last row has them.
+  Laid out after, every line of that dir and of Vim.qml took the rows and
+  width measured, wrapped or not (`font.preferShaping: false` halved the
+  layout, but takes shaping from every line, as Arabic, emoji sequences
+  and combining marks need it). Any other line is laid out as before, and
+  so is the first, whose ascent is the TextEdit's baseline. A measured
+  line has no lines in its layout, and is laid out (`shape`) once
+  something reads them: before each frame, the lines in view and a view
+  above and below (`shapeInView`, on the window's `afterAnimating`, as Qt
+  Quick tells which lines it draws by their layouts' `boundingRect`, in
+  its render thread, before it asks where they are), and any other as Qt
+  asks where it is (`blockBoundingRect`, as Qt's own layout lays out as it
+  goes: the cursor's rectangle and a `QTextCursor` going up or down ask
+  for it before they read a line) or what's under a point (`hitTest`),
+  but not while the frame is synced (`syncing`, between the window's
+  `beforeSynchronizing` and `afterSynchronizing`), when Qt Quick asks
+  where every line is up to the view, nor while an edit is told, before
+  `documentChanged` counts the lines again. A line laid out that takes
+  other rows or another width than measured (none did) is taken as laid
+  out, and told the TextEdit (`tell`). The TextEdit's `lineCount` counts
+  a measured line's rows as none: Koil doesn't read it. Opening that dir
+  now takes 1.1 s of `setText`, and recoloring more than a few of its
+  lines, which lays all of it out again (see Colors), measures it too.
 - **Wrapping** (`:set wrap`, a vim setting the Settings window saves, and
   View > Word Wrap, Alt+Z as in VS Code; never in the path field:
   `Editor.wrapping`, `Vim.wrapping`): a line too long for the view goes on
