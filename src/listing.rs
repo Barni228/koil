@@ -106,7 +106,7 @@ pub fn render(koil: &Koil, sizes: &dyn SizeOf) -> Rendered {
             rendered.text.push('\n');
             length += 1;
         }
-        let line = entry_line(koil, entry, &mut rendered.colors);
+        let line = entry_line(entry, &mut rendered.colors);
         rendered
             .hidden
             .extend(line.hidden.map(|h| Hidden { at: length, ..h }));
@@ -206,11 +206,11 @@ struct Line {
     hidden: Option<Hidden>,
 }
 
-/// The line of `entry` in the listing of what `koil` has open, with its
-/// icon's colors added to `colors`.
-fn entry_line(koil: &Koil, entry: &Entry, colors: &mut HashMap<String, [String; 2]>) -> Line {
+/// The line of `entry` in the listing, with its icon's colors added to
+/// `colors`.
+fn entry_line(entry: &Entry, colors: &mut HashMap<String, [String; 2]>) -> Line {
     let name = entry_name(entry);
-    let (icon, icon_colors) = icon(koil.current_dir(), &name);
+    let (icon, icon_colors) = icon(&name);
     colors.entry(icon.to_string()).or_insert(icon_colors);
     Line {
         text: format!("{icon}  {name}"),
@@ -244,15 +244,18 @@ fn is_drive(name: &str) -> bool {
     cfg!(windows) && matches!(name.as_bytes(), [letter, b':', b'/'] if letter.is_ascii_alphabetic())
 }
 
-/// The icon of the entry `name` in `dir`, and its color in a dark and in a
-/// light theme.
-fn icon(dir: &Path, name: &str) -> (char, [String; 2]) {
+/// The icon of the entry `name` (with a `/` after a dir's), and its color
+/// in a dark and in a light theme.
+fn icon(name: &str) -> (char, [String; 2]) {
     if is_drive(name) {
         return (DRIVE_ICON, [FILE_COLOR.into(), FILE_COLOR.into()]);
     }
-    // A dir's name ends with `/`, which tells devicons it's a dir without
-    // asking the filesystem.
-    let path = dir.join(name);
+    // A dir's name ends with `/`, which tells devicons it's a dir. Any
+    // other it asks the filesystem about (`Path::is_dir`), a stat for each
+    // file, twice (seconds for a dir of 260,000 files), unless the path
+    // can't be asked about: Rust refuses one with a NUL in it before any
+    // call. devicons reads only its name and extension otherwise.
+    let path = PathBuf::from(format!("\0/{name}"));
     let dark = devicons::icon_for_file(&path, &Some(Theme::Dark));
     let light = devicons::icon_for_file(&path, &Some(Theme::Light));
     if dark.icon == '*' {
@@ -355,32 +358,86 @@ pub fn looks(koil: &Koil, ids: impl IntoIterator<Item = Id>) -> Looks {
     if koil.shows_drives() {
         return looks;
     }
-    for id in ids {
-        let key = id.0.to_string();
-        if looks.links.contains_key(&key) || looks.executables.contains(&id) {
-            continue;
-        }
-        let Some(path) = koil.path_of(id) else {
-            continue;
-        };
-        let Ok(meta) = fs::symlink_metadata(path) else {
-            continue;
-        };
-        if meta.file_type().is_symlink() {
-            if let Ok(written) = fs::read_link(path) {
-                let target = show_path(&written);
-                let broken = fs::metadata(path).is_err();
-                looks.links.insert(key, LinkTarget { target, broken });
+    // Each once: a copy's ID is on two lines.
+    let mut ids: Vec<Id> = ids.into_iter().collect();
+    ids.sort_unstable();
+    ids.dedup();
+    let paths: Vec<(Id, &Path)> = (ids.into_iter())
+        .filter_map(|id| Some((id, koil.path_of(id)?)))
+        .collect();
+    let seen = read_all(&paths, |&(_, path)| look_at(path));
+    looks.files.reserve(paths.len());
+    for ((id, path), look) in paths.into_iter().zip(seen) {
+        match look {
+            Look::Link(target) => {
+                looks.links.insert(id.0.to_string(), target);
             }
-        } else if meta.is_file() {
-            let runs = executable(&meta);
-            if runs {
-                looks.executables.insert(id);
+            Look::File { runs } => {
+                if runs {
+                    looks.executables.insert(id);
+                }
+                looks.files.insert(path.to_path_buf(), runs);
             }
-            looks.files.insert(path.to_path_buf(), runs);
+            Look::Other => {}
         }
     }
     looks
+}
+
+/// What's at a path, as the listing shows it (see [`Looks`]).
+enum Look {
+    Link(LinkTarget),
+    /// A file, and whether it can be run.
+    File {
+        runs: bool,
+    },
+    /// A dir, or what can't be read.
+    Other,
+}
+
+fn look_at(path: &Path) -> Look {
+    let Ok(meta) = fs::symlink_metadata(path) else {
+        return Look::Other;
+    };
+    if meta.file_type().is_symlink() {
+        return match fs::read_link(path) {
+            Ok(written) => Look::Link(LinkTarget {
+                target: show_path(&written),
+                broken: fs::metadata(path).is_err(),
+            }),
+            Err(_) => Look::Other,
+        };
+    }
+    match meta.is_file() {
+        true => Look::File {
+            runs: executable(&meta),
+        },
+        false => Look::Other,
+    }
+}
+
+/// `read` of each of `items`, in order, on as many threads as there are
+/// cores, as each asks the disk: in a dir of 260,000 files a stat took
+/// 10 µs, seconds for all of them in one thread, and under a second on
+/// four (more were no faster). In this one for a few, or on the web, which
+/// has no threads.
+fn read_all<T: Sync, R: Send>(items: &[T], read: impl Fn(&T) -> R + Sync) -> Vec<R> {
+    // A thread for fewer is slower than reading them here.
+    const LEAST: usize = 1000;
+    let threads = std::thread::available_parallelism().map_or(1, |n| n.get());
+    if cfg!(target_os = "emscripten") || threads < 2 || items.len() < 2 * LEAST {
+        return items.iter().map(read).collect();
+    }
+    let size = items.len().div_ceil(threads).max(LEAST);
+    let read = &read;
+    std::thread::scope(|scope| {
+        let parts: Vec<_> = (items.chunks(size))
+            .map(|part| scope.spawn(move || part.iter().map(read).collect::<Vec<R>>()))
+            .collect();
+        (parts.into_iter())
+            .flat_map(|part| part.join().unwrap())
+            .collect()
+    })
 }
 
 /// What the scratchpad shows of the entries pasted in it, as the listing
@@ -1126,11 +1183,11 @@ fn merge(koil: &Koil, sizes: &dyn SizeOf, text: &str, parsed: &Parsed, edits: &[
             }
             Edit::Change { from, to } => {
                 for line in lines_of(from) {
-                    replaced.insert(line, Some(entry_line(koil, to, &mut colors)));
+                    replaced.insert(line, Some(entry_line(to, &mut colors)));
                 }
             }
             Edit::Add(entry) => {
-                let line = entry_line(koil, entry, &mut colors);
+                let line = entry_line(entry, &mut colors);
                 let at = insert_at(koil, sizes, parsed, &existing, sorted, entry, lines.len());
                 inserted.entry(at).or_default().push((entry.clone(), line));
             }
@@ -2168,7 +2225,7 @@ pub fn complete(koil: &Koil, line: &str, cursor: usize, settings: &Settings) -> 
     let path = before.trim_start();
     let completion = koil.complete(path, settings);
     let options = completion.names.iter().map(|name| {
-        let (icon, colors) = icon(&completion.dir, name);
+        let (icon, colors) = icon(name);
         Choice {
             name: name.clone(),
             icon: icon.to_string(),

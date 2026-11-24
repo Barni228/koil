@@ -18,7 +18,7 @@ the only record of why things are as they are. A section named elsewhere
 | File | Sections |
 |---|---|
 | `docs/layout.md` | Layout |
-| `docs/listing.md` | The listing, Prefixes, Problems, The path field, Path history, Back and forward, Completion, Drives, Keys, Update, Colors, Clipboard, Paths that aren't Unicode |
+| `docs/listing.md` | The listing, Prefixes, Problems, The path field, Path history, Back and forward, Completion, Drives, Keys, Update, Colors, Clipboard, Big dirs, Paths that aren't Unicode |
 | `docs/apply.md` | Apply and undo, Undo history, Changes on disk, Quitting (both) |
 | `docs/sizes.md` | Info, Sorting, Dir sizes, Kept sizes, Stale sizes |
 | `docs/files.md` | Files, `:e`, Files changed on disk, Scratchpad, Syntax, Links, Matching brackets |

@@ -201,6 +201,19 @@ fn test_render() {
 }
 
 #[test]
+fn test_icon_by_name() {
+    // Only its `/` makes it a dir's, not what's on disk: the tests run in
+    // the crate, which has a `src` dir.
+    assert!(Path::new("src").is_dir());
+    assert_eq!(icon("src").0, FILE_ICON);
+    let dir = icon("src/").0;
+    assert_ne!(dir, FILE_ICON);
+    assert_eq!(icon("target/").0, dir);
+    assert_eq!(icon("main.rs").0, icon("lib.rs").0);
+    assert_ne!(icon("main.rs").0, FILE_ICON);
+}
+
+#[test]
 fn test_pending_color_apart() {
     // devicons' white and near-white icons, and its darkest light ones
     assert_eq!(apart("#ffffff", true), "#cccccc");
@@ -216,8 +229,8 @@ fn test_pending_color_apart() {
     assert_eq!(apart("not a color", true), "not a color");
 
     // files devicons gives white icons
-    let (temp, koil) = koil_with(&[], &["vercel.json", "gtkrc", "board.kicad_pcb"]);
-    assert_eq!(icon(temp.path(), "vercel.json").1[0], "#cccccc");
+    let (_temp, koil) = koil_with(&[], &["vercel.json", "gtkrc", "board.kicad_pcb"]);
+    assert_eq!(icon("vercel.json").1[0], "#cccccc");
     let rendered = render(&koil);
     assert_eq!(rendered.pending_color, PENDING_COLOR);
     for colors in rendered.colors.values() {
@@ -385,6 +398,61 @@ fn test_looks() {
         pasted_looks(&koil, &["x".to_string(), "99999".to_string()]),
         PastedLooks::default()
     );
+}
+
+/// A dir with enough entries to read them on threads (see `read_all`):
+/// each is what it is, wherever its thread read it.
+#[cfg(unix)]
+#[test]
+fn test_looks_many() {
+    use std::os::unix::fs::{PermissionsExt, symlink};
+    let names: Vec<String> = (0..5000).map(|i| format!("f{i:04}")).collect();
+    let files: Vec<&str> = names.iter().map(String::as_str).collect();
+    let (temp, mut koil) = koil_with(&["dir"], &files);
+    let path = temp.path();
+    let runs = |i: usize| i % 7 == 3;
+    for (_, name) in names.iter().enumerate().filter(|&(i, _)| runs(i)) {
+        fs::set_permissions(path.join(name), fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    // a link last, in the last thread's part
+    symlink("f0003", path.join("f4999z")).unwrap();
+    assert!(
+        navigate(
+            &mut koil,
+            &path.to_string_lossy(),
+            &Settings::default(),
+            None
+        )
+        .ok
+    );
+    let rendered = render(&koil);
+    let entries = koil.listing();
+    assert_eq!(entries.len(), 5002);
+    let id_of = |name: &str| {
+        entries
+            .iter()
+            .find(|e| e.name == Path::new(name))
+            .unwrap()
+            .id
+            .unwrap()
+    };
+    let mut executables: Vec<Id> = rendered.looks.executables.iter().copied().collect();
+    executables.sort();
+    let mut expected: Vec<Id> = (0..names.len())
+        .filter(|&i| runs(i))
+        .map(|i| id_of(&names[i]))
+        .collect();
+    expected.sort();
+    assert_eq!(executables, expected);
+    assert_eq!(rendered.looks.files.len(), 5000);
+    let link = LinkTarget {
+        target: "f0003".to_string(),
+        broken: false,
+    };
+    let links: Vec<_> = rendered.looks.links.iter().collect();
+    assert_eq!(links, [(&id_of("f4999z").0.to_string(), &link)]);
+    // the dir is no file
+    assert!(!rendered.looks.files.keys().any(|p| p.ends_with("dir")));
 }
 
 #[test]

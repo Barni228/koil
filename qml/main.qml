@@ -3668,7 +3668,11 @@ ApplicationWindow {
             system.loadShellEnvironment();
         // Before any text is looked through (see Txt.lineIndex).
         Txt.compareStringsWith((a, b) => system.sameString(a, b));
-        startUp();
+        // Once the editor is done: before its own onCompleted, it doesn't
+        // have the line numbers' padding, and adding it then had Qt lay out
+        // all of a long file or listing again while lines wrap (100,000
+        // lines took a second).
+        Qt.callLater(startUp);
         if (web) {
             doc.watchWebDrops();
             // After startUp, whose messages would hide one already due.
@@ -3697,23 +3701,18 @@ ApplicationWindow {
         const reveal = arg && doc.startupReveal() && (doc.isFile(arg) || doc.isDir(arg));
         const file = arg && !reveal && doc.isFile(arg);
         if (file) {
-            // Once the editor is done: before its own onCompleted, it doesn't
-            // have the line numbers' padding, and adding it then had Qt lay
-            // out all of a long file again (100,000 lines took a second).
-            Qt.callLater(() => {
-                const error = doc.openFile(start);
-                // One it can't read: its dir, on its entry, as `-` from it
-                // would show, and why.
-                if (error)
-                    showFileDir(start);
-                if (scratch) {
-                    startScratch(error, line);
-                    return;
-                }
-                if (error)
-                    vim.showError(error);
-                shown(error ? -1 : line);
-            });
+            const error = doc.openFile(start);
+            // One it can't read: its dir, on its entry, as `-` from it
+            // would show, and why.
+            if (error)
+                showFileDir(start);
+            if (scratch) {
+                startScratch(error, line);
+                return;
+            }
+            if (error)
+                vim.showError(error);
+            shown(error ? -1 : line);
             return;
         }
         let error = "";
@@ -3733,10 +3732,9 @@ ApplicationWindow {
             shown(line);
             return;
         }
-        // Once the editor is done, as a file (a long text piped in). Back
-        // from it, the path field shows the listing's path, not one that
-        // can't be opened, so only the status line says why.
-        Qt.callLater(() => startScratch(error, line));
+        // Back from it, the path field shows the listing's path, not one
+        // that can't be opened, so only the status line says why.
+        startScratch(error, line);
     }
 
     // The scratchpad at startup (-s, or text from stdin), with that text,

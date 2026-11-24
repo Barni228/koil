@@ -21,7 +21,11 @@
   `render` gives a new entry) is dropped, and names are trimmed. An icon
   hiding something that isn't a number is an error, and so is an empty path;
   both block an update like koil's own. devicons' default file icon is `*`
-  (a glob character), so `FILE_ICON` replaces it. The hover shows an ID as
+  (a glob character), so `FILE_ICON` replaces it. An icon goes by the name
+  alone (`icon`): devicons asks the disk whether a path without a `/` at
+  its end is a dir, a stat for each file (twice, for both themes), so it's
+  given one with a NUL in it, which Rust refuses before asking (see Big
+  dirs). The hover shows an ID as
   the path it stands for, relative to the open dir like the confirmations
   (`listing::id_path`, given to the editor as `describeHidden`), even on a
   line that renames it, so it says whose ID it is; hidden text that isn't
@@ -363,7 +367,7 @@
   (its white icons, like `vercel.json`'s) a fifth away. The name of a file
   that can be run (any execute permission, as `ls` and eza color it; a
   file, not a dir nor a link to one: `listing::looks`, read at each render
-  and sync, as koil-core keeps no permissions; a `chmod`, from Koil's `:!`
+  and sync, on threads (see Big dirs), as koil-core keeps no permissions; a `chmod`, from Koil's `:!`
   or anywhere, has the watcher sync, see Changes on disk, and the sync
   colors the lines again, though it changes none; none on Windows) is
   green (`theme.infoColor("execute")`, K's `x`), after the dirs it's in,
@@ -418,6 +422,33 @@
   (`freshClipboard`, which `getRegister` takes over Qt's, unless it's the
   text Koil copied last, whose data has its entries), or, if it couldn't,
   with Koil's own, saying why. A macro's keys aren't held.
+- **Big dirs** (`target/debug/deps`, 260,000 files): opening one froze
+  Koil for half a minute. macOS keeps fewer vnodes than that
+  (`kern.maxvnodes`, 119,687 here), so every stat of its entries reads the
+  dir again (10 µs each, however often it's done: 2.5 s for all of them),
+  and each pass over them counts. koil-core's walk reads what's at each
+  once, after the walk, on as many threads as there are cores
+  (`seen_at`: the walk reads a dir's own entries on one thread), its
+  `listing` takes whether each is a dir from that (`is_dir_at`, where it
+  asked the disk again), and sorts a dir's own paths as bytes, the order
+  of their parts (by parts it took most of a second); the icons ask
+  nothing (see The listing); `looks` reads each on threads (`read_all`:
+  four were as fast as more, and a thread for fewer than a thousand is
+  slower). Parallel stats of one dir contend, so the walk's still takes
+  1.5 to 2 s, and `looks` a second more, as Koil reads each file's mode
+  itself (see Colors). Koil started on it in 30 s, now in 17, and what's
+  left of entering it from its dir (14 s, a release build): `update` 3 s,
+  `render` 2 s, `JSON.parse` 0.3 s, `setText` 7 s, nearly all of it Qt
+  laying out each line (shaping it through HarfBuzz, which asks CoreText
+  for each glyph's index and advance apart: `font.preferShaping: false`
+  halved it, but takes shaping from every line, as Arabic, emoji
+  sequences and combining marks need it), then `checkListing` 0.8 s and
+  `updatePendingLines` 0.5 s. Laying out
+  only the lines in view would need the layout to place the others by
+  estimate: Qt Quick decides which blocks it draws by their layouts'
+  `boundingRect`, in its render thread, before it asks where they are
+  (`blockBoundingRect`), so those in view must be laid out before each
+  frame.
 - **Paths that aren't Unicode** (only on Linux, or a malformed name on
   Windows; macOS keeps only UTF-8 names): a name shows with `�`
   (`to_string_lossy`), and the listing is read back through koil-core's

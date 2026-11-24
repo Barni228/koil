@@ -92,8 +92,10 @@
   document in it (a selection removed stays in its buffer, where Qt's
   positions are ints: a gigabyte opened again after the listing went past
   them and crashed), the gutter gets its width before the text
-  (`gutter.fit`), and a file on the command line opens after the editor's
-  `onCompleted`, which adds the gutter's padding. While lines wrap, a
+  (`gutter.fit`), and what the command line asks for (a file or a
+  listing: all of `startUp`) opens after the editor's `onCompleted`, which
+  adds the gutter's padding (a listing given there was laid out twice,
+  seconds for a dir of 260,000 files). While lines wrap, a
   window resize still lays it out again, and so does the scroll bar
   showing up on macOS, whose style makes room for it (Fusion draws it over
   the text): keeping that room even without one saved most of a second,
