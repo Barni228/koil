@@ -173,6 +173,9 @@ A line a file; `docs/layout.md` says what each has, by function.
 - A delegate other files use is a file of its own.
 - A question is `confirmDialog.ask`, its Yes and No named by what they do;
   a list to pick from is a `PickList` (docs/questions.md).
+- A file dialog is a `PathDialog`: no file the web loads may import
+  `QtQuick.Dialogs` or `Qt.labs.platform`, which its build leaves out
+  (docs/platform.md, Web).
 - A "see" in help.js names a `:h` topic; the tests check it.
 - A regex the user writes is `Txt.regExp` or `Txt.searchRegExp` with the
   `regexEngine` (PCRE2's), never `new RegExp`, which has no look behind

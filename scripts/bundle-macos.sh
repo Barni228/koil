@@ -49,6 +49,17 @@ if [[ "${1:-}" == "--deploy" ]]; then
         "$contents/Frameworks/Qt"{QuickVectorImageGenerator,QuickShapesDesignHelpers}.framework \
         "$contents/Frameworks/Qt"{QmlLocalStorage,Sql,QmlXmlListModel,Svg}.framework
     rm -rf "$contents/PlugIns/"{imageformats,iconengines,tls,networkinformation,styles,sqldrivers}
+    # CI's Qt (aqt's) is universal, Intel's code and Apple Silicon's, but
+    # Koil is built for this Mac's alone, so the other half of each
+    # library never runs: half the .app. lipo keeps Koil's (Homebrew's Qt
+    # has it alone already).
+    arch="$(lipo -archs "$contents/MacOS/Koil")"
+    while IFS= read -r -d '' file; do
+        archs="$(lipo -archs "$file" 2>/dev/null)" || continue
+        if [[ "$archs" == *" "* ]]; then
+            lipo "$file" -thin "$arch" -output "$file"
+        fi
+    done < <(find "$contents" -type f -print0)
     # macdeployqt rewrites library paths, which breaks the linker's ad-hoc
     # signature; Apple Silicon refuses to run unsigned code, so re-sign.
     codesign --force --deep --sign - "$app"

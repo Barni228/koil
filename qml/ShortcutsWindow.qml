@@ -3,7 +3,6 @@ pragma ComponentBehavior: Bound
 import QtCore
 import QtQuick
 import QtQuick.Controls
-import QtQuick.Dialogs
 import QtQuick.Layouts
 
 // The user's shortcuts (Space q, Koil > Shortcuts…, or a button in
@@ -1506,17 +1505,17 @@ Window {
 
     // Where the shortcuts picked go, and the file of them to import. The
     // window has the keys again after either, which a native dialog takes.
-    FileDialog {
+    PathDialog {
         id: exportDialog
 
+        mode: "save"
         title: qsTr("Export Shortcuts")
-        fileMode: FileDialog.SaveFile
         nameFilters: [qsTr("Shortcuts (*.json)")]
         defaultSuffix: "json"
         selectedFile: StandardPaths.writableLocation(StandardPaths.DocumentsLocation) + "/koil_shortcuts.json"
-        onAccepted: {
+        onPicked: chosen => {
             win.requestActivate();
-            win.writeExport(win.document.urlToPath(selectedFile));
+            win.writeExport(win.document.urlToPath(chosen));
         }
         onRejected: win.requestActivate()
     }
@@ -1535,15 +1534,14 @@ Window {
                 win.importFrom(r.path);
         }
     }
-    FileDialog {
+    PathDialog {
         id: importDialog
 
         title: qsTr("Import Shortcuts")
-        fileMode: FileDialog.OpenFile
         nameFilters: [qsTr("Shortcuts (*.json)"), qsTr("All files (*)")]
-        onAccepted: {
+        onPicked: chosen => {
             win.requestActivate();
-            win.importFrom(win.document.urlToPath(selectedFile));
+            win.importFrom(win.document.urlToPath(chosen));
         }
         onRejected: win.requestActivate()
     }

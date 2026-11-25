@@ -3,7 +3,6 @@ pragma ComponentBehavior: Bound
 import QtCore
 import QtQuick
 import QtQuick.Controls
-import QtQuick.Dialogs
 
 import Koil
 
@@ -3605,43 +3604,36 @@ ApplicationWindow {
         theme: theme
     }
 
-    FileDialog {
+    PathDialog {
         id: openDialog
 
-        fileMode: FileDialog.OpenFile
-        onAccepted: {
-            const path = doc.urlToPath(selectedFile);
+        onPicked: chosen => {
+            const path = doc.urlToPath(chosen);
             root.askToSave(() => {
                 root.readFile(path);
             });
         }
     }
 
-    FolderDialog {
+    PathDialog {
         id: folderDialog
 
-        onAccepted: {
-            const path = doc.urlToPath(selectedFolder);
+        mode: "folder"
+        onPicked: chosen => {
+            const path = doc.urlToPath(chosen);
             root.askToSave(() => root.openFolder(path));
         }
     }
 
-    FileDialog {
+    PathDialog {
         id: saveDialog
 
-        fileMode: FileDialog.SaveFile
-        onAccepted: root.saveTo(doc.urlToPath(selectedFile))
+        mode: "save"
+        onPicked: chosen => root.saveTo(doc.urlToPath(chosen))
     }
 
-    // The menus: macOS's own, or in the window elsewhere (see Component.onCompleted).
-    Component {
-        id: macMenuBar
-
-        MacMenuBar {
-            app: root
-        }
-    }
-
+    // The menus in the window, but on macOS its own (MacMenuBar.qml, see
+    // Component.onCompleted).
     Component {
         id: windowMenuBar
 
@@ -3707,8 +3699,12 @@ ApplicationWindow {
     }
 
     Component.onCompleted: {
+        // MacMenuBar from its file by its URL, which only macOS loads: it
+        // imports Qt.labs.platform, which the web's build leaves out, with
+        // the QtWidgets it needs (docs/platform.md, Web).
         if (macApp)
-            macMenuBar.createObject(root, {
+            Qt.createComponent("MacMenuBar.qml").createObject(root, {
+                app: root,
                 window: root
             });
         else

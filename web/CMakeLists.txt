@@ -50,3 +50,16 @@ set_property(TARGET koil APPEND PROPERTY LINK_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR
 set_target_properties(koil PROPERTIES
     QT_QML_IMPORT_SCANNER_EXTRA_ROOT_PATHS ${CMAKE_CURRENT_SOURCE_DIR}/../qml)
 qt_import_qml_plugins(koil)
+# But not what the scanner finds that the web never loads (a quarter of
+# koil.wasm): the Controls styles but Fusion (lib.rs sets it) and Basic,
+# which it builds on (QtQuick.Controls imports them all, as optional
+# imports), and QtQuick.Dialogs and Qt.labs.platform, with what they
+# import, which only the desktop's PathDialog and MacMenuBar load, and
+# which need QtWidgets.
+get_target_property(koil_libraries koil LINK_LIBRARIES)
+list(FILTER koil_libraries EXCLUDE REGEX
+    "^Qt6::(qtquickcontrols2(imagine|material|universal|fluentwinui3)style(impl)?plugin|qtquickdialogs(2quickimpl)?plugin|LabsPlatformplugin|qmlfolderlistmodelplugin)$")
+set_property(TARGET koil PROPERTY LINK_LIBRARIES "${koil_libraries}")
+# Nor Qt's plugins for what Koil doesn't do there, as the desktop's
+# bundles leave them out: pictures (image formats, SVG icons) and TLS.
+qt_import_plugins(koil EXCLUDE_BY_TYPE imageformats iconengines tls)

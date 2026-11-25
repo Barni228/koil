@@ -164,6 +164,11 @@
   and shows what a setting does with the pointer on it (see Settings).
 - `qml/ShortcutsWindow.qml`: the user's shortcuts, listed, edited,
   exported and imported (see Shortcuts).
+- `qml/PathDialog.qml`: Qt's dialog for a file to open or save to, or a
+  folder (File > Open…, Open Folder…, Save As…, Settings' Start in,
+  the shortcuts' Export and Import), which makes the dialog itself
+  (`QtDialogs.qml`, the one file that imports QtQuick.Dialogs) only as it
+  first opens: the web loads neither (see docs/platform.md, Web).
 - `qml/Theme.qml`, `Panel.qml`, `Tip.qml`, `Icon.qml`, `IconButton.qml`,
   `KeyCap.qml`: the look the app's own controls share (see Theme);
   `ModalBox.qml` (:help's and the questions' box), `WheelFlickable.qml`

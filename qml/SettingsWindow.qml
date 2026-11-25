@@ -2,7 +2,6 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Controls
-import QtQuick.Dialogs
 import QtQuick.Layouts
 
 // The Settings window (Cmd+,): font, font size, line numbers, syntax
@@ -789,10 +788,11 @@ Window {
                         onClicked: folderPicker.open()
                     }
 
-                    FolderDialog {
+                    PathDialog {
                         id: folderPicker
 
-                        onAccepted: win.settings.startDir = win.document.shownPath(win.document.urlToPath(selectedFolder))
+                        mode: "folder"
+                        onPicked: chosen => win.settings.startDir = win.document.shownPath(win.document.urlToPath(chosen))
                     }
                 }
                 Reset {

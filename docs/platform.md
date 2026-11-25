@@ -26,11 +26,18 @@
   Koil's reaches (Particles, VectorImage, LocalStorage and the QtSql it
   links, …), and the plugins for images, TLS, network information, the
   widgets' style and databases (whose client libraries it can't find in
-  CI: its "ERROR: no file at" lines, which it still prints).
+  CI: its "ERROR: no file at" lines, which it still prints). CI's Qt
+  (aqt's) is universal, but Koil is built for the Mac's own arch alone
+  (CI's: Apple Silicon), so the other half of every library never ran:
+  `bundle-macos.sh` keeps Koil's with `lipo -thin` (the `.app` went from
+  119 MB to 66, the `.dmg` from 49 MB to 27), before it signs. Homebrew's
+  Qt is one arch already, so locally that changes nothing.
   `package-windows.ps1` does the same with windeployqt's options
   (`--skip-plugin-types`, no translations, no shader compilers: Windows
   has D3D's, and DXC is D3D12's) and deletes, which also take the Windows
-  style and NativeStyle, as Fusion is set there. That was checked without
+  style and NativeStyle, as Fusion is set there, and `Qt.labs.platform`
+  with QtWidgets (6 MB), which only it imports there, as only macOS loads
+  MacMenuBar (see Menus). That was checked without
   running it: Windows' Qt (`aqt install-qt windows desktop 6.10.3
   win64_msvc2022_64`, which unpacks on macOS too), its `qmldir`s for
   imports of what's deleted, and `objdump -p` for the DLLs Koil's imports,
@@ -109,7 +116,24 @@
     forgets the app and the engine and returns.
   - QML's imports are linked statically, those `qmlimportscanner` finds
     in `qml/` (`QT_QML_IMPORT_SCANNER_EXTRA_ROOT_PATHS`, as `qml/` isn't
-    under `web/`). Without them, QtQuick's plugin isn't found.
+    under `web/`). Without them, QtQuick's plugin isn't found. But not
+    all it finds: `CMakeLists.txt` takes out of the link what the web
+    never loads, a quarter of `koil.wasm` (39.9 MB became 30.3, and
+    10.9 MB 8.3 with brotli): the Controls styles but Fusion (which lib.rs sets)
+    and the Basic it builds on, which `import QtQuick.Controls` makes the
+    scanner find all of (its qmldir imports each as an optional import);
+    `QtQuick.Dialogs` and `Qt.labs.platform`, with what they import
+    (`Qt.labs.folderlistmodel`), which pull in QtWidgets, 4 MB of it;
+    and Qt's plugins for pictures and TLS, as the desktop's bundles
+    leave those out too. So no file the web loads may import
+    `QtQuick.Dialogs` or `Qt.labs.platform` (else main.qml fails to load
+    there, which `web-smoke.mjs` catches): a file dialog is a
+    `PathDialog`, which makes Qt's (`QtDialogs.qml`) only as it opens,
+    which none does on the web (it types `:e `, see its file dialogs
+    below), and main.qml makes
+    MacMenuBar from its URL, on macOS alone, as a type a loaded file
+    names is loaded with it, even in a `Component`. A Controls style
+    other than Fusion would have to come off the list too.
   - Qt, Emscripten and the host Qt must be the very versions that go
     together: the host Qt's version is the wasm Qt's, and Emscripten is
     the one Qt names (`QT_EMCC_RECOMMENDED_VERSION`); the script checks

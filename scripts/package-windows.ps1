@@ -41,13 +41,15 @@ windeployqt --release --qmldir "$root\qml" --no-compiler-runtime --no-opengl-sw 
 if ($LASTEXITCODE) { throw "windeployqt failed" }
 # The Controls styles but the Fusion main.rs sets and the Basic it falls back
 # to (QtQuick.Controls imports only the style in use), NativeStyle, which
-# only the native ones use, and QML modules nothing imports, with their
-# DLLs: none of what Koil loads imports them (checked with objdump -p).
+# only the native ones use, QML modules nothing imports, and Qt.labs.platform,
+# which only macOS's menu bar (MacMenuBar) loads, with the QtWidgets only it
+# needs here: none of what Koil loads imports them (checked with objdump -p).
 $unused = @(
     "qml\QtQuick\Controls\FluentWinUI3", "qml\QtQuick\Controls\Imagine", "qml\QtQuick\Controls\Material",
     "qml\QtQuick\Controls\Universal", "qml\QtQuick\Controls\Windows", "qml\QtQuick\NativeStyle",
     "qml\QtQuick\Particles", "qml\QtQuick\VectorImage", "qml\QtQuick\Shapes\DesignHelpers",
     "qml\QtQuick\LocalStorage", "qml\QtQml\XmlListModel", "qml\QtQuick\tooling",
+    "qml\Qt\labs\platform", "Qt6LabsPlatform.dll", "Qt6Widgets.dll",
     "Qt6QuickControls2FluentWinUI3*.dll", "Qt6QuickControls2Imagine*.dll", "Qt6QuickControls2Material*.dll",
     "Qt6QuickControls2Universal*.dll", "Qt6QuickControls2Windows*.dll", "Qt6QuickParticles.dll",
     "Qt6QuickVectorImage*.dll", "Qt6QuickShapesDesignHelpers.dll", "Qt6QmlLocalStorage.dll", "Qt6Sql.dll",

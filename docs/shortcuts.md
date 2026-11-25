@@ -59,7 +59,7 @@
   before it leaves the page (`back`). The list's current row is the
   cursor's (`showExportRow`), which a `ListView` gives the keys, so the
   row hands them to the list's handler before its own (`pressed`: as a
-  button, Space would click it). Then a `FileDialog` asks where, and
+  button, Space would click it). Then a `PathDialog` (Qt's FileDialog) asks where, and
   `writeExport` saves them as JSON: a list of them as `settings.shortcuts` has it, so a
   file can be edited, or put in the settings, by hand (on the web,
   `chooseExportFile` writes it to `/tmp/koil_shortcuts.json` and the
@@ -208,5 +208,7 @@
   which lib.rs sets from Cargo's) in the help's box; on the web, it also
   says it's a demo and links the full app: GitHub's `releases/latest`,
   the newest release, which a `v*` tag publishes. One is created in main.qml's
-  `Component.onCompleted`, so only one exists at a time. Qt titles the PreferencesRole item "Preferences..."; a `QTranslator`
+  `Component.onCompleted`, so only one exists at a time: MacMenuBar from
+  its file by its URL, as no other platform loads `Qt.labs.platform`
+  (see docs/platform.md, Web). Qt titles the PreferencesRole item "Preferences..."; a `QTranslator`
   for the `MAC_APPLICATION_MENU` context renames it to "Settings…".
