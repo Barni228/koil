@@ -113,7 +113,11 @@
   - Qt, Emscripten and the host Qt must be the very versions that go
     together: the host Qt's version is the wasm Qt's, and Emscripten is
     the one Qt names (`QT_EMCC_RECOMMENDED_VERSION`); the script checks
-    both. `uzers` doesn't build for Emscripten, and the web has no users
+    both. CMake keeps the toolchain and compilers of a build dir's first
+    configure, whatever `QT_WASM` and `EMSDK` say later, so the script
+    starts `target/web-build` over when they, or the host's `qmake`,
+    change (its `inputs` file has them): one set up with a Qt in `/tmp`
+    went on with it, and would have failed after a reboot. `uzers` doesn't build for Emscripten, and the web has no users
     anyway, so `K` shows no owner or group there.
   - The web has no threads (`thread::spawn` fails, and unwrapping that
     aborts) and runs no processes. So koil-core walks the listing in one

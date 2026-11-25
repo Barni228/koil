@@ -54,6 +54,12 @@ emcc=$(emcc -dumpversion)
 [ "$emcc" = "$wanted" ] ||
     fail "Qt $version wants Emscripten $wanted, but emcc is $emcc (emsdk install $wanted)"
 
+# CMake takes the toolchain and the compilers at the first configure and
+# keeps them in its cache, whatever the environment says later: a build
+# dir set up with another Qt or Emscripten would go on with those (and
+# fail once they're gone). So it starts over when they change.
+inputs="$QT_WASM $(command -v emcc) $(command -v "$qmake")"
+[ "$(cat "$build/inputs" 2>/dev/null)" = "$inputs" ] || rm -rf "$build"
 mkdir -p "$build"
 
 # cxx-qt-build asks the qmake it's given for Qt's paths and tools. The wasm
@@ -115,6 +121,7 @@ sh "$QT_WASM/bin/qt-cmake" -S "$root/web" -B "$build" \
     -DQT_HOST_PATH="$(query QT_HOST_PREFIX)" \
     -DQT_HOST_PATH_CMAKE_DIR="$(query QT_HOST_LIBS)/cmake" \
     -DKOIL_QMAKE="$build/qmake"
+printf '%s\n' "$inputs" >"$build/inputs"
 jobs=$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)
 cmake --build "$build" -j "$jobs"
 
