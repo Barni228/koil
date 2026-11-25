@@ -3660,15 +3660,17 @@ ApplicationWindow {
 
     // About Koil: its version (for a bug report) and where it's from, in
     // the help's box.
+    // On the web, also where to get the desktop app: its GitHub releases.
     function about() {
+        const rows = [["version", Qt.application.version], ["source", "`https://github.com/Barni228/koil`"]];
+        if (web)
+            rows.push(["download", "`https://github.com/Barni228/koil/releases/latest`"]);
         help.showPlain(qsTr("About Koil"), {
             title: "",
-            intro: "Koil edits a directory as text, like oil.nvim, with vim's keys. `:h` shows the help.",
-            keyColumns: 8,
-            rows: [
-                ["version", Qt.application.version],
-                ["source", "`https://github.com/Barni228/koil`"]
-            ]
+            intro: "Koil edits a directory as text, like oil.nvim, with vim's keys. `:h` shows the help."
+                + (web ? " This is a demo, in your browser: download the full app, for macOS and Windows, below." : ""),
+            keyColumns: web ? 9 : 8,
+            rows: rows
         });
     }
 

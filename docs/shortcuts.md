@@ -205,6 +205,8 @@
   system's: its `Shortcut`s that add Ctrl++ and Ctrl+G go with
   `WindowMenuBar` (`!macApp`). About
   Koil (main.qml's `about`) shows the version (`Qt.application.version`,
-  which lib.rs sets from Cargo's) in the help's box. One is created in main.qml's
+  which lib.rs sets from Cargo's) in the help's box; on the web, it also
+  says it's a demo and links the full app: GitHub's `releases/latest`,
+  the newest release, which a `v*` tag publishes. One is created in main.qml's
   `Component.onCompleted`, so only one exists at a time. Qt titles the PreferencesRole item "Preferences..."; a `QTranslator`
   for the `MAC_APPLICATION_MENU` context renames it to "Settings…".

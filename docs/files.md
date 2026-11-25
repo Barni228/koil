@@ -310,7 +310,8 @@
   docs/platform.md, Web) and `visited` are in the home dir, so they're
   kept. The first visit (no `~/.local/share/koil/visited`) writes
   `~/welcome.txt`, unless there's one, and opens it, as if it were on the
-  command line (`web::first_visit`, in `run`). `Space i` and `Space I`
+  command line (`web::first_visit`, in `run`). It says it's a demo, with
+  a link to the full app's latest release (as About does). `Space i` and `Space I`
   (`:import`, `:import!`, File > Import File… and Import Folder…, in the
   listing) open the browser's list of files to pick (an `<input
   type="file">`, `webkitdirectory` for a folder, which every browser has

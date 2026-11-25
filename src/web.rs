@@ -22,6 +22,9 @@ pub const DROPPED: &str = "/tmp/koil-drop";
 const WELCOME: &str = "\
 Koil in your browser
 
+This is a demo. The full app, for macOS and Windows, is at
+https://github.com/Barni228/koil/releases/latest
+
 Edit with vim, as in the desktop app. Files stay in this browser.
 File > Import File... / Import Folder... brings in files from your computer.
 File > Export... downloads a file, or a folder as a .zip.
