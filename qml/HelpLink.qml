@@ -1,11 +1,13 @@
 import QtQuick
 
 // A link to the help, over a code that's one (`:h pick`, see
-// Txt.helpTopic) in a CodeLabel or the help's own texts: the code's text
-// is in the link's color (see Txt.codeHtml), and this, over its shade on a
+// Txt.helpTopic) in a CodeLabel or the help's own texts, or to a web
+// page, over a code that's a URL (see Txt.codeUrl): the code's text is in
+// the link's color (see Txt.codeHtml), and this, over its shade on a
 // line, underlines it, makes the pointer a hand and shades it more with
-// the pointer on it. A click is `followed`, for whoever shows it to open
-// the topic.
+// the pointer on it. A click on a URL opens it in the browser, as the
+// editor's gx does; on the help's, it's `followed`, for whoever shows it
+// to open the topic.
 MouseArea {
     id: link
 
@@ -17,7 +19,16 @@ MouseArea {
     required property real inset
     required property real descent
     property string topic
+    // The web page it opens, if it's a URL ("" for a link to the help).
+    property string url
     signal followed
+
+    function open() {
+        if (url)
+            Qt.openUrlExternally(url);
+        else
+            followed();
+    }
 
     x: shade.x
     y: shade.y
@@ -26,9 +37,9 @@ MouseArea {
     hoverEnabled: true
     cursorShape: Qt.PointingHandCursor
     Accessible.role: Accessible.Link
-    Accessible.name: topic ? qsTr("Help on %1").arg(topic) : qsTr("Help")
-    Accessible.onPressAction: followed()
-    onClicked: followed()
+    Accessible.name: url || (topic ? qsTr("Help on %1").arg(topic) : qsTr("Help"))
+    Accessible.onPressAction: open()
+    onClicked: open()
 
     Rectangle {
         anchors.fill: parent

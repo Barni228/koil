@@ -7101,6 +7101,16 @@ TestCase {
         mouseClick(link);
         verify(help.folds);
         compare(unfolded(), []);
+        // A URL is a link too (About's), which a click opens in the
+        // browser (so it isn't clicked here); a code with one in it isn't.
+        compare(Txt.codeUrl("https://example.com/a"), "https://example.com/a");
+        compare(Txt.codeUrl("http://example.com"), "http://example.com");
+        compare(Txt.codeUrl("see https://example.com"), null);
+        compare(Txt.codeUrl("example.com"), null);
+        verify(/color:#123456;">https:/.test(
+            Txt.codeHtml(Txt.parseCode("`https://example.com`", false), [], false, "Menlo", 4, "#123456")));
+        help.showPlain("About", { title: "", intro: "", rows: [["source", "`https://example.com/a`"]] });
+        tryVerify(() => helpLinks(help.contentItem).some(l => l.url === "https://example.com/a" && l.topic === ""));
         help.close();
         tryCompare(help, "opened", false);
 

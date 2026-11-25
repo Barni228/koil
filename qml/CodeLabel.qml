@@ -9,7 +9,8 @@ import "text.js" as Txt
 // codes are, but read-only and never focused. With `links`, a code that
 // shows the help (`:h pick`) is a link, and a click on it asks for its
 // topic (helpRequested), which whoever shows the label opens in the
-// help's window; not in a Tip, which goes as the pointer leaves for it.
+// help's window; a URL is one too, which a click opens in the browser.
+// Not in a Tip, which goes as the pointer leaves for it.
 TextEdit {
     id: label
 
@@ -23,7 +24,7 @@ TextEdit {
     // The shades are placed once the text is laid out.
     readonly property var layout: [text, width, contentWidth, contentHeight]
     property var shades: []
-    // Each link's shades, with its topic: { rect, topic }.
+    // Each link's shades, with its topic or URL: { rect, topic, url }.
     property var linkShades: []
     readonly property FontMetrics codeMetrics: FontMetrics {
         font.family: label.theme.font.family
@@ -50,8 +51,8 @@ TextEdit {
                     : positionToRectangle(i - 1).x + codeMetrics.advanceWidth(parsed.text[i - 1]) + pad;
                 const shade = Qt.rect(left, from.y, right - left, from.height);
                 s.push(shade);
-                if (links && code.link !== null)
-                    l.push({ rect: shade, topic: code.link });
+                if (links && (code.link !== null || code.url !== null))
+                    l.push({ rect: shade, topic: code.link ?? "", url: code.url ?? "" });
                 from = at;
                 left = at.x - pad;
             }
@@ -96,6 +97,7 @@ TextEdit {
             inset: label.codePadding
             descent: Math.max(label.codeMetrics.descent, label.textMetrics.descent)
             topic: modelData.topic
+            url: modelData.url
             onFollowed: label.helpRequested(modelData.topic)
         }
     }

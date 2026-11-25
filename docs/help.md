@@ -85,7 +85,11 @@
   line by Restore Defaults, `:h set`; the Shortcuts window's hints,
   `LinkHint`: `:h shortcuts` under the list, `:h keynames` under the
   keys a shortcut runs, `:h pick` over the export's list). Not in a
-  `Tip`, which goes as the pointer leaves for it. A link has no key:
+  `Tip`, which goes as the pointer leaves for it. A code that's a URL
+  (`https://…`, `Txt.codeUrl`, the code's `url`) is a link the same
+  way, wherever links are, but HelpLink opens it in the browser itself
+  (`Qt.openUrlExternally`, as the editor's gx): About's source, and the
+  web's download. A link has no key:
   it's the pointer's. `test_helpLinks` checks every link in help.js
   goes somewhere, so a new "see" there should name a topic.
 - **Help folds** (Folds in HelpPanel.qml): the help's sections are

@@ -906,8 +906,8 @@ ModalBox {
         property string markup
         property bool plain
         // Whether its codes that show the help (`:h pick`) are links,
-        // which a click follows (see follow): not a row's keys, which are
-        // what's typed.
+        // which a click follows (see follow), and its URLs, which a click
+        // opens in the browser: not a row's keys, which are what's typed.
         property bool links: true
         // Which text of shownSections it is ("" for none), which search
         // goes through (see searchTexts).
@@ -923,7 +923,7 @@ ModalBox {
         readonly property var layout: [text, width, contentWidth, contentHeight]
         property var shades: []
         property var highlights: []
-        // Each link's shades, with its topic: { rect, topic }.
+        // Each link's shades, with its topic or URL: { rect, topic, url }.
         property var linkShades: []
         readonly property FontMetrics codeMetrics: FontMetrics {
             font.family: help.monoFamily
@@ -967,8 +967,8 @@ ModalBox {
             for (const code of parsed.codes) {
                 const rects = rectsOver(code.start, code.start + code.text.length, pad, pad, 0);
                 s.push(...rects);
-                if (links && code.link !== null)
-                    l.push(...rects.map(r => ({ rect: r, topic: code.link })));
+                if (links && (code.link !== null || code.url !== null))
+                    l.push(...rects.map(r => ({ rect: r, topic: code.link ?? "", url: code.url ?? "" })));
             }
             for (const [start, end, current] of markList) {
                 for (const r of rectsOver(start, end, starts.includes(start) ? pad : 0, 0, starts.includes(end) ? pad : 0))
@@ -1036,6 +1036,7 @@ ModalBox {
                 inset: help.codePadding
                 descent: Math.max(codeText.codeMetrics.descent, codeText.textMetrics.descent)
                 topic: modelData.topic
+                url: modelData.url
                 onFollowed: help.follow(modelData.topic)
             }
         }
