@@ -3,12 +3,16 @@ import QtQuick.Controls
 
 // The status line under the editor: vim's message, mode or command line
 // (with its cursor and selection, which the mouse sets too), and the
-// cursor's position or what vim waits for.
+// cursor's position or what vim or Koil waits for.
 Pane {
     id: bar
 
     required property Vim vim
     required property Theme theme
+    // What Koil waits for (an apply, a share's folder: see Koil.waiting),
+    // and whether Esc stops waiting.
+    property string waiting: ""
+    property bool stoppable: false
 
     // The command line `line` as the status line shows it: its parts in
     // their colors (see Vim.commandLineParts), as styled text, where its
@@ -172,8 +176,9 @@ Pane {
         font.pixelSize: bar.vim.fontSize
         // A macro's progress while it runs: not the position, which
         // would be found again at every key it runs. Or what vim waits
-        // for (a shell command).
-        text: bar.vim.waiting || bar.vim.progress ? (bar.vim.waiting || bar.vim.progress) + " (Esc to stop)"
+        // for (a shell command), or Koil (an apply, a share's folder).
+        text: bar.waiting ? bar.waiting + "…" + (bar.stoppable ? " (Esc to stop)" : "")
+            : bar.vim.waiting || bar.vim.progress ? (bar.vim.waiting || bar.vim.progress) + " (Esc to stop)"
             : bar.vim.pendingKeys + "    " + bar.vim.positionLabel()
     }
 }

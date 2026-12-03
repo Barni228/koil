@@ -3,8 +3,9 @@
 // selected, in its right-click menu and the Services menu, and handles its
 // shortcut, launching Koil if it isn't running; the files come on the
 // pasteboard. And what Finder says is available on a volume
-// (importantCapacity), which only Foundation tells, and the apps its Open
-// With lists (appsToOpen), which only AppKit does.
+// (importantCapacity), which only Foundation tells, the apps its Open
+// With lists (appsToOpen), which only AppKit does, and mounting a share as
+// its Connect to Server does (mountShare), which only NetFS does.
 
 #include "native.h"
 #include "koil/src/ffi.cxx.h"
@@ -16,6 +17,7 @@
 #include <QtCore/QPointer>
 
 #import <AppKit/AppKit.h>
+#import <NetFS/NetFS.h>
 
 namespace {
 
@@ -185,5 +187,28 @@ appsToOpen(const QString& path)
       });
     }
     return QString::fromUtf8(QJsonDocument(apps).toJson(QJsonDocument::Compact));
+  }
+}
+
+int
+mountShare(const QString& url, QString& mounted)
+{
+  // On a thread of its own, which has no pool.
+  @autoreleasepool {
+    NSURL* share = [NSURL URLWithString:url.toNSString()];
+    if (!share)
+      return EINVAL;
+    CFArrayRef mounts = nullptr;
+    // With the user's name and password from the keychain, or else asked
+    // for in macOS's own dialog (NetAuthAgent's), and the share mounted in
+    // /Volumes, as Finder does.
+    const int error = NetFSMountURLSync((__bridge CFURLRef)share, nullptr, nullptr, nullptr, nullptr, nullptr, &mounts);
+    if (mounts) {
+      NSArray* paths = (__bridge NSArray*)mounts;
+      if (paths.count && [paths[0] isKindOfClass:NSString.class])
+        mounted = QString::fromNSString(paths[0]);
+      CFRelease(mounts);
+    }
+    return error == 0 && mounted.isEmpty() ? ENOENT : error;
   }
 }

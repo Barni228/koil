@@ -2427,6 +2427,55 @@ fn test_history() {
     );
 }
 
+/// What an apply deleted for good, where there was no trash, is a RESTORE
+/// that can never be undone, but the apply's other steps can; and the
+/// lines asked about before deleting for good are as the lists have them.
+#[test]
+fn test_deleted_for_good() {
+    let (_temp, mut koil) = koil();
+    let dir = koil.current_dir().to_path_buf();
+    let lost = dir.join("gone.txt");
+    koil.set_history(vec![Applied {
+        time: SystemTime::now(),
+        dir: dir.clone(),
+        steps: vec![
+            Undo::Lost(lost.clone()),
+            Undo::Rename(dir.join("notes"), dir.join("old notes")),
+        ],
+    }]);
+    let list = history(&koil).unwrap();
+    let why = "`gone.txt` was deleted for good, as its folder had no trash";
+    assert_eq!(
+        list.steps[0].text,
+        format!("RESTORE gone.txt\nCan't be undone: {why}")
+    );
+    assert_eq!(list.steps[0].blocked.as_deref(), Some(why));
+    assert_eq!(list.applies[0].blocked.as_deref(), Some(why));
+    assert_eq!(list.steps[1].text, "MOVE    notes -> old notes");
+    assert!(list.steps[1].blocked.is_none());
+    assert_eq!(
+        describe_blocked(&dir, &Blocked::NoTrash(dir.join("dir/new"))),
+        "`dir/new` can't go to the trash, as its folder has none"
+    );
+    assert_eq!(
+        undo_lines(&dir, &[Undo::Trash(dir.join("dir"))]),
+        ["TRASH   dir/"]
+    );
+    let deletes = [
+        Action::DeleteFile(dir.join("notes")),
+        Action::DeleteDir(dir.join("dir")),
+    ];
+    assert_eq!(
+        action_lines(&koil, &deletes),
+        ["DELETE notes", "DELETE dir/"]
+    );
+    let error = KoilError::NoTrash(dir.join("notes"));
+    assert_eq!(
+        describe_apply(&koil, &error),
+        "`notes` can't go to the trash, as its folder has none"
+    );
+}
+
 /// An apply's steps are lines of their own, each with what it needs, and
 /// one with many shows them only once it's opened.
 #[test]

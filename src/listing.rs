@@ -1131,6 +1131,17 @@ pub fn sync(koil: &mut Koil, sizes: &dyn SizeOf, text: &str, hidden: &[Hidden]) 
     }
 }
 
+/// A [`sync`] that read nothing, as `message` says why: Koil was busy, or
+/// the user stopped waiting for it.
+pub fn sync_failed(koil: &Koil, message: String) -> Synced {
+    Synced {
+        path: show_location(koil),
+        message,
+        failed: true,
+        ..Synced::default()
+    }
+}
+
 /// Takes the other way in `conflicts` (a [`Question`]'s, which the user
 /// said yes to), and returns how the listing `text` (with `hidden`) changes
 /// for it.
@@ -2034,6 +2045,19 @@ pub fn copies_of(
     })
 }
 
+/// Why an apply or an undo failed, naming a path that has no trash to go
+/// to as the listing does: the confirmation asks before it deletes one for
+/// good, so it's one whose trash went since.
+pub fn describe_apply(koil: &Koil, error: &KoilError) -> String {
+    match error {
+        KoilError::NoTrash(path) => format!(
+            "`{}` can't go to the trash, as its folder has none",
+            relative(koil, path)
+        ),
+        error => describe(error),
+    }
+}
+
 /// Why `Koil::create_steps` or `Koil::create_now` failed, naming the path
 /// as the listing does.
 pub fn describe_create(koil: &Koil, error: &KoilError) -> String {
@@ -2170,8 +2194,26 @@ fn undo_text(dir: &Path, step: &Undo) -> String {
     match step {
         Undo::Trash(p) => format!("TRASH   {}", dir_path(p)),
         Undo::Restore(t) => format!("RESTORE {}", path(&t.original)),
+        // What was deleted for good, which can't come back (see
+        // `describe_blocked`).
+        Undo::Lost(p) => format!("RESTORE {}", path(p)),
         Undo::Rename(s, d) => format!("MOVE    {} -> {}", dir_path(s), path(d)),
     }
+}
+
+/// `actions` as the confirmation lists them (see [`actions`]), like
+/// `DELETE a`: what applying them would delete for good, to ask first.
+pub fn action_lines(koil: &Koil, actions: &[Action]) -> Vec<String> {
+    (actions.iter())
+        .map(|action| action_text(koil, action))
+        .collect()
+}
+
+/// Undo `steps` as the undo history lists them (see [`history`]), like
+/// `TRASH   a`, relative to the open dir `dir`: what undoing them would
+/// delete for good, to ask first.
+pub fn undo_lines(dir: &Path, steps: &[Undo]) -> Vec<String> {
+    steps.iter().map(|step| undo_text(dir, step)).collect()
 }
 
 /// Why an undo step can't run, with its path relative to `dir` (an apply's,
@@ -2181,6 +2223,14 @@ pub fn describe_blocked(dir: &Path, blocked: &Blocked) -> String {
         Blocked::Missing(p) => format!("`{}` is gone", shown_in(dir, p)),
         Blocked::Taken(p) => format!("`{}` already exists", shown_in(dir, p)),
         Blocked::NotInTrash(p) => format!("`{}` is no longer in the trash", shown_in(dir, p)),
+        Blocked::DeletedForGood(p) => format!(
+            "`{}` was deleted for good, as its folder had no trash",
+            shown_in(dir, p)
+        ),
+        Blocked::NoTrash(p) => format!(
+            "`{}` can't go to the trash, as its folder has none",
+            shown_in(dir, p)
+        ),
     }
 }
 

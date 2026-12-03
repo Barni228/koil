@@ -6,6 +6,7 @@ use std::time::SystemTime;
 
 use cxx_qt::{CxxQtThread, CxxQtType, Threading};
 use cxx_qt_lib::{QString, QStringList};
+use koil_core::apply::Undo;
 use koil_core::{
     Action, Applied, Conflict, Id, KoilError, Pending, Report, Settings, Sort, Watched,
 };
@@ -17,9 +18,10 @@ use serde_json::json;
 use crate::convert::{Coalesced, from_json, path_string, paths, to_json};
 use crate::history::History;
 use crate::info::{self, Info};
+use crate::link;
 use crate::listing::{self, Hidden, Notes};
 use crate::sizes::{Measure, SizeOf, Sizes};
-use crate::web;
+use crate::{remote, web, work};
 
 /// Koil itself (koil-core): the dir or pattern that's open, the changes
 /// written in its listings so far, and applying and undoing them. Takes and
@@ -44,6 +46,13 @@ pub mod qobject {
         #[qproperty(QString, sort)]
         #[qproperty(bool, sort_reverse)]
         #[qproperty(bool, dirs_first)]
+        /// What Koil waits for, while it waits for work on a thread of its
+        /// own (see `work::run`), like "Applying"; "" if it doesn't. Its
+        /// calls that would change what the work changes do nothing then,
+        /// but say it's busy.
+        #[qproperty(QString, waiting)]
+        /// Whether Esc stops waiting.
+        #[qproperty(bool, stoppable)]
         type Koil = super::KoilRust;
 
         /// Emitted when something changed on disk that can change what
@@ -119,7 +128,7 @@ pub mod qobject {
         /// What Tab completes in the path field `line` at `cursor`, as
         /// `listing::Completion`.
         #[qinvokable]
-        fn complete(self: &Koil, line: &QString, cursor: i32) -> QString;
+        fn complete(self: Pin<&mut Koil>, line: &QString, cursor: i32) -> QString;
 
         /// The warnings and errors in the listing `text`, whose icons hide
         /// `hidden` (JSON, as vim keeps it), as a list of `listing::Problem`.
@@ -197,10 +206,12 @@ pub mod qobject {
         #[qinvokable]
         fn current_dir(self: &Koil) -> QString;
 
-        /// The file `:e` opens for `location` (see `listing::file_at`), or
-        /// "" if it isn't one, which is then listed.
+        /// The file `:e` opens for `location` (see `listing::file_at`):
+        /// `{ path, message }`, `path` "" if it isn't one, which is then
+        /// listed, and `message` why there's none to tell: the user
+        /// stopped waiting for a share's (see `waiting`).
         #[qinvokable]
-        fn file_at(self: &Koil, location: &QString) -> QString;
+        fn file_at(self: Pin<&mut Koil>, location: &QString) -> QString;
 
         /// Where `location` is, as written, from the open dir (see
         /// `listing::written_path`): the file `:sav` saves to.
@@ -257,19 +268,26 @@ pub mod qobject {
         /// Applies the changes of the lines `picked` (a list of indexes into
         /// what `actions` gave last), keeping the others to apply later,
         /// where what was applied moved them (`Koil::apply_only`), then reads
-        /// the open dir again. Returns `{ ok, message, unapply }`, where
-        /// `unapply` (null if it applied nothing) is what `unapply` takes
-        /// to undo it as if it never ran, which QML keeps as it is.
+        /// the open dir again. Returns `{ ok, message, unapply, forGood }`,
+        /// where `unapply` (null if it applied nothing) is what `unapply`
+        /// takes to undo it as if it never ran, which QML keeps as it is.
+        /// A delete where there's no trash (a share's folder) deletes for
+        /// good only with `for_good`: without, if there's one, nothing is
+        /// applied, and `forGood` lists them, to ask first (else it's
+        /// empty).
         #[qinvokable]
-        fn apply(self: Pin<&mut Koil>, picked: &QString) -> QString;
+        fn apply(self: Pin<&mut Koil>, picked: &QString, for_good: bool) -> QString;
 
         /// Undoes the apply `unapply` (what `apply` gave, as JSON) stands
         /// for, which must be the last one, and has the changes that were
         /// pending before it pending again, in place of those pending now
         /// (`Koil::unapply`), then reads the open dir again: `u` in the
-        /// question asked again after it. Returns `{ ok, message }`.
+        /// question asked again after it. Returns `{ ok, message, forGood
+        /// }`, where `forGood` lists the steps that delete for good what
+        /// the apply made where there's no trash, without `for_good`, as
+        /// `apply` does.
         #[qinvokable]
-        fn unapply(self: Pin<&mut Koil>, unapply: &QString) -> QString;
+        fn unapply(self: Pin<&mut Koil>, unapply: &QString, for_good: bool) -> QString;
 
         /// Takes back the changes of the lines `picked` (indexes into what
         /// `actions` gave last), and those that need them, changing nothing
@@ -312,15 +330,25 @@ pub mod qobject {
 
         /// Undoes the steps `picked` (a list of indexes into the `steps`
         /// `history` gave last), newest first, then reads the open dir
-        /// again. Returns `{ ok, message }`.
+        /// again. Returns `{ ok, message, forGood }`, where `forGood` lists
+        /// the steps that delete for good what an apply made where there's
+        /// no trash, without `for_good`, as `apply` does.
         #[qinvokable]
-        fn undo(self: Pin<&mut Koil>, picked: &QString) -> QString;
+        fn undo(self: Pin<&mut Koil>, picked: &QString, for_good: bool) -> QString;
 
         /// Forgets the steps `picked` (a list of indexes into the `steps`
         /// `history` gave last), so they can't be undone, also in other
         /// sessions (see history.rs).
         #[qinvokable]
         fn forget_history(self: Pin<&mut Koil>, picked: &QString);
+
+        /// Where `location` is on this computer, if it's a share written
+        /// as a URL (`smb://host/share/path`), which it mounts first if it
+        /// must (see `remote::share_path`), else `location` itself: `{
+        /// path, message }`, `message` why it can't be reached (then `path`
+        /// is "").
+        #[qinvokable]
+        fn mount(self: Pin<&mut Koil>, location: &QString) -> QString;
     }
 
     impl cxx_qt::Threading for Koil {}
@@ -337,6 +365,8 @@ pub struct KoilRust {
     sort: QString,
     sort_reverse: bool,
     dirs_first: bool,
+    waiting: QString,
+    stoppable: bool,
     koil: koil_core::Koil,
     /// What `actions` showed, which `apply` picks from: what the user saw,
     /// so a change they didn't see is never applied.
@@ -385,6 +415,11 @@ struct DiskWatcher {
     failed: BTreeSet<PathBuf>,
     /// Which changes matter, which the watcher's thread reads.
     filter: Arc<Mutex<Filter>>,
+    /// The dirs on a share on macOS, which FSEvents tells only what this
+    /// Mac changed of, and those it watches, each alone (see
+    /// `remote::DirWatch`).
+    #[cfg(target_os = "macos")]
+    shares: Option<(remote::DirWatch, Vec<PathBuf>)>,
 }
 
 /// What tells the changes that can change the listing from the others (see
@@ -460,12 +495,25 @@ impl DiskWatcher {
                 changed.emit(|koil| koil.changed_on_disk());
             }
         };
-        let watcher = notify::recommended_watcher(handler).ok()?;
+        let handler = Arc::new(handler);
+        let notified = Arc::clone(&handler);
+        let watcher = notify::recommended_watcher(move |event| notified(event)).ok()?;
+        // A share's dir tells only that something in it changed: it's read
+        // again, and so are the sizes in it.
+        #[cfg(target_os = "macos")]
+        let shares = remote::DirWatch::new(move |dir: &Path| {
+            let event = notify::Event::new(EventKind::Any).add_path(dir.to_path_buf());
+            handler(Ok(event.set_flag(notify::event::Flag::Rescan)));
+        });
+        #[cfg(not(target_os = "macos"))]
+        drop(handler);
         Some(DiskWatcher {
             watcher,
             dirs: BTreeMap::new(),
             failed: BTreeSet::new(),
             filter,
+            #[cfg(target_os = "macos")]
+            shares: shares.ok().map(|watch| (watch, Vec::new())),
         })
     }
 
@@ -473,13 +521,18 @@ impl DiskWatcher {
     /// inside them, instead of what it did. Returns the dirs of `sizes` it
     /// can't watch. The watches are changed only if the dirs did, and only
     /// those that did, at once (on macOS it starts over each time), trying
-    /// again those it couldn't watch.
+    /// again those it couldn't watch. On macOS, a share's dirs are watched
+    /// each alone, and what's inside the dirs of `sizes` there can't be.
     fn set(&mut self, filter: Filter, sizes: &[PathBuf]) -> Vec<PathBuf> {
         let mut dirs: BTreeMap<PathBuf, bool> = filter.watched.dirs.iter().cloned().collect();
-        dirs.extend(sizes.iter().map(|dir| (dir.clone(), true)));
         *self.filter.lock().unwrap() = filter;
+        #[cfg(target_os = "macos")]
+        let (sizes, mut unwatched) = self.set_shares(&mut dirs, sizes);
+        #[cfg(not(target_os = "macos"))]
+        let mut unwatched = Vec::new();
+        dirs.extend(sizes.iter().map(|dir| (dir.clone(), true)));
         if dirs == self.dirs {
-            return Vec::new();
+            return unwatched;
         }
         let mut paths = self.watcher.paths_mut();
         for (dir, recursive) in &self.dirs {
@@ -504,10 +557,40 @@ impl DiskWatcher {
         let _ = paths.commit();
         self.dirs = dirs;
         self.failed = failed;
-        (sizes.iter())
-            .filter(|dir| self.failed.contains(*dir))
+        unwatched.extend(
+            (sizes.iter())
+                .filter(|dir| self.failed.contains(*dir))
+                .cloned(),
+        );
+        unwatched
+    }
+
+    /// Watches the dirs of `dirs` on a share each alone (see
+    /// `remote::DirWatch`), and takes them out of `dirs`. Returns the dirs
+    /// of `sizes` that aren't on one, to watch with FSEvents, and those
+    /// that are, which can't be watched. Nothing if there's no `DirWatch`.
+    #[cfg(target_os = "macos")]
+    fn set_shares(
+        &mut self,
+        dirs: &mut BTreeMap<PathBuf, bool>,
+        sizes: &[PathBuf],
+    ) -> (Vec<PathBuf>, Vec<PathBuf>) {
+        let Some((watch, watched)) = &mut self.shares else {
+            return (sizes.to_vec(), Vec::new());
+        };
+        let on_shares: Vec<PathBuf> = (dirs.keys())
+            .filter(|dir| remote::is_network(dir))
             .cloned()
-            .collect()
+            .collect();
+        dirs.retain(|dir, _| !on_shares.contains(dir));
+        if on_shares != *watched {
+            watch.set(on_shares.clone());
+            *watched = on_shares;
+        }
+        sizes
+            .iter()
+            .cloned()
+            .partition(|dir| !remote::is_network(dir))
     }
 }
 
@@ -591,6 +674,24 @@ impl KoilRust {
         listing::measure(self.koil.settings().sort.by).unwrap_or_default()
     }
 
+    /// Why what's asked can't be done now, if Koil waits for work (see
+    /// `waiting`), which it would change.
+    fn busy(&self) -> Option<String> {
+        let waiting = self.waiting.to_string();
+        (!waiting.is_empty()).then(|| format!("Still {}", waiting.to_lowercase()))
+    }
+
+    /// Whether reading what's open, or `locations` (as written, from the
+    /// open dir), may take long: one of them is on a share (see
+    /// `remote::is_network`).
+    fn reads_remote(&self, locations: &[&str]) -> bool {
+        let dir = self.koil.current_dir();
+        let written = |location: &str| dir.join(link::home_expanded(Path::new(location.trim())));
+        remote::is_network(dir)
+            || (locations.iter())
+                .any(|location| !location.is_empty() && remote::is_network(&written(location)))
+    }
+
     fn settings(&self) -> Settings {
         let by = serde_json::Value::String(self.sort.to_string());
         Settings {
@@ -664,7 +765,53 @@ fn picked_steps(
         .collect()
 }
 
+/// What a call says once the user stopped waiting for it (see `in_work`).
+const STOPPED: &str = "Stopped waiting";
+
 impl qobject::Koil {
+    /// Runs `job` on a thread of its own (see `work::run`), while `waiting`
+    /// says what for, and Esc stops waiting if `stoppable`; then it's None.
+    /// None too if the job panicked. Called while it waits already (a
+    /// signal's), it runs `job` itself.
+    fn in_work<T: Send + 'static>(
+        mut self: Pin<&mut Self>,
+        waiting: &str,
+        stoppable: bool,
+        job: impl FnOnce() -> T + Send + 'static,
+    ) -> Option<T> {
+        if !self.waiting.is_empty() {
+            return Some(job());
+        }
+        self.as_mut().set_stoppable(stoppable);
+        self.as_mut().set_waiting(QString::from(waiting));
+        let done = work::run(stoppable, job);
+        self.as_mut().set_waiting(QString::default());
+        done
+    }
+
+    /// Runs `job` with Koil (and the sizes kept): on a clone of it, on a
+    /// thread of its own, if `slow` (see `in_work`), after which Koil is
+    /// what the job left; None if it didn't end, and Koil is as it was.
+    fn with_koil<T: Send + 'static>(
+        mut self: Pin<&mut Self>,
+        waiting: &str,
+        (slow, stoppable): (bool, bool),
+        job: impl FnOnce(&mut koil_core::Koil, &Sizes) -> T + Send + 'static,
+    ) -> Option<T> {
+        if !slow {
+            let mut rust = self.rust_mut();
+            let rust = &mut *rust;
+            return Some(job(&mut rust.koil, &rust.sizes));
+        }
+        let (mut koil, sizes) = (self.koil.clone(), self.sizes.clone());
+        let (koil, result) = self.as_mut().in_work(waiting, stoppable, move || {
+            let result = job(&mut koil, &sizes);
+            (koil, result)
+        })?;
+        self.rust_mut().koil = koil;
+        Some(result)
+    }
+
     fn watch(self: Pin<&mut Self>) {
         let thread = self.qt_thread();
         let mut rust = self.rust_mut();
@@ -688,12 +835,22 @@ impl qobject::Koil {
         }
     }
 
-    fn sync(self: Pin<&mut Self>, text: &QString, hidden: &QString) -> QString {
+    fn sync(mut self: Pin<&mut Self>, text: &QString, hidden: &QString) -> QString {
+        if let Some(busy) = self.busy() {
+            return to_json(&listing::sync_failed(&self.koil, busy));
+        }
+        let (text, hidden) = (text.to_string(), read_hidden(hidden));
+        let (measure, slow) = (self.measure(), self.reads_remote(&[]));
+        let synced = self
+            .as_mut()
+            .with_koil("Reading", (slow, true), move |koil, sizes| {
+                listing::sync(koil, &sizes.known(measure), &text, &hidden)
+            });
         let mut rust = self.rust_mut();
         let rust = &mut *rust;
-        let hidden = read_hidden(hidden);
-        let sizes = rust.sizes.known(rust.measure());
-        let mut synced = listing::sync(&mut rust.koil, &sizes, &text.to_string(), &hidden);
+        let Some(mut synced) = synced else {
+            return to_json(&listing::sync_failed(&rust.koil, STOPPED.to_string()));
+        };
         // Moved, the listing is rendered again.
         if !synced.failed && !synced.moved {
             rust.count_sizes(&mut synced.notes);
@@ -712,6 +869,9 @@ impl qobject::Koil {
         hidden: &QString,
         conflicts: &QString,
     ) -> QString {
+        if self.busy().is_some() {
+            return to_json(&listing::Merge::default());
+        }
         let mut rust = self.rust_mut();
         let hidden = read_hidden(hidden);
         let conflicts: Vec<Conflict> = from_json(conflicts);
@@ -726,40 +886,37 @@ impl qobject::Koil {
         ))
     }
 
-    fn open(self: Pin<&mut Self>, location: &QString) -> QString {
-        let mut rust = self.rust_mut();
-        let settings = rust.settings();
-        let opened = rust.koil.open_with(location.to_string(), settings);
-        outcome(
-            opened
-                .map(|()| String::new())
-                .map_err(|e| listing::describe_open(&e)),
-        )
+    fn open(mut self: Pin<&mut Self>, location: &QString) -> QString {
+        if let Some(busy) = self.busy() {
+            return outcome(Err(busy));
+        }
+        let (settings, location) = (self.settings(), location.to_string());
+        let slow = self.reads_remote(&[&location]);
+        let opened = self
+            .as_mut()
+            .with_koil("Reading", (slow, true), move |koil, _| {
+                (koil.open_with(location, settings))
+                    .map(|()| String::new())
+                    .map_err(|e| listing::describe_open(&e))
+            });
+        outcome(opened.unwrap_or_else(|| Err(STOPPED.to_string())))
     }
 
-    fn take_settings(self: Pin<&mut Self>) -> QString {
-        let mut rust = self.rust_mut();
-        let settings = rust.settings();
-        if &settings == rust.koil.settings() {
+    fn take_settings(mut self: Pin<&mut Self>) -> QString {
+        if let Some(busy) = self.busy() {
+            return QString::from(busy.as_str());
+        }
+        let settings = self.settings();
+        if &settings == self.koil.settings() {
             return QString::default();
         }
-        // A pattern to read the other way is opened again; if it can't be,
-        // koil stays as it was, and the next update says why too.
-        if listing::rereads(&rust.koil, &settings) {
-            let location = rust.koil.location();
-            match rust.koil.open_with(location, settings.clone()) {
-                Ok(()) => return QString::default(),
-                Err(error) => return QString::from(listing::describe_open(&error).as_str()),
-            }
-        }
-        let message = match rust.koil.set_settings(settings) {
-            Ok(warning) => warning.as_ref().map(listing::describe_warning),
-            Err(error) => {
-                let dir = listing::show_path(rust.koil.current_dir());
-                Some(format!("Can't read `{dir}`: {}", listing::describe(&error)))
-            }
-        };
-        QString::from(message.unwrap_or_default().as_str())
+        let slow = self.reads_remote(&[]);
+        let message = self
+            .as_mut()
+            .with_koil("Reading", (slow, true), move |koil, _| {
+                take_settings(koil, settings)
+            });
+        QString::from(message.unwrap_or_else(|| STOPPED.to_string()).as_str())
     }
 
     fn render(self: Pin<&mut Self>) -> QString {
@@ -796,13 +953,18 @@ impl qobject::Koil {
         ))
     }
 
-    fn complete(&self, line: &QString, cursor: i32) -> QString {
-        to_json(&listing::complete(
-            &self.koil,
-            &line.to_string(),
-            usize::try_from(cursor).unwrap_or(0),
-            &self.settings(),
-        ))
+    fn complete(mut self: Pin<&mut Self>, line: &QString, cursor: i32) -> QString {
+        let (line, settings) = (line.to_string(), self.settings());
+        let cursor = usize::try_from(cursor).unwrap_or(0);
+        if !self.reads_remote(&[line.trim()]) {
+            return to_json(&listing::complete(&self.koil, &line, cursor, &settings));
+        }
+        // On a clone, which it changes nothing of.
+        let koil = self.koil.clone();
+        let completion = self.as_mut().in_work("Reading", true, move || {
+            listing::complete(&koil, &line, cursor, &settings)
+        });
+        to_json(&completion.unwrap_or_default())
     }
 
     fn check(&self, text: &QString, hidden: &QString) -> QString {
@@ -814,25 +976,30 @@ impl qobject::Koil {
     }
 
     fn update(
-        self: Pin<&mut Self>,
+        mut self: Pin<&mut Self>,
         path: &QString,
         text: &QString,
         hidden: &QString,
         open: &QString,
     ) -> QString {
-        let mut rust = self.rust_mut();
-        let settings = rust.settings();
-        let open = open.to_string();
-        let open = (!open.is_empty()).then_some(open.as_str());
+        let failed = |message| listing::Updated {
+            message,
+            ..listing::Updated::default()
+        };
+        if let Some(busy) = self.busy() {
+            return to_json(&failed(busy));
+        }
+        let settings = self.settings();
+        let (path, text, open) = (path.to_string(), text.to_string(), open.to_string());
         let hidden = read_hidden(hidden);
-        to_json(&listing::update(
-            &mut rust.koil,
-            &path.to_string(),
-            &text.to_string(),
-            &hidden,
-            &settings,
-            open,
-        ))
+        let slow = self.reads_remote(&[path.trim(), &open]);
+        let updated = self
+            .as_mut()
+            .with_koil("Reading", (slow, true), move |koil, _| {
+                let open = (!open.is_empty()).then_some(open.as_str());
+                listing::update(koil, &path, &text, &hidden, &settings, open)
+            });
+        to_json(&updated.unwrap_or_else(|| failed(STOPPED.to_string())))
     }
 
     fn pending_lines(&self, text: &QString, hidden: &QString) -> QString {
@@ -921,9 +1088,18 @@ impl qobject::Koil {
         path_string(self.koil.current_dir())
     }
 
-    fn file_at(&self, location: &QString) -> QString {
-        let file = listing::file_at(&self.koil, &location.to_string());
-        path_string(&file.unwrap_or_default())
+    fn file_at(mut self: Pin<&mut Self>, location: &QString) -> QString {
+        let location = location.to_string();
+        let shown = |file: Option<PathBuf>| file.unwrap_or_default().to_string_lossy().into_owned();
+        if !self.reads_remote(&[&location]) {
+            return listed("path", Ok(shown(listing::file_at(&self.koil, &location))));
+        }
+        // On a clone, which it changes nothing of.
+        let koil = self.koil.clone();
+        let file = self
+            .as_mut()
+            .in_work("Reading", true, move || listing::file_at(&koil, &location));
+        listed("path", file.map(shown).ok_or_else(|| STOPPED.to_string()))
     }
 
     fn path_from(&self, location: &QString) -> QString {
@@ -983,12 +1159,43 @@ impl qobject::Koil {
         self.koil.has_changes()
     }
 
-    fn apply(self: Pin<&mut Self>, picked: &QString) -> QString {
+    fn apply(mut self: Pin<&mut Self>, picked: &QString, for_good: bool) -> QString {
+        let failed = |message: String, lost: Vec<String>| {
+            to_json(&json!({ "ok": false, "message": message, "unapply": null, "forGood": lost }))
+        };
+        if let Some(busy) = self.busy() {
+            return failed(busy, Vec::new());
+        }
+        let actions: Vec<Action> = pick(&self.shown, picked);
+        let (pending, had) = (self.koil.pending(), self.koil.history().len());
+        // What it deletes for good is asked about first (see `for_good`),
+        // as there's no trash where it is.
+        let picked = actions.clone();
+        let applied = self
+            .as_mut()
+            .with_koil("Applying", (true, false), move |koil, _| {
+                let lost: Vec<Option<PathBuf>> = (picked.iter())
+                    .map(|action| Some(action.deletes_for_good()?.to_path_buf()))
+                    .collect();
+                if !for_good && lost.iter().any(Option::is_some) {
+                    return Err(lost);
+                }
+                let lost: Vec<PathBuf> = lost.into_iter().flatten().collect();
+                Ok(koil.apply_only(&picked, &lost))
+            });
+        let applied = match applied {
+            Some(Ok(applied)) => applied,
+            Some(Err(lost)) => {
+                let lost: Vec<Action> = (actions.iter().zip(lost))
+                    .filter(|(_, lost)| lost.is_some())
+                    .map(|(action, _)| action.clone())
+                    .collect();
+                return failed(String::new(), listing::action_lines(&self.koil, &lost));
+            }
+            None => return failed("The apply failed".to_string(), Vec::new()),
+        };
         let mut this = self.rust_mut();
         let this = &mut *this;
-        let actions: Vec<Action> = pick(&this.shown, picked);
-        let (pending, had) = (this.koil.pending(), this.koil.history().len());
-        let applied = this.koil.apply_only(&actions);
         // The apply it made, if it ran anything.
         let history = this.koil.history();
         let made = (applied.is_ok() && history.len() > had).then(|| history.last());
@@ -1005,7 +1212,7 @@ impl qobject::Koil {
         };
         let changes = actions.len();
         let applied = (applied.map(|report| report_message(Report { changes, ..report }, &done)))
-            .map_err(|e| listing::describe(&e));
+            .map_err(|e| listing::describe_apply(&this.koil, &e));
         // The sizes kept that it changed, before the watcher tells.
         for action in &actions {
             for path in action.removes().into_iter().chain(action.creates()) {
@@ -1018,10 +1225,13 @@ impl qobject::Koil {
             Ok(message) => (true, message),
             Err(message) => (false, message),
         };
-        to_json(&json!({ "ok": ok, "message": message, "unapply": unapply }))
+        to_json(&json!({ "ok": ok, "message": message, "unapply": unapply, "forGood": [] }))
     }
 
     fn discard(self: Pin<&mut Self>, picked: &QString) -> QString {
+        if let Some(busy) = self.busy() {
+            return outcome(Err(busy));
+        }
         let mut this = self.rust_mut();
         let actions: Vec<Action> = pick(&this.shown, picked);
         let discarded = this.koil.discard_only(&actions);
@@ -1037,6 +1247,9 @@ impl qobject::Koil {
     }
 
     fn create(self: Pin<&mut Self>, paths: &QString) -> QString {
+        if let Some(busy) = self.busy() {
+            return outcome(Err(busy));
+        }
         let paths: Vec<PathBuf> = from_json(paths);
         let mut rust = self.rust_mut();
         let rust = &mut *rust;
@@ -1059,6 +1272,9 @@ impl qobject::Koil {
     }
 
     fn history(self: Pin<&mut Self>) -> QString {
+        if let Some(busy) = self.busy() {
+            return listed("history", Err::<listing::HistoryList, _>(busy));
+        }
         let mut rust = self.rust_mut();
         let rust = &mut *rust;
         // With what other Koils applied or undid.
@@ -1074,14 +1290,42 @@ impl qobject::Koil {
         listed("history", list)
     }
 
-    fn undo(self: Pin<&mut Self>, picked: &QString) -> QString {
+    fn undo(mut self: Pin<&mut Self>, picked: &QString, for_good: bool) -> QString {
+        if let Some(busy) = self.busy() {
+            return undo_outcome(Err(busy), Vec::new());
+        }
+        let steps = {
+            let mut rust = self.as_mut().rust_mut();
+            let rust = &mut *rust;
+            let steps = picked_steps(&rust.shown_history, &rust.shown_steps, picked);
+            // Those another Koil undid since aren't undone again.
+            rust.history.merge(&mut rust.koil);
+            web::disk_changed();
+            steps
+        };
+        let picked = steps.clone();
+        let undone = self
+            .as_mut()
+            .with_koil("Undoing", (true, false), move |koil, _| {
+                let steps = picked.iter().flat_map(|(applied, steps)| {
+                    steps.iter().filter_map(|&k| applied.steps.get(k))
+                });
+                undo_for_good(koil, steps, for_good, |koil, lost| {
+                    koil.undo_some(&picked, lost)
+                })
+            });
+        let undone = match undone {
+            Some(Ok(undone)) => undone,
+            Some(Err(lost)) => {
+                return undo_outcome(
+                    Ok(String::new()),
+                    listing::undo_lines(self.koil.current_dir(), &lost),
+                );
+            }
+            None => return undo_outcome(Err("The undo failed".to_string()), Vec::new()),
+        };
         let mut rust = self.rust_mut();
         let rust = &mut *rust;
-        let steps = picked_steps(&rust.shown_history, &rust.shown_steps, picked);
-        // Those another Koil undid since aren't undone again.
-        rust.history.merge(&mut rust.koil);
-        web::disk_changed();
-        let undone = rust.koil.undo_some(&steps);
         let undone = undo_message(&rust.koil, undone);
         // The sizes kept that it changed, before the watcher tells.
         for (applied, steps) in &steps {
@@ -1091,26 +1335,52 @@ impl qobject::Koil {
         }
         rust.history.merge(&mut rust.koil);
         web::disk_changed();
-        outcome(undone)
+        undo_outcome(undone, Vec::new())
     }
 
-    fn unapply(self: Pin<&mut Self>, unapply: &QString) -> QString {
+    fn unapply(mut self: Pin<&mut Self>, unapply: &QString, for_good: bool) -> QString {
+        if let Some(busy) = self.busy() {
+            return undo_outcome(Err(busy), Vec::new());
+        }
         let Some(Unapply {
             time,
             changes,
             pending,
         }) = from_json(unapply)
         else {
-            return outcome(Err(KoilError::NothingToUndo.to_string()));
+            return undo_outcome(Err(KoilError::NothingToUndo.to_string()), Vec::new());
+        };
+        let applied = {
+            let mut rust = self.as_mut().rust_mut();
+            let rust = &mut *rust;
+            // As another Koil left it (undone there, it isn't here).
+            rust.history.merge(&mut rust.koil);
+            web::disk_changed();
+            rust.koil.history().iter().find(|a| a.time == time).cloned()
+        };
+        let picked = applied.clone();
+        let undone = self
+            .as_mut()
+            .with_koil("Undoing", (true, false), move |koil, _| {
+                let Some(applied) = picked else {
+                    return Ok(Err(KoilError::NothingToUndo));
+                };
+                undo_for_good(koil, &applied.steps, for_good, |koil, lost| {
+                    koil.unapply(&applied, pending, lost)
+                })
+            });
+        let undone = match undone {
+            Some(Ok(undone)) => undone,
+            Some(Err(lost)) => {
+                return undo_outcome(
+                    Ok(String::new()),
+                    listing::undo_lines(self.koil.current_dir(), &lost),
+                );
+            }
+            None => return undo_outcome(Err("The undo failed".to_string()), Vec::new()),
         };
         let mut rust = self.rust_mut();
         let rust = &mut *rust;
-        // As another Koil left it (undone there, it isn't here).
-        rust.history.merge(&mut rust.koil);
-        web::disk_changed();
-        let applied = rust.koil.history().iter().find(|a| a.time == time).cloned();
-        let undone = (applied.as_ref().ok_or(KoilError::NothingToUndo))
-            .and_then(|applied| rust.koil.unapply(applied, pending));
         // As many as the question listed, as `apply` says.
         let undone = undo_message(
             &rust.koil,
@@ -1126,14 +1396,87 @@ impl qobject::Koil {
         }
         rust.history.merge(&mut rust.koil);
         web::disk_changed();
-        outcome(undone)
+        undo_outcome(undone, Vec::new())
     }
 
     fn forget_history(self: Pin<&mut Self>, picked: &QString) {
+        if self.busy().is_some() {
+            return;
+        }
         let mut rust = self.rust_mut();
         let rust = &mut *rust;
         let steps = picked_steps(&rust.shown_history, &rust.shown_steps, picked);
         rust.history.forget(&mut rust.koil, &steps);
+    }
+
+    fn mount(mut self: Pin<&mut Self>, location: &QString) -> QString {
+        let location = location.to_string();
+        let found =
+            |path: &str, message: String| to_json(&json!({ "path": path, "message": message }));
+        if !remote::is_share(&location) {
+            return found(&location, String::new());
+        }
+        let path = self
+            .as_mut()
+            .in_work("Connecting", true, move || remote::share_path(&location));
+        match path.flatten() {
+            Some(Ok(path)) => found(
+                &koil_core::with_slashes(&path).to_string_lossy(),
+                String::new(),
+            ),
+            Some(Err(message)) => found("", message),
+            None => found("", STOPPED.to_string()),
+        }
+    }
+}
+
+/// What an undo did, `{ ok, message, forGood }` (see `undo`).
+fn undo_outcome(result: Result<String, String>, lost: Vec<String>) -> QString {
+    let (ok, message) = match result {
+        Ok(message) => (true, message),
+        Err(message) => (false, message),
+    };
+    to_json(&json!({ "ok": ok && lost.is_empty(), "message": message, "forGood": lost }))
+}
+
+/// Runs `undo` on `koil` with what of `steps` it would delete for good
+/// (see `Undo::deletes_for_good`) if `for_good`; if there's any without,
+/// it runs nothing, and gives those steps, to ask first.
+fn undo_for_good<'a, T>(
+    koil: &mut koil_core::Koil,
+    steps: impl IntoIterator<Item = &'a Undo>,
+    for_good: bool,
+    undo: impl FnOnce(&mut koil_core::Koil, &[PathBuf]) -> T,
+) -> Result<T, Vec<Undo>> {
+    let lost: Vec<(&Undo, PathBuf)> = (steps.into_iter())
+        .filter_map(|step| Some((step, step.deletes_for_good()?.to_path_buf())))
+        .collect();
+    if !for_good && !lost.is_empty() {
+        return Err(lost.into_iter().map(|(step, _)| step.clone()).collect());
+    }
+    let paths: Vec<PathBuf> = lost.into_iter().map(|(_, path)| path).collect();
+    Ok(undo(koil, &paths))
+}
+
+/// Has `koil` take `settings` (see `take_settings`), and says what to tell.
+fn take_settings(koil: &mut koil_core::Koil, settings: Settings) -> String {
+    // A pattern to read the other way is opened again; if it can't be,
+    // koil stays as it was, and the next update says why too.
+    if listing::rereads(koil, &settings) {
+        let location = koil.location();
+        return match koil.open_with(location, settings) {
+            Ok(()) => String::new(),
+            Err(error) => listing::describe_open(&error),
+        };
+    }
+    match koil.set_settings(settings) {
+        Ok(warning) => (warning.as_ref())
+            .map(listing::describe_warning)
+            .unwrap_or_default(),
+        Err(error) => {
+            let dir = listing::show_path(koil.current_dir());
+            format!("Can't read `{dir}`: {}", listing::describe(&error))
+        }
     }
 }
 

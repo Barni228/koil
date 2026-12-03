@@ -170,6 +170,59 @@
   merge, not empty, which would make every apply one the other undid, and
   each Koil writes it through a temp file of its own
   (`history.json.<pid>.new`).
+- **Deleting for good** (koil-core's No trash; read its CLAUDE.md): a
+  share's folder has no trash (nor has a drive on Windows that isn't a
+  fixed disk), so a delete there would be for good: Windows' shell
+  deletes it so without a word, and macOS fails halfway. Koil asks
+  first. `Koil.apply(picked, forGood)` without `forGood` applies nothing
+  if a picked delete has no trash (`Action::deletes_for_good`, on the
+  work's thread, as it asks the disk, see Waiting), and gives those
+  lines (`forGood`, as the list had them); `applyPicked` then asks
+  (`askForGood`: "Delete for Good", whose Cancel asks the list again as
+  it was, as confirmMore's does), and applies with `forGood`, which
+  gives koil-core their paths (`apply_only`'s `for_good`): consent only
+  lets it, so one that has a trash since still goes there. That's also
+  the never-ask path's question (Ask before applying: never), and
+  quitting's. Each is then an `Undo::Lost` in the history, a RESTORE
+  that can never run (`Blocked::DeletedForGood`: "`a` was deleted for
+  good, as its folder had no trash"), so the apply's other steps can
+  still be undone, and the history says what was done. Undoing a create
+  there trashes it, which would delete it for good too: `Koil.undo` and
+  `Koil.unapply` ask the same way (`undo_for_good`; `undoPicked`'s and
+  `undoApplied`'s `forGood`), and `Koil::undoable` doesn't count it as
+  blocked, so the list doesn't show it so. The list to apply doesn't say
+  which have no trash before: asking the disk for each line, for every
+  list, would be slow on a share, and the question after says.
+- **Waiting** (work.rs; `waitForWork` in native.cpp): an apply and an
+  undo, always, and what reads a share's folder (`remote::is_network` of
+  the open dir or the location asked for: `update`, `open`, `sync`,
+  `take_settings`, `complete`, `file_at`; mounting, see Shares) run on a thread of
+  their own (`with_koil`: on a clone of koil-core's Koil, which then
+  takes its place; `in_work`), as a share whose server is gone has
+  `readdir` wait 2 minutes, and a big apply (a move across volumes, a
+  copy) took long anywhere, Koil frozen meanwhile. Qt's thread first
+  waits 50 ms (`BLOCKS_FOR`), as it would have anyway: most work is done
+  by then, and nothing else runs meanwhile. Then it waits in a nested
+  `QEventLoop`, so the window draws: `Koil.waiting` ("Applying",
+  "Reading", "Undoing", "Connecting") shows in the status line, where
+  the position is ("Reading… (Esc to stop)" if `stoppable`), and a
+  `WaitFilter` on the app drops the user's input (keys, clicks, the
+  wheel, drops; a window's Close is refused, so quitting is too), but
+  Esc, which stops waiting for a read: `work::run` gives None, the read
+  goes on, what it gives is dropped, and Koil is as it was ("Stopped
+  waiting"). An apply or undo can't be stopped: it changes the disk, and
+  its history must be kept (if the app quits meanwhile, it still waits).
+  The work's thread can't reach the loop, which polls it every 10 ms.
+  Qt's timers and signals do run in the loop: `syncListing`,
+  `sortCounted` and `checkFile` hold back while `koil.waiting`, and the
+  calls that would change koil-core's Koil (which the work's clone will
+  replace) do nothing then, but say "Still applying" (`busy`): what's
+  left is macOS's menu bar, which Qt's events don't go through. What
+  decides to wait mustn't wait itself: `is_network` asks only the mount
+  table (see Shares). What isn't on the thread still waits there: a
+  file's reading and saving, `K`, Enter's `stat`s (with a paused
+  server, `:e` waited in `fileAt`'s `stat`, so that one went on the
+  thread too).
 - **Changes on disk** (koil-core's `Koil::sync`; read its CLAUDE.md): the
   listing shows what changes on disk as it happens, keeping the user's
   edits. `Koil.watch()` (after every `showListing`, sync and answer) has a
@@ -189,8 +242,9 @@
   (`syncListing`) 100 ms later, and not again for four times as long as
   the last sync took (a pattern's walk can be slow); not while a file is
   open (`showListing` syncs when the listing is back), nor while a dialog
-  is open or questions are being asked, a macro runs, or the user types
-  in the path field (it polls until then). `listing::sync` parses the
+  is open or questions are being asked, a macro runs, the user types
+  in the path field, or Koil waits (see Waiting; it polls until then). A
+  share's dirs are watched another way on macOS (see Shares). `listing::sync` parses the
   buffer as the user has it (errors and all), gives it to `Koil::sync`,
   and turns its entry edits into text edits (`merge`): a line changes or
   goes for its entry, and a new one goes where `render` would put it among

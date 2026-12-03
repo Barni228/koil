@@ -554,12 +554,29 @@ ApplicationWindow {
         });
     }
 
+    // Where `location` is on this computer: itself, unless it's a share
+    // written as a URL (`smb://host/share/path`), which is mounted first if
+    // it isn't (see Koil.mount), so it's opened as the path field and `:e`
+    // open any path. Null if it can't be reached, which the status line
+    // says why.
+    function reach(location) {
+        if (!/^\s*smb:\/\//i.test(location))
+            return location;
+        const r = JSON.parse(koil.mount(location.trim()));
+        if (r.message)
+            vim.showError(r.message);
+        return r.message ? null : r.path;
+    }
+
     // Lists the dir (or pattern) `path`: File > Open Folder, and at startup.
     // The cursor goes to the entry `from`, if given. False if it can't be
     // opened (the status line says why).
     function openFolder(path, from) {
         if (listing)
             return updateListing(path, from);
+        path = reach(path);
+        if (path === null)
+            return false;
         const r = JSON.parse(koil.open(path));
         if (!r.ok) {
             vim.showError(r.message);
@@ -693,7 +710,11 @@ ApplicationWindow {
     function readListing(open) {
         // Not a preview (a :s's, the find bar's): the text as it was.
         vim.endPreview();
-        const r = JSON.parse(koil.update(pathView.textArea.text, editorView.textArea.text, JSON.stringify(editorView.hidden), open || ""));
+        // A share written as a URL is mounted first (see reach).
+        const field = reach(pathView.textArea.text), target = open ? reach(open) : "";
+        if (field === null || target === null)
+            return { ok: false, problems: [], pathProblems: [], moved: false, from: "", message: "" };
+        const r = JSON.parse(koil.update(field, editorView.textArea.text, JSON.stringify(editorView.hidden), target));
         if (!r.ok) {
             if (r.problems.length)
                 problems = r.problems;
@@ -784,12 +805,13 @@ ApplicationWindow {
     // Shows what changed on disk in the listing (see Koil.sync), keeping the
     // user's edits, as edits undo doesn't take back. Not while a file is
     // open (showListing comes back to it), nor while the listing can't
-    // change under the user: a dialog, a macro, typing in the path field.
+    // change under the user: a dialog, a macro, typing in the path field,
+    // or Koil waiting for an apply, or for a share (see Koil.waiting).
     function syncListing() {
         if (!diskChanged || !listing)
             return;
         // Not under :help either, as merging can switch to the listing.
-        if (boxOpen || askingConflicts || vim.running || activeView === pathView && vim.inserting) {
+        if (boxOpen || askingConflicts || vim.running || activeView === pathView && vim.inserting || koil.waiting) {
             syncTimer.start();
             return;
         }
@@ -884,7 +906,8 @@ ApplicationWindow {
     // if the update would do more than sort it, opening a path typed in the
     // path field, or fail on the listing's errors: the next one sorts it.
     function sortCounted() {
-        if (boxOpen || askingConflicts || vim.running || vim.mode !== "normal" || vim.pendingKeys || vim.commandLine)
+        if (boxOpen || askingConflicts || vim.running || vim.mode !== "normal" || vim.pendingKeys || vim.commandLine
+            || koil.waiting)
             return;
         checkListing();
         // showListing keeps the view, as for gs, while sortedCounting is
@@ -1739,7 +1762,8 @@ ApplicationWindow {
         if (!fileChange)
             return;
         const busy = boxOpen || vim.running || vim.inserting || vim.isVisual || vim.commandLine !== "";
-        if (busy && !(now && (fileChange === "gone" || !modified))) {
+        // Not while Koil waits (see Koil.waiting): it may ask.
+        if (koil.waiting || busy && !(now && (fileChange === "gone" || !modified))) {
             fileTimer.start();
             return;
         }
@@ -2017,8 +2041,11 @@ ApplicationWindow {
     // Applies the changes `picked` (indexes into what Koil.actions gave
     // last), then quits (`quit`), or if it was asked (`asked`), asks about
     // those left, if any, as the list was (`place`, see askAgain), whose u
-    // can then undo it (see appliedFrom).
-    function applyPicked(picked, quit, asked, place) {
+    // can then undo it (see appliedFrom). What it would delete for good,
+    // where there's no trash (a share's folder), it asks about first (see
+    // askForGood), and then applies them with `forGood`; Cancel there asks
+    // the list again as it was.
+    function applyPicked(picked, quit, asked, place, forGood) {
         const spot = listingSpot();
         // As vim starts over after it (see showListing).
         const before = asked && !quit ? {
@@ -2029,7 +2056,12 @@ ApplicationWindow {
             place: place
         } : null;
         usedHere();
-        const r = JSON.parse(koil.apply(JSON.stringify(picked)));
+        const r = JSON.parse(koil.apply(JSON.stringify(picked), forGood === true));
+        if (r.forGood.length) {
+            askForGood(r.forGood, () => applyPicked(picked, quit, asked, place, true),
+                asked ? () => askToApply(JSON.parse(koil.actions()), quit, { again: place || true }) : null);
+            return;
+        }
         if (before && r.unapply)
             appliedFrom = appliedFrom.concat([Object.assign({ unapply: r.unapply }, before)]);
         showListing(true, "", spot);
@@ -2158,10 +2190,19 @@ ApplicationWindow {
     // question was before it. If it can't be undone, the status line says
     // why, and the older ones can't be either; then it asks again as it
     // was, the current line at `row`. `inPath` puts vim back in the path
-    // field.
-    function undoApplied(inPath, row) {
+    // field. What it would delete for good, it asks about first (see
+    // askForGood), and then undoes it with `forGood`.
+    function undoApplied(inPath, row, forGood) {
         const before = appliedFrom[appliedFrom.length - 1];
-        const u = JSON.parse(koil.unapply(JSON.stringify(before.unapply)));
+        const u = JSON.parse(koil.unapply(JSON.stringify(before.unapply), forGood === true));
+        if (u.forGood.length) {
+            askForGood(u.forGood, () => undoApplied(inPath, row, true), () => {
+                if (inPath)
+                    activate(pathView);
+                askToApply(JSON.parse(koil.actions()), false, { again: true, row: row });
+            });
+            return;
+        }
         appliedFrom = u.ok ? appliedFrom.slice(0, -1) : [];
         if (u.ok) {
             vim.replaceText(before.text, before.hidden);
@@ -2237,7 +2278,7 @@ ApplicationWindow {
         const all = confirmDialog.picks.withNeeds(lines), more = all.length - lines.length;
         confirmMore(lines, all, "Undo these " + all.length + " changes? " + (more === 1 ? "1 of them is" : more
             + " of them are") + " needed by the one" + (lines.length === 1 ? "" : "s") + " you chose.",
-            "Undo", undoPicked, place => undoApply({ again: place }));
+            "Undo", (all, place) => undoPicked(all, () => undoApply({ again: place })), place => undoApply({ again: place }));
     }
 
     // Forgets the steps `picked` (indexes into the steps `Koil.history`
@@ -2349,11 +2390,17 @@ ApplicationWindow {
     }
 
     // Undoes the steps `picked` (indexes into the steps `Koil.history`
-    // gave), and shows the listing again where it was.
-    function undoPicked(picked) {
+    // gave), and shows the listing again where it was. What it would delete
+    // for good, it asks about first (see askForGood), and then undoes them
+    // with `forGood`; Cancel there runs `back`, if it's given.
+    function undoPicked(picked, back, forGood) {
         const spot = listingSpot();
         usedHere();
-        const u = JSON.parse(koil.undo(JSON.stringify(picked)));
+        const u = JSON.parse(koil.undo(JSON.stringify(picked), forGood === true));
+        if (u.forGood.length) {
+            askForGood(u.forGood, () => undoPicked(picked, back, true), back);
+            return;
+        }
         showListing(true, "", spot);
         report(u);
     }
@@ -2375,6 +2422,24 @@ ApplicationWindow {
             offset: editorView.cellAt(Txt.lineStart(t, p)).y - contentY,
             marks: vim.markedTexts(inListing ? null : editorView.saved)
         };
+    }
+
+    // Asks whether to delete `lines` for good (what applying or undoing
+    // them does, as Koil lists them), as there's no trash where they are
+    // (see Koil.apply): `then` does it, and `back` runs on Cancel, if it's
+    // given.
+    function askForGood(lines, then, back) {
+        let done = false;
+        const one = lines.length === 1;
+        confirmDialog.ask((one ? "This can't go to the trash, as its folder has none. Delete it"
+            : "These " + lines.length + " can't go to the trash, as their folder has none. Delete them") + " for good?",
+            lines.join("\n"), () => {
+                done = true;
+                then();
+            }, null, () => {
+                if (!done && back)
+                    back();
+            }, { keywords: changeKeywords, yes: "Delete for Good", cancel: true });
     }
 
     // Shows what apply or undo did, `{ ok, message }`.
@@ -2540,7 +2605,7 @@ ApplicationWindow {
     function edit(path, force) {
         if (!path) {
             if (listing)
-                updateListing();
+                rereadListing();
             else if (!filePath)
                 vim.showError("E32: No file name");
             else if (modified && !force)
@@ -2549,7 +2614,15 @@ ApplicationWindow {
                 reloadFile();
             return;
         }
-        const file = koil.fileAt(path);
+        path = reach(path);
+        if (path === null)
+            return;
+        const at = JSON.parse(koil.fileAt(path));
+        if (at.message) {
+            vim.showError(at.message);
+            return;
+        }
+        const file = at.path;
         const open = () => {
             if (file) {
                 readFile(file);
@@ -2562,6 +2635,17 @@ ApplicationWindow {
             open();
         else
             askToSave(open);
+    }
+
+    // :e in the listing: updates it, then reads what's open from disk
+    // again, to show what changed there, as when the watcher tells
+    // (syncListing): what no watcher can (a share's folder on Linux, a
+    // change a watcher missed).
+    function rereadListing() {
+        if (!updateListing())
+            return;
+        diskChanged = true;
+        syncListing();
     }
 
     // :e in a file (and as it changed on disk, see checkFile): reads it
@@ -3602,6 +3686,8 @@ ApplicationWindow {
 
         vim: vim
         theme: theme
+        waiting: koil.waiting
+        stoppable: koil.stoppable
     }
 
     PathDialog {
@@ -3738,7 +3824,12 @@ ApplicationWindow {
     // cursor on line N of what's shown, and then -c's commands run (see
     // shown).
     function startUp() {
-        const arg = doc.startupPath();
+        // A share's URL is reached first, once (see reach): one that can't
+        // be is left out, as reading it again would connect again, and the
+        // status line says why after.
+        const given = doc.startupPath();
+        const arg = given && reach(given);
+        const unreached = arg === null ? vim.message : "";
         const start = arg || doc.startDir(settings.startDir);
         const scratch = doc.startupScratchpad();
         const line = doc.startupLine();
@@ -3776,12 +3867,14 @@ ApplicationWindow {
             }
         }
         if (!scratch) {
+            if (unreached)
+                vim.showError(unreached);
             shown(line);
             return;
         }
         // Back from it, the path field shows the listing's path, not one
         // that can't be opened, so only the status line says why.
-        startScratch(error, line);
+        startScratch(error || unreached, line);
     }
 
     // The scratchpad at startup (-s, or text from stdin), with that text,

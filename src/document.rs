@@ -12,7 +12,7 @@ use serde_json::json;
 use crate::convert::{Coalesced, path_string, to_json};
 #[cfg(target_os = "macos")]
 use crate::install;
-use crate::{cli, ffi, listing, web};
+use crate::{cli, ffi, listing, remote, web};
 
 /// Files the editor opens and saves, and the path on the command line.
 #[cxx_qt::bridge]
@@ -1030,7 +1030,8 @@ fn start_dir(setting: String) -> String {
 /// `\` before it, where koil doesn't end a pattern's base dir.
 fn absolute(dir: &Path, path: String) -> String {
     let first = Path::new(&path).components().next();
-    if matches!(first, Some(Component::Prefix(_) | Component::RootDir)) {
+    // A share's URL too (`smb://host/share`), which QML reaches.
+    if matches!(first, Some(Component::Prefix(_) | Component::RootDir)) || remote::is_share(&path) {
         return path;
     }
     let dir = koil_core::with_slashes(dir).to_string_lossy().into_owned();

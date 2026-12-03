@@ -40,11 +40,12 @@ fn main() {
         .cpp_file("cpp/native.cpp")
         .include_dir("cpp");
     match std::env::var("CARGO_CFG_TARGET_OS").as_deref() {
-        // The "Open in Koil" service and the apps of Open With on macOS
-        // (Objective-C++, for AppKit).
+        // The "Open in Koil" service, the apps of Open With and mounting
+        // a share on macOS (Objective-C++, for AppKit and NetFS).
         Ok("macos") => {
             builder.cpp_file("cpp/finder_mac.mm").build();
             println!("cargo::rustc-link-lib=framework=AppKit");
+            println!("cargo::rustc-link-lib=framework=NetFS");
         }
         // The apps of Explorer's Open With, through the shell's COM
         // interfaces (uuid has their IDs, as BHID_DataObject).

@@ -215,6 +215,48 @@
   with one, so the hover and K show `C:/`. Untried on Windows; the
   `#[cfg(windows)]` tests (`test_drives` here, and koil-core's) say what
   it should do, and core's CI runs its own there.
+- **Shares** (remote.rs; `:h shares`): a folder on another computer, on a
+  share the system mounted (SMB, NFS), is read and changed through the
+  system as any other, but some of it differs there (tried on macOS with
+  a Samba server in Docker, mounted by `mount_smbfs` and by Finder's
+  Connect to Server). `remote::is_network` tells one by the mount it's
+  under, as written (the longest mount point it starts with; a link to
+  a share isn't followed), from what the system knows without asking
+  the server: `getfsstat(MNT_NOWAIT)`'s `MNT_LOCAL` on macOS,
+  `/proc/self/mounts`' filesystem type on Linux (NFS, CIFS, …), on
+  Windows a `\\host\share` path or a drive `GetDriveTypeW` says is
+  `DRIVE_REMOTE`. Not `statfs`: with the server paused (`docker pause`)
+  it waited too, as `stat` did, and a `readdir` 2 minutes once the
+  server was gone. So what reads a share runs on a thread of its own
+  (see Waiting), and Esc stops waiting. It has no trash (see Deleting
+  for good). macOS's smbfs shows what a dir had a while ago
+  (about 30 s) unless it's watched, and FSEvents tells only what this
+  Mac changed there: so on macOS the dirs `watch` asks for that are on a
+  share are watched with kqueue instead (`DirWatch`, by
+  `DiskWatcher::set_shares`): a vnode each, opened `O_EVTONLY` on its own
+  thread (opening one may wait too), which tells the server's changes
+  within 0.1 s (the system asks the server for SMB's change notify) and
+  has smbfs read the dir again; it tells only that something in the dir
+  changed, so it comes to the handler as a `Rescan` of the dir, which
+  syncs. Each dir alone: kqueue can't watch what's inside its dirs, so
+  the sizes of a share's dirs aren't kept (`set_shares` gives them as
+  unwatched, see Stale sizes). Elsewhere `notify` watches as it does any
+  dir: Windows' asks the server too, Linux's inotify doesn't. `:e` alone
+  in the listing reads it again (`rereadListing`: `diskChanged`, then
+  `syncListing`), for what no watcher told. A share written as a URL
+  (`smb://[user@]host[:port]/share/path`, `ShareUrl`) is reached first
+  in the path field, `:e path` and at startup (`reach` in main.qml,
+  `Koil.mount`, `remote::share_path`, on the work's thread:
+  "Connecting"), then opened as its path on this computer. macOS mounts
+  it as Finder's Connect to Server does (`mountShare` in finder_mac.mm,
+  NetFS's `NetFSMountURLSync` with the share's URL alone, which asks for
+  a name and password in macOS's own dialog, and mounts it in
+  /Volumes); one that's mounted already gives EEXIST, without saying
+  where, so `mount_of` finds it with `getfsstat(MNT_NOWAIT)`, by its
+  host (and port) and share (`same_share`), whoever mounted it. Windows
+  reaches `\\host\share` by itself (a share that wants a password is
+  mapped in Explorer first, and a port can't be given); Linux says to
+  mount it first.
 - **Keys** (`commandKeys` in Vim.qml, only while a listing is shown, in the
   listing and the path field): `Space Space` applies (`Space a` too, but
   always asking first, whatever the setting: see Apply), `Space u` lists

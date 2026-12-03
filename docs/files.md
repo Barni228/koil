@@ -87,9 +87,12 @@
   else goes to `openFolder`, whose error says why it can't be opened.
   Vim then edits the listing, from the path field too, as Enter there
   does. Unsaved changes are asked about first (`askToSave`), as for a
-  drop, and `:e!` drops them. `:e` alone reads what's shown again: the
-  listing updates (keeping its edits, as Koil keeps them as changes, so
-  `:e!` has nothing to drop there), a file is read again in place
+  drop, and `:e!` drops them. A share's URL (`smb://host/share`) is
+  reached first (see Shares), so a file on one opens too. `:e` alone
+  reads what's shown again: the listing updates (keeping its edits, as
+  Koil keeps them as changes, so `:e!` has nothing to drop there), then
+  reads the open dir from disk again (`rereadListing`, see Shares), a
+  file is read again in place
   (`reloadFile`, `reloading`: `vim.replaceText`, one change `u` takes
   back, with the cursor on its line and column), unless it has unsaved
   changes (E37, which `:e!` drops), and the scratchpad has no file (E32).

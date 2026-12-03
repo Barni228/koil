@@ -4,6 +4,7 @@ pub use bridge::*;
 
 use crate::document::{file_opened, folder_requested, web_files_picked};
 use crate::syntax;
+use crate::work::Work;
 
 #[cxx_qt::bridge]
 mod bridge {
@@ -48,6 +49,13 @@ mod bridge {
         /// (QSyntaxHighlighter's block states).
         #[cxx_name = "syntaxSpans"]
         fn syntax_spans(line: &[u16], state: i32, spans: &mut Vec<SyntaxSpan>) -> i32;
+
+        /// Work on a thread of its own, which `waitForWork` waits for (see
+        /// work.rs).
+        type Work;
+
+        /// Whether the work is done, or its thread ended.
+        fn done(self: &Work) -> bool;
     }
 
     unsafe extern "C++" {
@@ -167,6 +175,21 @@ mod bridge {
         #[cxx_name = "importantCapacity"]
         #[cfg(target_os = "macos")]
         fn important_capacity(path: &QString) -> i64;
+
+        /// Waits for `work` in an event loop of its own, the user's input
+        /// dropped, but Esc if `stoppable`, which stops waiting (see
+        /// native.h). True if it waited till the work was done.
+        #[cxx_name = "waitForWork"]
+        fn wait_for_work(work: &Work, stoppable: bool) -> bool;
+
+        /// Mounts the SMB share `url` (`smb://host/share`), as Finder's
+        /// Connect to Server does, asking for a name and password if it
+        /// needs them, and puts where in `mounted` (see native.h). Returns
+        /// 0, or an errno, like EEXIST if it's mounted already. Only macOS
+        /// calls it.
+        #[cxx_name = "mountShare"]
+        #[cfg(target_os = "macos")]
+        fn mount_share(url: &QString, mounted: &mut QString) -> i32;
 
         /// The apps the system's Open With lists for `path`, as JSON, or
         /// empty where it can't tell (see native.h).

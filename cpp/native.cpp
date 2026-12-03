@@ -9,6 +9,7 @@
 
 #include <QtCore/QCoreApplication>
 #include <QtCore/QElapsedTimer>
+#include <QtCore/QEventLoop>
 #include <QtCore/QJsonArray>
 #include <QtCore/QJsonDocument>
 #include <QtCore/QJsonObject>
@@ -72,6 +73,69 @@ public:
   }
 
   bool isEmpty() const override { return false; }
+};
+
+// Drops the user's input while waitForWork waits, but Esc, which stops
+// waiting if it can be (`stoppable`).
+class WaitFilter : public QObject
+{
+public:
+  WaitFilter(QEventLoop* loop, bool stoppable)
+    : QObject(loop)
+    , loop(loop)
+    , stoppable(stoppable)
+  {
+  }
+
+  bool eventFilter(QObject*, QEvent* event) override
+  {
+    switch (event->type()) {
+      case QEvent::KeyPress:
+        if (stoppable && static_cast<QKeyEvent*>(event)->key() == Qt::Key_Escape) {
+          stopped = true;
+          loop->quit();
+        }
+        // Taken, so nothing else has it (macOS's menus would).
+        event->accept();
+        return true;
+      // Refused: the window stays, and so does the app, as it quits only
+      // once each window closes.
+      case QEvent::Close:
+        event->ignore();
+        return true;
+      case QEvent::KeyRelease:
+      case QEvent::ShortcutOverride:
+      case QEvent::Shortcut:
+      case QEvent::InputMethod:
+      case QEvent::MouseButtonPress:
+      case QEvent::MouseButtonRelease:
+      case QEvent::MouseButtonDblClick:
+      case QEvent::Wheel:
+      case QEvent::NativeGesture:
+      case QEvent::TouchBegin:
+      case QEvent::TouchUpdate:
+      case QEvent::TouchEnd:
+      case QEvent::TouchCancel:
+      case QEvent::TabletPress:
+      case QEvent::TabletRelease:
+      case QEvent::ContextMenu:
+      case QEvent::DragEnter:
+      case QEvent::DragMove:
+      case QEvent::Drop:
+      case QEvent::FileOpen:
+        event->accept();
+        return true;
+      case QEvent::MouseMove:
+        // A move without buttons is a hover, which changes nothing.
+        return static_cast<QMouseEvent*>(event)->buttons() != Qt::NoButton;
+      default:
+        return false;
+    }
+  }
+
+  QEventLoop* loop;
+  bool stoppable;
+  bool stopped = false;
 };
 
 // Hands the files the system asks the app to open (macOS's Open With) to
@@ -1686,6 +1750,27 @@ keepPopupClicks()
 {
   auto* app = QCoreApplication::instance();
   app->installEventFilter(new PopupClickFilter(app));
+}
+
+bool
+waitForWork(const Work& work, bool stoppable)
+{
+  if (work.done())
+    return true;
+  QEventLoop loop;
+  auto* filter = new WaitFilter(&loop, stoppable);
+  qApp->installEventFilter(filter);
+  // The work's thread can't reach the loop, which goes once it's done:
+  // it's asked every moment.
+  QTimer poll;
+  QObject::connect(&poll, &QTimer::timeout, &loop, [&] {
+    if (work.done())
+      loop.quit();
+  });
+  poll.start(10);
+  loop.exec();
+  qApp->removeEventFilter(filter);
+  return !filter->stopped && work.done();
 }
 
 void

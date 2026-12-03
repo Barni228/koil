@@ -18,8 +18,8 @@ the only record of why things are as they are. A section named elsewhere
 | File | Sections |
 |---|---|
 | `docs/layout.md` | Layout |
-| `docs/listing.md` | The listing, Prefixes, Problems, The path field, Path history, Back and forward, Completion, Drives, Keys, Update, Colors, Clipboard, Big dirs, Paths that aren't Unicode |
-| `docs/apply.md` | Apply and undo, Undo history, Changes on disk, Quitting (both) |
+| `docs/listing.md` | The listing, Prefixes, Problems, The path field, Path history, Back and forward, Completion, Drives, Shares, Keys, Update, Colors, Clipboard, Big dirs, Paths that aren't Unicode |
+| `docs/apply.md` | Apply and undo, Undo history, Deleting for good, Waiting, Changes on disk, Quitting (both) |
 | `docs/sizes.md` | Info, Sorting, Dir sizes, Kept sizes, Stale sizes |
 | `docs/files.md` | Files, `:e`, Files changed on disk, Scratchpad, Syntax, Links, Matching brackets |
 | `docs/shell.md` | Shell commands, Output box |
@@ -42,7 +42,8 @@ A line a file; `docs/layout.md` says what each has, by function.
 - `src/listing.rs`: the listing as text, without Qt; most of Koil's logic.
 - `src/history.rs` (undo history's file), `info.rs` (`K`), `shell.rs`,
   `sizes.rs` (dirs' sizes, on threads), `syntax.rs`, `link.rs`,
-  `install.rs` (the `koil` command), `convert.rs` (JSON and paths for QML).
+  `install.rs` (the `koil` command), `convert.rs` (JSON and paths for QML),
+  `remote.rs` (shares), `work.rs` (what takes long, on a thread).
 - `src/koil.rs`, `document.rs`, `system.rs`: the QML elements `Koil`,
   `Document` and `System`.
 - `src/ffi.rs` + `cpp/native.{h,cpp}`: the C++ helpers (text layout,

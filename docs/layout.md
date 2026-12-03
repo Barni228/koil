@@ -43,6 +43,13 @@
 - `src/sizes.rs`: `Sizes`, which counts the sizes of dirs on its own
   threads and keeps them (see Kept sizes). Its tests
   (`src/sizes/tests.rs`) use a temp dir.
+- `src/remote.rs`: folders on another computer (see Shares): whether a
+  path is on one (`is_network`), a share written as a URL and where it's
+  mounted, mounting it (`share_path`), and watching a share's dirs on
+  macOS (`DirWatch`, kqueue). Its tests (`src/remote/tests.rs`) take
+  URLs and use a temp dir, and `KOIL_TEST_SHARE`, if set.
+- `src/work.rs`: what may take long, on a thread of its own while the
+  window draws (`run`, see Waiting).
 - `src/syntax.rs`: a file's colors, found without knowing its language
   (`spans`, see Syntax), which native.cpp's `TextColors` asks for a line
   at a time through ffi.rs, and the URL or path at a place (`link_at`). Its
@@ -58,7 +65,9 @@
   listing.rs, taking and giving JSON. `showHidden`, `gitignore`, `regex`,
   `sort` and `sortReverse` are properties, bound to vim's `:set` options.
   It also watches the disk (`watch`, `changedOnDisk`; see Changes on disk),
-  and counts dirs' sizes (`sizes`, `dirSizes`; see Sorting).
+  counts dirs' sizes (`sizes`, `dirSizes`; see Sorting), applies and
+  reads a share's folder on a thread of its own (`waiting`, `with_koil`;
+  see Waiting), and mounts a share (`mount`, see Shares).
 - `src/document.rs`: `Document` (QML element): reading and writing files,
   watching the one shown (`watchFile`, see Files changed on disk), the
   scratchpad's file (`writeScratchpad`, see Shell commands), the files
@@ -84,13 +93,15 @@
   `setText`, the listing's and path field's `QSyntaxHighlighter`, a
   file's colors (`TextColors`: `setTextColors`, with syntax.rs) and
   `K`'s (`setSpanColors`), `redrawText`, what changed in
-  a text (`TextChanges`, see Long texts), and PCRE2's regular expressions
-  (`regexMatches`, see Regular expressions)).
+  a text (`TextChanges`, see Long texts), PCRE2's regular expressions
+  (`regexMatches`, see Regular expressions), and the event loop that
+  waits for work (`waitForWork`, see Waiting)).
 - `cpp/finder_mac.mm`: the "Open in Koil" service on macOS (see Open in
   Koil), what Finder says is available on a volume
-  (`importantCapacity`, see Info), and the apps its Open With lists
-  (`appsToOpen`, see Keys), Objective-C++, which `build.rs` adds only
-  there (native.cpp has what the others get).
+  (`importantCapacity`, see Info), the apps its Open With lists
+  (`appsToOpen`, see Keys), and mounting a share (`mountShare`, NetFS,
+  see Shares), Objective-C++, which `build.rs` adds only there
+  (native.cpp has what the others get).
 - `cpp/apps_win.cpp`: the apps Explorer's Open With lists and opening a
   file with one (`appsToOpen`, `openWithApp`, see Keys), through the
   shell's COM interfaces, which `build.rs` adds only on Windows.

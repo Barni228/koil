@@ -238,10 +238,12 @@ function sections(help) {
                 "sav!", "saveas!", "save as"],
             rows: [
                 ["`:e path`", "Open a file, or list a dir or pattern, like `:e ~/src`, read as the path field "
-                    + "reads it, from the open dir. As a shortcut (`:e ~/src<CR>`: see `:h shortcuts`), a key "
+                    + "reads it, from the open dir, or a share's (`:e smb://nas/media`: see `:h shares`). "
+                    + "As a shortcut (`:e ~/src<CR>`: see `:h shortcuts`), a key "
                     + "opens a dir from anywhere. `:e! path` drops a file's unsaved changes."],
                 ["`:e`  `:e!`", "Read the file again from disk (`:e!` dropping its unsaved changes, which `u` "
-                    + "brings back). In the listing: update. A file that changes on disk is read again "
+                    + "brings back). In the listing: update, then read the dir again, for what changed "
+                    + "there that Koil wasn't told. A file that changes on disk is read again "
                     + "by itself, as a change `u` takes back, and if you changed it too, Koil asks first."],
                 ["`:w`", "Save (in the listing: update, as `" + cmdKey + "S`; `Space Space` applies)."],
                 ["`:sav path`", "Save as another file, from the open dir (`~` is the home dir), and show it in "
@@ -799,6 +801,26 @@ function sections(help) {
                     + "selection, theme, folders first, when applying asks, start dir, shell and more. The "
                     + "pointer on a setting's name shows what it does. `:settings` sets them too (see "
                     + "`:h settings`)."]
+            ]
+        },
+        {
+            title: "Shares",
+            tags: ["share", "shares", "smb", "smb://", "network", "remote", "server", "nas", "no trash",
+                "for good"],
+            intro: "A folder on another computer, on a share your system mounted (a NAS's, say), is listed "
+                + "and changed as any other. What takes long there (reading it, applying) shows in the "
+                + "status line, and while it's read, `Esc` stops waiting.",
+            rows: [
+                ["`smb://host/share`", "Typed in the path field, or after `:e`: open the share, or a path in it "
+                    + "(`smb://nas/media/films`), " + (isWindows ? "as `//host/share`, which Windows connects to by "
+                    + "itself (a share that wants a password is mapped first, in " + fileManager + ")."
+                    : isMac ? "connecting first, as Finder's Connect to Server does (it asks for a name and "
+                    + "password if the share wants them)." : "once it's mounted (on Linux, Koil can't connect).")],
+                ["Deleting", "A share has no trash" + (isWindows ? " (nor has a drive that isn't a disk in this "
+                    + "computer)" : "") + ": Koil asks before it deletes there for good, and an apply that did "
+                    + "can't bring that back. Undoing a create there asks too."],
+                ["Changes", (isMac || isWindows ? "What changes on the server shows by itself, as it does elsewhere."
+                    : "What changes on the server doesn't show by itself.") + " `:e` reads the dir again."]
             ]
         },
         {

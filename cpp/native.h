@@ -7,6 +7,9 @@
 
 #include <cstdint>
 
+// Work on a thread of Rust's (see work.rs).
+struct Work;
+
 // On macOS, Qt titles the PreferencesRole menu item "Preferences...".
 // Rename it to "Settings…" to match current macOS conventions.
 void useSettingsMenuTitle();
@@ -64,6 +67,22 @@ QString finderServiceShortcut();
 // caches, local snapshots), which statfs leaves out. -1 if it can't say,
 // or not on macOS. In finder_mac.mm.
 std::int64_t importantCapacity(const QString& path);
+
+// Waits for `work` in an event loop of its own, so the windows keep
+// drawing, and Qt's timers and signals run, but the user's input is
+// dropped: keys, clicks, the wheel, drops, closing a window. But Esc, if
+// `stoppable`, which stops waiting. True if it waited till the work was
+// done: not if it was stopped, nor if the app quit meanwhile.
+bool waitForWork(const Work& work, bool stoppable);
+
+// Mounts the SMB share `url` (`smb://host/share`) as Finder's Connect to
+// Server does (NetFS), asking for a name and password if it needs them
+// (macOS's own dialog, NetAuthAgent's), and puts where it is in `mounted`
+// (`/Volumes/share`). Returns 0, or an errno: EEXIST if it's mounted
+// already (NetFS doesn't say where), ECANCELED if the user canceled. Takes
+// as long as the server takes to answer: call it on a thread of its own.
+// macOS only, in finder_mac.mm.
+int mountShare(const QString& url, QString& mounted);
 
 // The apps that can open `path`, as the system's Open With lists them
 // (Finder's on macOS, in finder_mac.mm; Explorer's recommended ones for

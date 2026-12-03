@@ -12,12 +12,14 @@ mod install;
 mod koil;
 mod link;
 mod listing;
+mod remote;
 mod shell;
 mod sizes;
 mod syntax;
 mod system;
 #[cfg_attr(not(target_os = "emscripten"), allow(dead_code))]
 mod web;
+mod work;
 
 use cxx_qt_lib::{QByteArray, QGuiApplication, QQmlApplicationEngine, QString, QUrl};
 
