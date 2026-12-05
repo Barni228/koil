@@ -176,6 +176,27 @@ pub mod qobject {
         #[qsignal]
         fn shell_output(self: Pin<&mut System>, output: QString);
 
+        /// Opens another of Koil's windows (main.qml) beside `window`, one
+        /// of them, as big, with `state` (JSON) as its `fromWindow`: what
+        /// it copies of `window` (see native.h).
+        #[qinvokable]
+        unsafe fn open_window(self: &System, window: *mut QObject, state: &QString);
+
+        /// Deletes `window`, one of Koil's, once it's closed (see
+        /// native.h).
+        #[qinvokable]
+        unsafe fn delete_when_closed(self: &System, window: *mut QObject);
+
+        /// Calls `method(argument)` on each of Koil's windows but `window`
+        /// (see native.h).
+        #[qinvokable]
+        unsafe fn call_windows(
+            self: &System,
+            window: *mut QObject,
+            method: &QString,
+            argument: &QString,
+        );
+
         /// Lays out a TextEdit's text as Koil does: every line's rows
         /// `line_height` tall, its baseline `baseline` down a row, clear of
         /// the `right_margin`, broken after spaces or at a word's edge (not
@@ -795,6 +816,15 @@ impl qobject::System {
         set_text_entry_lines(
             text_document, entry_lines: &QStringList, executable_lines: &QStringList
         );
+        delete_when_closed(window);
+        call_windows(window, method: &QString, argument: &QString);
+    }
+
+    /// # Safety
+    ///
+    /// `window` must be null or point to a live QObject.
+    unsafe fn open_window(&self, window: *mut qobject::QObject, state: &QString) {
+        unsafe { ffi::open_window(window.cast(), &QString::from(crate::MAIN_QML), state) }
     }
 }
 

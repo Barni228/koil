@@ -81,9 +81,11 @@
   that can (`appsToOpen`, `openWith`, with `sorted_apps` and `named`,
   see Keys; tests in `src/system/tests.rs`), links
   (`linkAt`, `linkTarget`), the search's regular expressions
-  (`regexMatches`, see Regular expressions), and running shell commands
-  (`runShell`, `stopShell`, `shellDone`). Its methods that only hand a QML item to
-  native.cpp are made by `forward!`.
+  (`regexMatches`, see Regular expressions), running shell commands
+  (`runShell`, `stopShell`, `shellDone`), and Koil's other windows
+  (`openWindow`, `callWindows`, `deleteWhenClosed`, see New windows).
+  Its methods that only hand a QML item to native.cpp are made by
+  `forward!`.
 - `src/ffi.rs` + `cpp/native.{h,cpp}`: the C++ helpers behind `System` and
   `lib.rs` (menu title translator, Controls style, clipboard, fonts, the
   Nerd Font, the window icon, files macOS asks to open, Cmd+Backspace in

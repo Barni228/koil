@@ -154,13 +154,30 @@ mod bridge {
         #[cxx_name = "keepPopupClicks"]
         fn keep_popup_clicks();
 
+        /// Opens another of Koil's windows, `url` (main.qml), beside
+        /// `window`, one of them, with `state`, what it copies of it (see
+        /// native.h).
+        #[cxx_name = "openWindow"]
+        unsafe fn open_window(window: *mut QObject, url: &QString, state: &QString);
+
+        /// Deletes `window`, one of Koil's, once it's closed (see
+        /// native.h).
+        #[cxx_name = "deleteWhenClosed"]
+        unsafe fn delete_when_closed(window: *mut QObject);
+
+        /// Calls `method(argument)` on Koil's other windows (see native.h).
+        #[cxx_name = "callWindows"]
+        unsafe fn call_windows(window: *mut QObject, method: &QString, argument: &QString);
+
         /// Has `document`, a Document, emit `fileOpened(path)` for each file
-        /// the system asks the app to open (macOS's Open With; see native.h).
+        /// the system asks the app to open (macOS's Open With; see
+        /// native.h), rather than the one before.
         #[cxx_name = "watchFileOpens"]
         unsafe fn watch_file_opens(document: *mut QObject);
 
         /// Has `document`, a Document, emit `folderRequested` for each
-        /// request of the macOS service "Open in Koil" (see native.h).
+        /// request of the macOS service "Open in Koil", rather than the one
+        /// before (see native.h).
         #[cxx_name = "watchFinderService"]
         unsafe fn watch_finder_service(document: *mut QObject);
 

@@ -3,7 +3,10 @@ import Qt.labs.platform as Platform
 
 // The menus on macOS: its native menu bar. The About, Quit and Preferences
 // roles have Qt move those items into the app's ("Koil") menu.
-// WindowMenuBar has the same items elsewhere (About in a Help menu).
+// WindowMenuBar has the same items elsewhere (About in a Help menu). Each
+// of Koil's windows has its own (its `window`), which macOS shows while
+// that window is in front, and still while one of its own (Settings,
+// which has none) is.
 Platform.MenuBar {
     id: menus
 
@@ -13,6 +16,13 @@ Platform.MenuBar {
     Platform.Menu {
         title: qsTr("File")
 
+        Platform.MenuItem {
+            text: qsTr("New Window")
+            enabled: menus.app.canOpenWindow
+            shortcut: StandardKey.New
+            onTriggered: menus.app.newWindow()
+        }
+        Platform.MenuSeparator {}
         Platform.MenuItem {
             text: qsTr("Open…")
             enabled: !menus.app.boxOpen

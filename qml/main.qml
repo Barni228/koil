@@ -284,18 +284,47 @@ ApplicationWindow {
             key("O", qsTr("Open Folder…")), key("S", qsTr("Save As…")), key(",", qsTr("Settings…")),
             key("G", qsTr("Find Previous")), key("=", qsTr("Zoom In")), key("+", qsTr("Zoom In")),
             key("-", qsTr("Zoom Out")), key("0", qsTr("Actual Size")), key("Z", qsTr("Redo"))];
-        return both.concat(macApp ? [key("x", qsTr("Cut")), key("v", qsTr("Paste")), key("a", qsTr("Select All")),
+        // Cmd+N, or Ctrl+Shift+N (vim's Ctrl-N completes); none on the web.
+        const windowKey = web ? [] : [key(macApp ? "n" : "N", qsTr("New Window"))];
+        return both.concat(windowKey, macApp ? [key("x", qsTr("Cut")), key("v", qsTr("Paste")), key("a", qsTr("Select All")),
             key("h", qsTr("Hide Koil")), key("[", qsTr("Back")), key("]", qsTr("Forward")),
             key("M-D-f", qsTr("Replace…"))]
             : [key("h", qsTr("Replace…"))]);
     }
     // Whether the shortcuts' list shows Koil's own under the user's (saved).
     property bool showOwnShortcuts: settings.showOwnShortcuts
+    // What a window of File > New Window's copies of the one it was opened
+    // from (see newWindow), as JSON; empty in the first, which `run` opens.
+    property string fromWindow: ""
+    // Whether this window shows what the command line asked for: the
+    // first.
+    readonly property bool commandLine: fromWindow === ""
+    // Whether File > New Window is on: not on the web, where a page has
+    // one, nor while the Shortcuts window has the keys, where Cmd+N is New
+    // Shortcut, which the menu's would take first.
+    readonly property bool canOpenWindow: !web && !shortcutsWindow.focused
 
+    // The other windows find Koil's by it (see System.callWindows).
+    objectName: "koilWindow"
     width: 900
     height: 650
     visible: true
     title: (listing ? location : scratchpad ? "👻" : fileName) + (modified ? " •" : "") + " — Koil"
+
+    // Finder's Open With and "Open in Koil" go to the window the user was
+    // in last (or the one opened last, as it opens).
+    onActiveChanged: {
+        if (active) {
+            doc.watchFileOpens();
+            doc.watchFinderService();
+        }
+    }
+    // -p's text, if this window has it (see printScratchpad), as it closes,
+    // which other windows can outlive.
+    onClosing: {
+        if (commandLine)
+            doc.printScratchpad(scratchText());
+    }
 
     // Last in the history, however it got there (the path field, Enter, -,
     // a dir renamed on disk), keeping the newest 100.
@@ -1979,14 +2008,14 @@ ApplicationWindow {
     function applyChanges(quit, ask) {
         if (!updateListing()) {
             if (quit)
-                confirmDialog.ask("The changes can't be applied. Quit without them?", vim.message, () => quitKoil(), null, null,
+                confirmDialog.ask("The changes can't be applied. Quit without them?", vim.message, () => closeWindow(), null, null,
                     { yes: "Quit", cancel: true });
             return;
         }
         const actions = JSON.parse(koil.actions());
         if (!actions.length) {
             if (quit)
-                quitKoil();
+                closeWindow();
             else
                 vim.showMessage("Nothing to apply");
             return;
@@ -2014,7 +2043,7 @@ ApplicationWindow {
         const question = picked => !picked ? "Pick what to " + (quit ? "apply before quitting" : "apply or discard")
             : (picked === total ? "Apply " + these : "Apply " + picked + " of " + these)
             + (!quit ? "?" : picked === total ? " before quitting?" : " and quit without the rest?");
-        confirmDialog.ask(question, actions, lines => applyLines(lines, quit), quit ? () => quitKoil() : null, null, {
+        confirmDialog.ask(question, actions, lines => applyLines(lines, quit), quit ? () => closeWindow() : null, null, {
             keywords: changeKeywords,
             yes: "Apply",
             no: "Don't Apply",
@@ -2067,7 +2096,7 @@ ApplicationWindow {
         showListing(true, "", spot);
         report(r);
         if (r.ok && quit)
-            quitKoil();
+            closeWindow();
         else if (r.ok && asked)
             askAgain(place);
     }
@@ -2479,13 +2508,9 @@ ApplicationWindow {
         return listing ? !updateListing() || koil.hasChanges() : modified || koil.hasChanges();
     }
 
-    // :q (see Vim.quitRequested): quits, unless what's open has unsaved
-    // changes (E37), which with `confirm` (:confirm q) it asks about, and
-    // `force` (:q!) drops, and with `all` (:qa!) the listing's changes
-    // too. In the scratchpad opened over a file, it goes back to the file
-    // first, whose unsaved changes it kept.
-    // Quits, but in the web version, which a page can't end (it would be
-    // left blank): there the tab's close button quits, which it says.
+    // Quits Koil, every window (File > Quit), but in the web version, which
+    // a page can't end (it would be left blank): there the tab's close
+    // button quits, which it says.
     function quitKoil() {
         if (web)
             vim.showMessage("Koil runs until its tab is closed");
@@ -2493,9 +2518,23 @@ ApplicationWindow {
             Qt.quit();
     }
 
+    // Closes this window, as :q and the like quit: Koil quits with the last
+    // one (Qt's quitOnLastWindowClosed). On the web, as quitKoil.
+    function closeWindow() {
+        if (web)
+            quitKoil();
+        else
+            root.close();
+    }
+
+    // :q (see Vim.quitRequested): closes the window (see closeWindow),
+    // unless what's open has unsaved changes (E37), which with `confirm`
+    // (:confirm q) it asks about, and `force` (:q!) drops, and with `all`
+    // (:qa!) the listing's changes too. In the scratchpad opened over a
+    // file, it goes back to the file first, whose unsaved changes it kept.
     function quitCommand(force, confirm, all) {
         if (force && all) {
-            quitKoil();
+            closeWindow();
             return;
         }
         if (scratchpad && scratchFromFile)
@@ -2522,7 +2561,7 @@ ApplicationWindow {
     // (:confirm q, ZZ) asks to apply them before quitting.
     function quitApp(confirm) {
         if (listing || !koil.hasChanges()) {
-            quitKoil();
+            closeWindow();
             return;
         }
         leaveFile(true);
@@ -2532,6 +2571,25 @@ ApplicationWindow {
             applyChanges(true);
         else
             vim.showMessage("Not quitting: the listing has changes that aren't applied");
+    }
+
+    // File > New Window: another window, beside this one and as big,
+    // listing the same dir or pattern (as on disk: the changes stay here),
+    // or if none was listed, the dir of the file shown, on it, with the
+    // same :set options in use (see startUp). Each is a Koil of its own
+    // from then on (its listing and changes, file, scratchpad, registers,
+    // :set options), but for the saved settings, which they share (see
+    // changeSetting).
+    function newWindow() {
+        if (web)
+            return;
+        // In the scratchpad over a file, it's kept there (see showScratch).
+        const file = filePath || (scratchFromFile ? scratchFromFile.path : "");
+        const options = {};
+        for (const o of vim.options)
+            options[o.property] = vim[o.property];
+        system.openWindow(root, JSON.stringify({ path: location || file, reveal: !location && file !== "",
+            options: options }));
     }
 
     // File > Open… and Open Folder…: Qt's dialogs, but on the web, where
@@ -2673,7 +2731,7 @@ ApplicationWindow {
             else if (listing)
                 updateListing();
             else
-                vim.showMessage("The scratchpad isn't saved: it's kept until Koil quits");
+                vim.showMessage("The scratchpad isn't saved: it's kept until its window closes");
             return;
         }
         if (!filePath) {
@@ -2771,13 +2829,29 @@ ApplicationWindow {
 
     onColorSchemeChanged: applyColorScheme()
 
-    // Saves a setting and uses it now: one of vimSettings, colorScheme,
-    // confirmChanges, shellEnvironment or showOwnShortcuts; or startDir,
-    // which only the next start uses.
+    // Saves a setting and uses it now, in every window: one of
+    // vimSettings, colorScheme, confirmChanges, shellEnvironment or
+    // showOwnShortcuts; or startDir, which only the next start uses, or
+    // shortcuts (as JSON, see saveShortcuts). The other
+    // windows are told (see takeSetting), as each has its own Settings,
+    // which reads the saved ones only as it starts.
     function changeSetting(name, value) {
+        useSetting(name, value);
+        system.callWindows(root, "takeSetting", JSON.stringify({ name: name, value: value }));
+    }
+
+    // A setting another window changed (see changeSetting), as JSON:
+    // `{ name, value }`.
+    function takeSetting(json) {
+        const s = JSON.parse(json);
+        useSetting(s.name, s.value);
+    }
+
+    // Saves and uses a setting in this window (see changeSetting).
+    function useSetting(name, value) {
         if (vimSettings.includes(name))
             vim[name] = value;
-        else if (name !== "startDir")
+        else if (name !== "startDir" && name !== "shortcuts")
             root[name] = value;
         settings[name] = value;
     }
@@ -2833,9 +2907,9 @@ ApplicationWindow {
         })) : [];
     }
 
-    // Saves the shortcuts, which vim then runs.
+    // Saves the shortcuts, which vim then runs, in every window.
     function saveShortcuts(list) {
-        settings.shortcuts = JSON.stringify(list);
+        changeSetting("shortcuts", JSON.stringify(list));
     }
 
     // A shortcut as vim has it (see Vim.shortcuts).
@@ -3015,12 +3089,14 @@ ApplicationWindow {
     }
 
     // -p on the command line prints the scratchpad's text as Koil quits,
-    // however it does (:q, Cmd+Q, the window closed).
+    // however it does (:q, Cmd+Q, the window closed): the first window's,
+    // once (see onClosing).
     Connections {
         target: Qt.application
 
         function onAboutToQuit() {
-            doc.printScratchpad(root.scratchText());
+            if (root.commandLine)
+                doc.printScratchpad(root.scratchText());
         }
     }
 
@@ -3609,6 +3685,7 @@ ApplicationWindow {
         id: help
 
         isMac: root.isMac
+        web: root.web
         // Whether it had the keys as it closed: if something else took
         // them (see keepHelpKeys), that keeps them.
         property bool hadKeys
@@ -3785,6 +3862,7 @@ ApplicationWindow {
     }
 
     Component.onCompleted: {
+        system.deleteWhenClosed(root);
         // MacMenuBar from its file by its URL, which only macOS loads: it
         // imports Qt.labs.platform, which the web's build leaves out, with
         // the QtWidgets it needs (docs/platform.md, Web).
@@ -3822,21 +3900,32 @@ ApplicationWindow {
     // path field, can't be a file), else the home dir. The scratchpad (-s,
     // or text from stdin) opens over that file or listing. +N puts the
     // cursor on line N of what's shown, and then -c's commands run (see
-    // shown).
+    // shown). A window of File > New Window's (see newWindow) has its
+    // window's :set options, then lists its window's path as if it was
+    // given, or with `reveal`, as -r does a file's dir.
     function startUp() {
+        const from = commandLine ? null : JSON.parse(fromWindow);
+        // Only those that differ, so the others still follow the saved
+        // settings, as they do there.
+        if (from) {
+            for (const o of vim.options) {
+                if (o.property in from.options && vim[o.property] !== from.options[o.property])
+                    vim[o.property] = from.options[o.property];
+            }
+        }
         // A share's URL is reached first, once (see reach): one that can't
         // be is left out, as reading it again would connect again, and the
         // status line says why after.
-        const given = doc.startupPath();
+        const given = from ? from.path : doc.startupPath();
         const arg = given && reach(given);
         const unreached = arg === null ? vim.message : "";
         const start = arg || doc.startDir(settings.startDir);
-        const scratch = doc.startupScratchpad();
-        const line = doc.startupLine();
+        const scratch = !from && doc.startupScratchpad();
+        const line = from ? -1 : doc.startupLine();
         // -r: the dir it's in, on its entry (see showFileDir), if it's on
         // disk; else it's opened as without it (one that isn't there says
         // so, and a pattern is listed).
-        const reveal = arg && doc.startupReveal() && (doc.isFile(arg) || doc.isDir(arg));
+        const reveal = arg && (from ? from.reveal : doc.startupReveal()) && (doc.isFile(arg) || doc.isDir(arg));
         const file = arg && !reveal && doc.isFile(arg);
         if (file) {
             const error = doc.openFile(start);
@@ -3898,7 +3987,8 @@ ApplicationWindow {
     // needn't have an option for each.
     function shown(line) {
         goToLine(line);
-        vim.runCommands(JSON.parse(doc.startupCommands()), "-c");
+        if (commandLine)
+            vim.runCommands(JSON.parse(doc.startupCommands()), "-c");
     }
 
     // Lists the dir the file `path` is in, on its entry, as `-` from it

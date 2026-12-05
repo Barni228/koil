@@ -21,7 +21,8 @@
 
 namespace {
 
-// The Document that opens the folder.
+// The Document that opens the folder: that of the window the user was in
+// last (see watchFinderService), none while it's gone.
 QPointer<QObject> document;
 
 // A key equivalent as macOS keeps a service's ("@$e": its modifiers, then

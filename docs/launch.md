@@ -18,7 +18,8 @@
   (`document::decode_lossy`). `-p` (`--print`) starts in the scratchpad
   too, and prints its text to stdout as Koil quits, however it quits
   (`onAboutToQuit` in main.qml: `scratchText`, shown or kept, without a
-  `:s` preview; `Document.printScratchpad`, `cli::print_scratchpad`),
+  `:s` preview; `Document.printScratchpad`, `cli::print_scratchpad`), or
+  as its window closes, if others are open (see New windows),
   as it is, with no line break added (`hi` prints `hi`), so Koil can
   edit text in a pipe (`ls | koil -p | sort`, as `vipe`). Nothing else
   Koil does writes to stdout, and what it starts that could (Space r,
@@ -113,7 +114,8 @@
   Keka's are; `_NSCopyServiceActions` shows the shortcut macOS takes). The files come on the pasteboard (finder_mac.mm), and
   Koil comes to the front (macOS doesn't bring it for a service that
   gives it nothing back) and opens the first (`Document`'s
-  `folderRequested`, not while a dialog is open): a folder as a dropped
+  `folderRequested`, in the window the user was in last, see New windows;
+  not while a dialog is open): a folder as a dropped
   one (`openDropped`), anything else (a file, or an app or another
   package, which Finder shows as a file: `file`) as the dir it's in, on
   its entry (`showFileDir`, through `openFolder`, so the listing's edits
@@ -159,7 +161,8 @@
   Koil already running): `Document.watchFileOpens` has native.cpp's filter
   call `document::file_opened` (C++ can't emit a cxx-qt signal, and the
   bridge allows no `#[allow(dead_code)]` for a signal only C++ uses), and
-  main.qml opens it as a dropped file (`openDropped`). A cold start shows
+  main.qml opens it as a dropped file (`openDropped`), in the window the
+  user was in last (see New windows). A cold start shows
   the home dir (or Start in) first, as the event comes once the event loop runs. On
   Windows, the installer does as vim-edit's: a `Koil.Text` ProgID, in the
   `OpenWithProgids` of a list of text and source code extensions (`Exts` in
@@ -169,3 +172,56 @@
   with no extension (untried: the docs for it are old); a dotfile's name
   (`.gitignore`) is its extension there. Both give it the path on the
   command line, without taking any extension.
+- **New windows**: File > New Window (Cmd+N on macOS; Ctrl+Shift+N
+  elsewhere, VS Code's, as vim's Ctrl-N completes a word; not on the
+  web, whose page is its window, and whose browser keeps Cmd+N) opens
+  another main.qml (`newWindow`, native.cpp's `openWindow`): the engine
+  that loaded the window (`qmlEngine`, a `QQmlApplicationEngine`) loads
+  it again, after the menu's JavaScript (queued), with initial
+  properties: as big as the window it's from, a title bar lower and to
+  the right of it, as macOS cascades a document's windows (or at the
+  screen's top left, if that would leave it), and `fromWindow`, what it
+  copies of that window, as JSON (so `commandLine` is false: none of the
+  command line's file, `-s`, `+N` or `-c`). That's the window's `:set`
+  options in use (every one of `vim.options`, zoom too: `startUp` sets
+  those that differ, so the others still follow the saved settings, as
+  they did there), then the dir or pattern it lists (`location`, also
+  while it shows a file or the scratchpad over the listing), as if it
+  was given on the command line, read from disk, so the window's changes
+  aren't in it; with no listing shown (a file opened at startup), the
+  file's dir, on it, as `-r` does (the scratchpad keeps a file it's over
+  in `scratchFromFile`); with neither, Start in. Each window is then a
+  Koil of its own, as another Koil running would be: its listing and its
+  changes, file, scratchpad (and that file), registers (the clipboard's
+  `session` is the Vim's, so lines pasted from another window are new
+  entries), `:set` options, zoom and histories, which last until it
+  closes (what these docs say lasts "until Koil quits" lasts that long).
+  The undo history is shared through its file, as between Koils. But
+  it's one process, with one Dock icon, and the saved settings are the
+  same in all: a change in one (Settings, `:settings`, the shortcuts) is
+  used at once in every window (`changeSetting`, then `System.callWindows`,
+  which calls `takeSetting` on each top-level window with the same
+  objectName, `koilWindow`), as each has its own `Settings`, which reads
+  them only as it starts. Each has its own menu bar (see Menus). `:q` and
+  its kin (`:wq`, `ZZ`, `:qa!`, a question's Quit) close the window
+  (`closeWindow`), as MacVim's do, and Koil quits with the last (Qt's
+  `quitOnLastWindowClosed`); File > Quit quits them all (`quitKoil`:
+  `Qt.quit`, which closes each window first). A window closed is deleted
+  (`deleteWhenClosed`, as its `visible` turns false: closing hides it,
+  which nothing else does to Koil's windows; minimized it's visible),
+  else the engine would keep it, its timers polling the disk, until it
+  went itself; the engine forgets one deleted. `-p` prints the first
+  window's scratchpad (the `commandLine` one) as it closes, or Koil
+  quits, whichever comes first (`onClosing`, `onAboutToQuit`), once:
+  `print_scratchpad` takes `ARGS.print`. Finder's Open With and Open in
+  Koil go to the window the user was in last: each takes them as it's
+  activated (`onActiveChanged`: `watchFileOpens`, whose one filter of
+  the app's has a Document at a time, and `watchFinderService`), and as
+  it opens. While the Shortcuts window has the keys, New Window is off
+  (`canOpenWindow`): there Cmd+N is New Shortcut, which a menu item with
+  the key would take first (Qt hands a native menu's key to the window
+  only when the item with the keys takes it as a `ShortcutOverride`, as a
+  `Shortcut` doesn't; untried). Only the menu bar of the Shortcuts
+  window's own window knows: gone back to from another window, the
+  Shortcuts window keeps that one's menu bar (see Menus), whose New
+  Window is on.

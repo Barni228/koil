@@ -43,7 +43,8 @@
   goes to first; Koil's own as if typed in normal mode
   (`vim.startCommand`), only where they do something; not while a box
   has the keys or a shell command runs.
-  Its pencil shows it in a form, as + (or Cmd+N) does a new one, which Save
+  Its pencil shows it in a form, as + (or Cmd+N, which File > New Window
+  leaves to it, see New windows) does a new one, which Save
   saves (Esc and Cancel go back to the list), and its trash deletes it at
   once. Its export button (by +) shows a page of its own (`exporting`,
   `startExport`) with a box before each shortcut, all picked at first,
@@ -208,7 +209,11 @@
   which lib.rs sets from Cargo's) in the help's box; on the web, it also
   says it's a demo and links the full app: GitHub's `releases/latest`,
   the newest release, which a `v*` tag publishes. One is created in main.qml's
-  `Component.onCompleted`, so only one exists at a time: MacMenuBar from
+  `Component.onCompleted`, so a window has only one: MacMenuBar from
   its file by its URL, as no other platform loads `Qt.labs.platform`
-  (see docs/platform.md, Web). Qt titles the PreferencesRole item "Preferences..."; a `QTranslator`
+  (see docs/platform.md, Web). Each window (see New windows) has its
+  own, created with it: MacMenuBar's `window` is the window, and Qt
+  (`QCocoaMenuBar`) shows the menu bar of the window in front, and keeps
+  the one shown while a window with none (Settings, Shortcuts, the help's)
+  is. Qt titles the PreferencesRole item "Preferences..."; a `QTranslator`
   for the `MAC_APPLICATION_MENU` context renames it to "Settings…".

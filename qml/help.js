@@ -1,7 +1,7 @@
 .pragma library
 
 // What :help says (see HelpPanel), for `help`'s platform: isMac,
-// isWindows, cmdKey and altKey (modifier keys as the OS writes them),
+// isWindows, web, cmdKey and altKey (modifier keys as the OS writes them),
 // fileManager, systemShell and defaultFontFamily. Each section: a title,
 // the :help topics that go to it, an optional intro and note, and rows of
 // [keys, what they do]. The help folds each to its title; one that's a
@@ -12,6 +12,7 @@
 // topic of it (the tests check each goes somewhere).
 function sections(help) {
     const isMac = help.isMac, isWindows = help.isWindows, cmdKey = help.cmdKey, altKey = help.altKey;
+    const web = help.web;
     const fileManager = help.fileManager, systemShell = help.systemShell;
     const defaultFontFamily = help.defaultFontFamily;
     // The Alt key's name, without altKey's "+".
@@ -92,7 +93,7 @@ function sections(help) {
                     + "dir, once. In a file or the "
                     + "scratchpad, `[` goes back as `-` does."],
                 ["`_`", "The scratchpad (from a file too): text of your own, never saved, kept as you left "
-                    + "it until Koil quits. `_` or `-` there goes back to where you were, a file with its "
+                    + "it until its window closes. `_` or `-` there goes back to where you were, a file with its "
                     + "unsaved changes. In a command, `%` is a file of its text (`!wc -w`), and `<cfile>` "
                     + "the path under the cursor (`:!rm <cfile>`). Entries pasted there look and work as in "
                     + "the listing: colored, with where a link points after the line, and the dir of one "
@@ -132,7 +133,12 @@ function sections(help) {
                     + "date, each line shows it after its end. A dir's size is counted in the background, "
                     + "its dots coming and going until it is; once all are, the dirs are sorted by them."],
                 [isMac ? "`⇧⌘O`" : "`Ctrl+Shift+O`", "Open a folder (`" + cmdKey + "O`: a file)."]
-            ]
+            ].concat(web ? [] : [
+                [isMac ? "`⌘N`" : "`Ctrl+Shift+N`", "A new window, listing the same folder (without the "
+                    + "changes, which stay in their window) with the same `:set` options. From then on, each "
+                    + "has its own listing and changes, file, scratchpad, registers and options. `:q` closes "
+                    + "it, and Koil quits with the last one."]
+            ])
         },
         {
             title: "Options (:set)",
@@ -141,7 +147,7 @@ function sections(help) {
                 "sidescrolloff", "siso", "hidden", "hid",
                 "gitignore", "ignore", "regex", "re", "sort", "sortreverse", "sr", "dirsfirst", "df", "colors"],
             intro: "`:set` alone lists the options that aren't at their default. Several can be set at "
-                + "once: `:set nu rnu fs=18`. They last until Koil quits; `:settings` saves them (see `:h settings`).",
+                + "once: `:set nu rnu fs=18`. They last until the window closes; `:settings` saves them (see `:h settings`).",
             rows: [
                 ["`fontsize`  `fs`", "Font size in pixels, 6 to 72. Default 16."],
                 ["`guifont`  `gfn`", "An installed monospaced font. Default `" + defaultFontFamily
@@ -207,7 +213,7 @@ function sections(help) {
                 ["`:set gfn`  `:set gfn?`", "Show it: `guifont=Monaco`."],
                 ["`:set gfn&`  `:set gfn=`", "Back to the font in Settings."]
             ],
-            note: "Zoom and `:set` last until Koil quits. Settings (`" + cmdKey + ",`) holds what Koil "
+            note: "Zoom and `:set` last until the window closes. Settings (`" + cmdKey + ",`) holds what Koil "
                 + "starts with and `&` goes back to, which `:settings` sets too."
         },
         {
@@ -250,7 +256,8 @@ function sections(help) {
                     + "its place, as File > Save As…: not over a file, but with `:sav! path`."],
                 ["`:wq`  `:x`", "Save and quit (in the listing: update and quit, as `:q`)."],
                 ["`ZZ`", "Save and quit (in the listing: `:confirm q`)."],
-                ["`:q`  `:qa`", "Quit, unless there are unsaved changes."],
+                ["`:q`  `:qa`", "Quit, unless there are unsaved changes: close the window, and Koil with the "
+                    + "last one."],
                 ["`:q!`  `ZQ`", "Quit without saving."],
                 ["`:qa!`", "Quit without saving anything."],
                 ["`:conf q`  `:confirm q`", "Quit, asking whether to save first (`y`, `n`, or `c` to cancel)."],

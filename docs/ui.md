@@ -24,7 +24,8 @@
   `root.colorScheme`, `root.confirmChanges` and `root.shellEnvironment`
   (see Shell commands), bound to the saved ones at startup. The Settings
   window
-  shows the saved ones and changes both (`changeSetting`). The zoom and `:set`
+  shows the saved ones and changes both (`changeSetting`), in every window
+  (see New windows). The zoom and `:set`
   change only the ones in use, until Koil quits, so the Settings window
   doesn't show them. Their defaults (Cmd+0, `:set fs&`) are the saved values
   (vim's `default*` properties are bound to `settings`), not Koil's defaults.

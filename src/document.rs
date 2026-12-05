@@ -138,7 +138,8 @@ pub mod qobject {
         #[qinvokable]
         fn open_file(self: Pin<&mut Document>, path: &QString) -> QString;
 
-        /// Has `file_opened` emitted from now on.
+        /// Has `file_opened` emitted from now on, here rather than by
+        /// another window's Document (see main.qml's `onActiveChanged`).
         #[qinvokable]
         fn watch_file_opens(self: Pin<&mut Document>);
 
@@ -155,8 +156,9 @@ pub mod qobject {
         #[qinvokable]
         fn file_change(self: Pin<&mut Document>, path: &QString) -> QString;
 
-        /// Has `folder_requested` emitted from now on; call it before the
-        /// app runs, so the request that launched it comes. macOS only.
+        /// Has `folder_requested` emitted from now on, here rather than by
+        /// another window's Document; call it before the app runs, so the
+        /// request that launched it comes. macOS only.
         #[qinvokable]
         fn watch_finder_service(self: Pin<&mut Document>);
 
@@ -237,8 +239,9 @@ pub mod qobject {
         #[qinvokable]
         fn take_startup_text(self: &Document) -> QString;
 
-        /// Prints `text`, the scratchpad's as Koil quits, if `-p` on the
-        /// command line asked for it (see `cli::print_scratchpad`).
+        /// Prints `text`, the scratchpad's as Koil quits (or its first
+        /// window closes), if `-p` on the command line asked for it (see
+        /// `cli::print_scratchpad`), once: not again after.
         #[qinvokable]
         fn print_scratchpad(self: &Document, text: &QString);
 
@@ -713,7 +716,7 @@ impl qobject::Document {
     }
 
     fn print_scratchpad(&self, text: &QString) {
-        if cli::ARGS.lock().unwrap().print {
+        if std::mem::take(&mut cli::ARGS.lock().unwrap().print) {
             cli::print_scratchpad(&text.to_string());
         }
     }

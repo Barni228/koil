@@ -35,6 +35,9 @@ const NERD_FONT: &[u8] = include_bytes!("../fonts/JetBrainsMonoNLNerdFont-Regula
 #[cfg(not(windows))]
 const WINDOW_ICON: &[u8] = include_bytes!("../packaging/window-icon.png");
 
+/// Koil's window, which `run` opens, and File > New Window another of.
+const MAIN_QML: &str = "qrc:/qt/qml/Koil/qml/main.qml";
+
 /// Starts Koil: reads the command line, then opens the window and runs
 /// until it closes (on the web, returns once it's open).
 pub fn run() {
@@ -108,7 +111,7 @@ pub fn run() {
 
     let mut engine = QQmlApplicationEngine::new();
     if let Some(engine) = engine.as_mut() {
-        engine.load(&QUrl::from("qrc:/qt/qml/Koil/qml/main.qml"));
+        engine.load(&QUrl::from(MAIN_QML));
     }
 
     // On the web, exec() throws to give the browser its loop back (Qt's

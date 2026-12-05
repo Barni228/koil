@@ -13,10 +13,11 @@ import QtQuick.Layouts
 // changes, the `koil` command, which it installs, and whether :! gets the
 // environment read from the user's shell. It
 // shows the saved settings, which Koil starts with; changes here are saved
-// and apply at once (app.changeSetting), but the dir only at the next start,
-// as :settings's are. The zoom and :set change only the settings in use, so
-// they don't show here. Each setting has a button that
-// resets it to its default, and Restore Defaults resets them all. The
+// and apply at once, in every window (app.changeSetting), but the dir only
+// at the next start, as :settings's are. The zoom and :set
+// change only the settings in use, so they don't show here. Each setting
+// has a button that resets it to its default, and Restore Defaults resets
+// them all. The
 // settings scroll past a height (maxListHeight), and the pointer on one's
 // name shows what it does (its label's `about`), so the notes under some
 // of them are short.
@@ -171,13 +172,9 @@ Window {
     function custom(key) {
         return settings[key] !== defaults()[key];
     }
-    // The setting `key` back to its default. The dir Koil starts in only in
-    // the settings, as it's read only at startup.
+    // The setting `key` back to its default.
     function reset(key) {
-        if (key === "startDir")
-            settings.startDir = "";
-        else
-            app.changeSetting(key, defaults()[key]);
+        app.changeSetting(key, defaults()[key]);
     }
     function restoreDefaults() {
         for (const key in defaults())
@@ -759,7 +756,7 @@ Window {
                         selectedTextColor: win.theme.highlightedText
                         Accessible.name: qsTr("Start in")
                         onEditingFinished: {
-                            win.settings.startDir = text.trim();
+                            win.app.changeSetting("startDir", text.trim());
                             text = Qt.binding(() => win.settings.startDir);
                         }
 
@@ -792,7 +789,8 @@ Window {
                         id: folderPicker
 
                         mode: "folder"
-                        onPicked: chosen => win.settings.startDir = win.document.shownPath(win.document.urlToPath(chosen))
+                        onPicked: chosen => win.app.changeSetting("startDir",
+                            win.document.shownPath(win.document.urlToPath(chosen)))
                     }
                 }
                 Reset {

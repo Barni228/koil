@@ -42,13 +42,30 @@ void useLineDeleteKey();
 // Qt 6.11 still passes on a press on a popup's padding.
 void keepPopupClicks();
 
-// Has `document` (a Document) emit fileOpened(path) for each file the
-// system asks the app to open: what Finder's Open With does on macOS, rather
-// than giving the path on the command line (also to an app already running).
+// Opens another of Koil's windows, main.qml (at `url`), loaded by the
+// engine that loaded `window` (one of them), with `fromWindow` set to
+// `state` (what it copies of `window`, which mustn't be empty): as big as
+// `window`, and a title bar lower and to the right of it, as macOS
+// cascades a document's windows, or at the screen's top left if that
+// would leave it.
+void openWindow(QObject* window, const QString& url, const QString& state);
+
+// Deletes `window` (one of Koil's) once it's closed, with all it has: the
+// engine keeps a closed window, its timers running, until it goes itself.
+void deleteWhenClosed(QObject* window);
+
+// Calls `method(argument)` on every other open window with the same
+// objectName as `window` (Koil's), now.
+void callWindows(QObject* window, const QString& method, const QString& argument);
+
+// Has `document` (a Document), rather than the one before, emit
+// fileOpened(path) for each file the system asks the app to open: what
+// Finder's Open With does on macOS, rather than giving the path on the
+// command line (also to an app already running).
 void watchFileOpens(QObject* document);
 
-// Has `document` (a Document) emit folderRequested(path, file) for each
-// request of "Open in Koil", the macOS service Info.plist declares, which
+// Has `document` (a Document), rather than the one before, emit
+// folderRequested(path, file) for each request of "Open in Koil", the macOS service Info.plist declares, which
 // macOS shows in Finder for what's selected (its right-click menu's
 // Services, and the Services menu), and whose shortcut it handles
 // (launching Koil first if it isn't running): with the first file, and

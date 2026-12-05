@@ -33,6 +33,7 @@
 #include <QtGui/QMouseEvent>
 #include <QtGui/QPainter>
 #include <QtGui/QPixmap>
+#include <QtGui/QScreen>
 #include <QtGui/QSyntaxHighlighter>
 #include <QtGui/QTextBlockFormat>
 #include <QtGui/QTextBlockUserData>
@@ -41,6 +42,7 @@
 #include <QtGui/QTextFrame>
 #include <QtGui/QTextLayout>
 #include <QtGui/QWindow>
+#include <QtQml/QQmlApplicationEngine>
 #include <QtQuick/QQuickItem>
 #include <QtQuick/QQuickTextDocument>
 #include <QtQuick/QQuickWindow>
@@ -139,15 +141,14 @@ public:
 };
 
 // Hands the files the system asks the app to open (macOS's Open With) to
-// `document`'s fileOpened signal.
+// `document`'s fileOpened signal: the Document of the window the user was
+// in last (see watchFileOpens), none while it's gone.
 class FileOpenFilter : public QObject
 {
 public:
-  explicit FileOpenFilter(QObject* document)
-    : QObject(document)
-    , document(document)
-  {
-  }
+  using QObject::QObject;
+
+  QPointer<QObject> document;
 
   bool eventFilter(QObject* watched, QEvent* event) override
   {
@@ -159,9 +160,6 @@ public:
       fileOpened(document, path);
     return true;
   }
-
-private:
-  QPointer<QObject> document;
 };
 
 // Keeps the mouse presses a window gets where a popup window of its own is
@@ -1774,10 +1772,76 @@ waitForWork(const Work& work, bool stoppable)
 }
 
 void
+openWindow(QObject* window, const QString& url, const QString& state)
+{
+  auto* engine = qobject_cast<QQmlApplicationEngine*>(qmlEngine(window));
+  auto* from = qobject_cast<QWindow*>(window);
+  if (!engine || !from)
+    return;
+  // A step of the title bar's height (Qt's offscreen windows have none).
+  const QMargins frame = from->frameMargins();
+  const int step = std::max(frame.top(), 24);
+  QRect place = from->geometry().translated(step, step);
+  if (const QScreen* screen = from->screen()) {
+    const QRect area = screen->availableGeometry();
+    if (!area.contains(place.marginsAdded(frame)))
+      place.moveTopLeft(area.topLeft() + QPoint(frame.left(), frame.top()));
+  }
+  const QVariantMap properties{ { QStringLiteral("fromWindow"), state },
+                                { QStringLiteral("x"), place.x() },
+                                { QStringLiteral("y"), place.y() },
+                                { QStringLiteral("width"), place.width() },
+                                { QStringLiteral("height"), place.height() } };
+  // Once the menu item (or the QML that asked) is done, rather than in
+  // the middle of its JavaScript. A local file loads at once, so the
+  // properties are only this window's.
+  QMetaObject::invokeMethod(
+    engine,
+    [engine, properties, url] {
+      engine->setInitialProperties(properties);
+      engine->load(QUrl(url));
+      engine->setInitialProperties({});
+    },
+    Qt::QueuedConnection);
+}
+
+void
+deleteWhenClosed(QObject* window)
+{
+  auto* closed = qobject_cast<QWindow*>(window);
+  if (!closed)
+    return;
+  // Closed, a window is hidden, which nothing else does to Koil's (one
+  // minimized, or the app hidden, is still visible). The engine forgets
+  // its windows as they're deleted.
+  QObject::connect(closed, &QWindow::visibleChanged, closed, [closed](bool visible) {
+    if (!visible)
+      closed->deleteLater();
+  });
+}
+
+void
+callWindows(QObject* window, const QString& method, const QString& argument)
+{
+  if (!window || window->objectName().isEmpty())
+    return;
+  const QByteArray name = method.toUtf8();
+  const auto windows = QGuiApplication::topLevelWindows();
+  for (QWindow* other : windows)
+    if (other != window && other->objectName() == window->objectName())
+      QMetaObject::invokeMethod(other, name.constData(), Q_ARG(QVariant, QVariant(argument)));
+}
+
+void
 watchFileOpens(QObject* document)
 {
-  // A child of `document`, so it goes (and stops filtering) with it.
-  qApp->installEventFilter(new FileOpenFilter(document));
+  // One filter, the app's, which hands the files to one window at a time.
+  static QPointer<FileOpenFilter> filter;
+  if (!filter) {
+    filter = new FileOpenFilter(qApp);
+    qApp->installEventFilter(filter);
+  }
+  filter->document = document;
 }
 
 #ifndef Q_OS_MACOS

@@ -12,6 +12,22 @@ MenuBar {
     Menu {
         title: qsTr("&File")
 
+        // Ctrl+Shift+N, as in VS Code: vim's Ctrl-N completes a word. Not
+        // in the web version, whose page is its one window.
+        MenuItem {
+            visible: !menus.app.web
+            height: visible ? implicitHeight : 0
+            action: Action {
+                text: qsTr("&New Window")
+                enabled: menus.app.canOpenWindow
+                shortcut: "Ctrl+Shift+N"
+                onTriggered: menus.app.newWindow()
+            }
+        }
+        MenuSeparator {
+            visible: !menus.app.web
+            height: visible ? implicitHeight : 0
+        }
         Action {
             text: qsTr("&Open…")
             enabled: !menus.app.boxOpen

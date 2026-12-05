@@ -28,6 +28,8 @@ ModalBox {
 
     // macOS's keys (see main.qml's isMac).
     property bool isMac: Qt.platform.os === "osx"
+    // The web version's help, which leaves out what only the app does.
+    property bool web: false
     readonly property bool isWindows: Qt.platform.os === "windows"
     readonly property string monoFamily: theme.font.family
     // Modifier keys as the OS writes them.

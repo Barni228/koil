@@ -23,7 +23,7 @@ the only record of why things are as they are. A section named elsewhere
 | `docs/sizes.md` | Info, Sorting, Dir sizes, Kept sizes, Stale sizes |
 | `docs/files.md` | Files, `:e`, Files changed on disk, Scratchpad, Syntax, Links, Matching brackets |
 | `docs/shell.md` | Shell commands, Output box |
-| `docs/launch.md` | Command line, The koil command, Open in Koil, Open With |
+| `docs/launch.md` | Command line, The koil command, Open in Koil, Open With, New windows |
 | `docs/vim.md` | Buffers, Vim, Macros, Unknown keys, Batches and runs, Word completion, Edits from outside, Hidden text |
 | `docs/vim-commands.md` | Visual block, Multiple cursors, Matches, Multiple selections, Marked lines, Surround, Reindent, Guessed indent, Regular expressions, Substitute, Global, Command line colors, Find bar |
 | `docs/shortcuts.md` | Shortcuts (both), Menus |
