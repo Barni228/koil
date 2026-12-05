@@ -73,7 +73,7 @@
   parent, so it can be fixed. A path on the command line (or the Start in
   setting, see Settings) that can't be opened lists the home dir, with it
   in the path field and its problem
-  (`Document.startupPath` makes it absolute from the dir Koil started in,
+  (`document::given_path` makes it absolute from the dir Koil started in,
   since the field is read relative to the open dir, by writing it after that
   dir and a `/`: `std::path::absolute` would make a pattern's `/` a `\`, and
   `join` would put a `\` before it).

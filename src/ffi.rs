@@ -69,6 +69,8 @@ mod bridge {
         type QStringList = cxx_qt_lib::QStringList;
         include!("cxx-qt-lib/qlist.h");
         type QList_i32 = cxx_qt_lib::QList<i32>;
+        include!("cxx-qt-lib/qqmlapplicationengine.h");
+        type QQmlApplicationEngine = cxx_qt_lib::QQmlApplicationEngine;
 
         include!("native.h");
         #[cfg(target_os = "emscripten")]
@@ -155,10 +157,31 @@ mod bridge {
         fn keep_popup_clicks();
 
         /// Opens another of Koil's windows, `url` (main.qml), beside
-        /// `window`, one of them, with `state`, what it copies of it (see
-        /// native.h).
+        /// `window`, one of them, showing `start` (see native.h).
         #[cxx_name = "openWindow"]
-        unsafe fn open_window(window: *mut QObject, url: &QString, state: &QString);
+        unsafe fn open_window(window: *mut QObject, url: &QString, start: &QString);
+
+        /// Listens on the local socket `name` for the command line's
+        /// requests, which `engine` opens in windows of `url` (main.qml);
+        /// with `serve`, quits if none comes (see native.h). False if it
+        /// can't. Not on the web.
+        #[cfg(not(target_os = "emscripten"))]
+        #[cxx_name = "listenForRequests"]
+        fn listen_for_requests(
+            engine: Pin<&mut QQmlApplicationEngine>,
+            name: &QString,
+            url: &QString,
+            serve: bool,
+        ) -> bool;
+
+        /// Has `window`, one of Koil's, take the requests for the window
+        /// used last (see native.h).
+        #[cxx_name = "takeRequests"]
+        unsafe fn take_requests(window: *mut QObject);
+
+        /// Answers the request `id` with `reply` (see native.h).
+        #[cxx_name = "answerRequest"]
+        fn answer_request(id: i32, reply: &QString);
 
         /// Deletes `window`, one of Koil's, once it's closed (see
         /// native.h).

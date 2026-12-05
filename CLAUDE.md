@@ -23,7 +23,7 @@ the only record of why things are as they are. A section named elsewhere
 | `docs/sizes.md` | Info, Sorting, Dir sizes, Kept sizes, Stale sizes |
 | `docs/files.md` | Files, `:e`, Files changed on disk, Scratchpad, Syntax, Links, Matching brackets |
 | `docs/shell.md` | Shell commands, Output box |
-| `docs/launch.md` | Command line, The koil command, Open in Koil, Open With, New windows |
+| `docs/launch.md` | Command line, Running Koil, The koil command, Open in Koil, Open With, New windows |
 | `docs/vim.md` | Buffers, Vim, Macros, Unknown keys, Batches and runs, Word completion, Edits from outside, Hidden text |
 | `docs/vim-commands.md` | Visual block, Multiple cursors, Matches, Multiple selections, Marked lines, Surround, Reindent, Guessed indent, Regular expressions, Substitute, Global, Command line colors, Find bar |
 | `docs/shortcuts.md` | Shortcuts (both), Menus |
@@ -42,7 +42,8 @@ A line a file; `docs/layout.md` says what each has, by function.
 - `src/listing.rs`: the listing as text, without Qt; most of Koil's logic.
 - `src/history.rs` (undo history's file), `info.rs` (`K`), `shell.rs`,
   `sizes.rs` (dirs' sizes, on threads), `syntax.rs`, `link.rs`,
-  `install.rs` (the `koil` command), `convert.rs` (JSON and paths for QML),
+  `install.rs` (the `koil` command), `instance.rs` (one Koil at a time:
+  the command line's requests), `convert.rs` (JSON and paths for QML),
   `remote.rs` (shares), `work.rs` (what takes long, on a thread).
 - `src/koil.rs`, `document.rs`, `system.rs`: the QML elements `Koil`,
   `Document` and `System`.
@@ -72,7 +73,13 @@ A line a file; `docs/layout.md` says what each has, by function.
   Start in setting's), `cargo run -- dir`
   (or a pattern), `cargo run -- file` to open a file, `cargo run -- -s`
   (or `ls | cargo run`) for the scratchpad, `cargo run -- --help` for the
-  rest. Try applying in a
+  rest. Each hands what it asks for to the debug Koil running (a debug
+  build has a socket of its own, apart from the Koil installed), or from
+  a terminal starts one apart, without its output (docs/launch.md,
+  Running Koil): `cargo run -- --foreground dir` runs it there, logs and
+  all, as a test's `./target/debug/koil dir 2>&1 | grep` does when no
+  debug Koil runs. With `-c q`, a window closes itself, so `-w` and `-p`
+  can be tried without keys. Try applying in a
   scratch dir: it really moves and trashes files.
 - `cargo test` runs the Rust tests (install.rs's run `osascript`, but
   never as admin); `cargo clippy --all-targets`, `cargo fmt`.

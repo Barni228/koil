@@ -219,41 +219,17 @@ pub mod qobject {
         #[qinvokable]
         fn read_scratchpad(self: &Document) -> QString;
 
-        /// The path passed on the command line, if any: a file to open, or a
-        /// dir (or pattern) for Koil to list. Absolute, from the dir Koil was
-        /// started in.
+        /// What the first window shows (see `cli::Start`), as the command
+        /// line says, as JSON, with the scratchpad's text from stdin, which
+        /// only the first call gets.
         #[qinvokable]
-        fn startup_path(self: &Document) -> QString;
-
-        /// Whether Koil starts in the scratchpad: `-s` on the command line,
-        /// or text from stdin (see `cli::read_stdin`).
-        #[qinvokable]
-        fn startup_scratchpad(self: &Document) -> bool;
-
-        /// Whether Koil lists the dir the path on the command line is in, on
-        /// its entry, rather than the path itself (`-r`).
-        #[qinvokable]
-        fn startup_reveal(self: &Document) -> bool;
-
-        /// The scratchpad's text from stdin, given once (empty after).
-        #[qinvokable]
-        fn take_startup_text(self: &Document) -> QString;
+        fn startup(self: &Document) -> QString;
 
         /// Prints `text`, the scratchpad's as Koil quits (or its first
         /// window closes), if `-p` on the command line asked for it (see
         /// `cli::print_scratchpad`), once: not again after.
         #[qinvokable]
         fn print_scratchpad(self: &Document, text: &QString);
-
-        /// The line `+N` on the command line puts the cursor on: 0 for the
-        /// last one, -1 for none.
-        #[qinvokable]
-        fn startup_line(self: &Document) -> i32;
-
-        /// The Ex commands `-c` on the command line runs once what's shown
-        /// is, in order, as JSON: a list of strings.
-        #[qinvokable]
-        fn startup_commands(self: &Document) -> QString;
 
         /// The dir (or pattern) Koil lists when no path is given, as the
         /// Settings window's "Start in" `setting` has it: read from the home
@@ -690,44 +666,17 @@ impl qobject::Document {
         }
     }
 
-    fn startup_path(&self) -> QString {
-        cli::ARGS
-            .lock()
-            .unwrap()
-            .path
-            .clone()
-            .map(command_line_path)
-            .and_then(|arg| Some(absolute(&std::env::current_dir().ok()?, arg)))
-            .map(|path| QString::from(path.as_str()))
-            .unwrap_or_default()
-    }
-
-    fn startup_scratchpad(&self) -> bool {
-        cli::ARGS.lock().unwrap().scratchpad
-    }
-
-    fn startup_reveal(&self) -> bool {
-        cli::ARGS.lock().unwrap().reveal
-    }
-
-    fn take_startup_text(&self) -> QString {
-        let text = cli::ARGS.lock().unwrap().text.take();
-        QString::from(text.unwrap_or_default().as_str())
+    fn startup(&self) -> QString {
+        let mut args = cli::ARGS.lock().unwrap();
+        let start = args.start();
+        args.text = None;
+        to_json(&start)
     }
 
     fn print_scratchpad(&self, text: &QString) {
         if std::mem::take(&mut cli::ARGS.lock().unwrap().print) {
             cli::print_scratchpad(&text.to_string());
         }
-    }
-
-    fn startup_line(&self) -> i32 {
-        let line = cli::ARGS.lock().unwrap().line;
-        line.map_or(-1, |line| i32::try_from(line).unwrap_or(i32::MAX))
-    }
-
-    fn startup_commands(&self) -> QString {
-        to_json(&cli::ARGS.lock().unwrap().commands)
     }
 
     fn start_dir(&self, setting: &QString) -> QString {
@@ -1015,6 +964,13 @@ fn command_line_path(arg: String) -> String {
         Some(path) if cfg!(windows) => format!("{path}\\"),
         _ => arg,
     }
+}
+
+/// The path `arg` from the command line, absolute from the dir Koil was
+/// started in (see `absolute`); None if there's none.
+pub fn given_path(arg: String) -> Option<String> {
+    let arg = command_line_path(arg);
+    Some(absolute(&std::env::current_dir().ok()?, arg))
 }
 
 /// See `Document::start_dir`.

@@ -189,8 +189,19 @@ koil +42 notes.txt    # the file, with the cursor on line 42
 koil -r notes.txt     # the directory it's in, with the cursor on notes.txt
 koil -s               # the scratchpad
 git diff | koil       # what's piped in opens in the scratchpad
-ls | koil -p | sort   # prints the scratchpad's text when Koil quits
+ls | koil -p | sort   # prints the scratchpad's text when its window closes
 koil --help           # all the options
+```
+
+Like `code` and `zed`, `koil` opens a new window in the Koil that's
+running (starting it if it isn't) and gives you the terminal back at once.
+`-e` opens it in the window you used last instead, and `-w` waits until
+the window closes (`:q`), which makes Koil an editor for git:
+
+```sh
+koil -e ~/src                              # in the window used last
+git config --global core.editor 'koil -w'  # commit messages in Koil
+koil --foreground ~/src                    # a Koil of its own, in this terminal
 ```
 
 `-c` runs a command once Koil has opened, as if typed after `:`, so

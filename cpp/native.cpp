@@ -42,6 +42,10 @@
 #include <QtGui/QTextFrame>
 #include <QtGui/QTextLayout>
 #include <QtGui/QWindow>
+#ifndef Q_OS_WASM
+#include <QtNetwork/QLocalServer>
+#include <QtNetwork/QLocalSocket>
+#endif
 #include <QtQml/QQmlApplicationEngine>
 #include <QtQuick/QQuickItem>
 #include <QtQuick/QQuickTextDocument>
@@ -1771,27 +1775,29 @@ waitForWork(const Work& work, bool stoppable)
   return !filter->stopped && work.done();
 }
 
+namespace {
+
+// Loads another of Koil's windows, main.qml (at `url`), with `start` as
+// its `startWith` (see openWindow): beside `from`, if there's one.
 void
-openWindow(QObject* window, const QString& url, const QString& state)
+loadWindow(QQmlApplicationEngine* engine, const QWindow* from, const QString& url, const QString& start)
 {
-  auto* engine = qobject_cast<QQmlApplicationEngine*>(qmlEngine(window));
-  auto* from = qobject_cast<QWindow*>(window);
-  if (!engine || !from)
-    return;
-  // A step of the title bar's height (Qt's offscreen windows have none).
-  const QMargins frame = from->frameMargins();
-  const int step = std::max(frame.top(), 24);
-  QRect place = from->geometry().translated(step, step);
-  if (const QScreen* screen = from->screen()) {
-    const QRect area = screen->availableGeometry();
-    if (!area.contains(place.marginsAdded(frame)))
-      place.moveTopLeft(area.topLeft() + QPoint(frame.left(), frame.top()));
+  QVariantMap properties{ { QStringLiteral("startWith"), start } };
+  if (from) {
+    // A step of the title bar's height (Qt's offscreen windows have none).
+    const QMargins frame = from->frameMargins();
+    const int step = std::max(frame.top(), 24);
+    QRect place = from->geometry().translated(step, step);
+    if (const QScreen* screen = from->screen()) {
+      const QRect area = screen->availableGeometry();
+      if (!area.contains(place.marginsAdded(frame)))
+        place.moveTopLeft(area.topLeft() + QPoint(frame.left(), frame.top()));
+    }
+    properties.insert({ { QStringLiteral("x"), place.x() },
+                        { QStringLiteral("y"), place.y() },
+                        { QStringLiteral("width"), place.width() },
+                        { QStringLiteral("height"), place.height() } });
   }
-  const QVariantMap properties{ { QStringLiteral("fromWindow"), state },
-                                { QStringLiteral("x"), place.x() },
-                                { QStringLiteral("y"), place.y() },
-                                { QStringLiteral("width"), place.width() },
-                                { QStringLiteral("height"), place.height() } };
   // Once the menu item (or the QML that asked) is done, rather than in
   // the middle of its JavaScript. A local file loads at once, so the
   // properties are only this window's.
@@ -1804,6 +1810,144 @@ openWindow(QObject* window, const QString& url, const QString& state)
     },
     Qt::QueuedConnection);
 }
+
+} // namespace
+
+void
+openWindow(QObject* window, const QString& url, const QString& start)
+{
+  auto* engine = qobject_cast<QQmlApplicationEngine*>(qmlEngine(window));
+  auto* from = qobject_cast<QWindow*>(window);
+  if (engine && from)
+    loadWindow(engine, from, url, start);
+}
+
+#ifndef Q_OS_WASM
+namespace {
+
+// The command line's requests (see listenForRequests).
+class RequestServer : public QObject
+{
+public:
+  RequestServer(QQmlApplicationEngine& engine, const QString& url)
+    : QObject(&engine)
+    , engine(engine)
+    , url(url)
+  {
+    server->setSocketOptions(QLocalServer::UserAccessOption);
+    connect(server, &QLocalServer::newConnection, this, &RequestServer::accept);
+  }
+
+  QLocalServer* server = new QLocalServer(this);
+  QQmlApplicationEngine& engine;
+  const QString url;
+  // The window used last (see takeRequests).
+  QPointer<QWindow> lastWindow;
+  // The command lines that wait for a window to close, by their requests'
+  // IDs.
+  QHash<int, QPointer<QLocalSocket>> waiting;
+  int lastId = 0;
+
+  void accept()
+  {
+    while (QLocalSocket* socket = server->nextPendingConnection()) {
+      connect(socket, &QLocalSocket::disconnected, socket, &QObject::deleteLater);
+      connect(socket, &QLocalSocket::readyRead, this, [this, socket] { read(socket); });
+      read(socket);
+    }
+  }
+
+  // The request, once all of its line is in (a long text from stdin comes
+  // in parts), and only one.
+  void read(QLocalSocket* socket)
+  {
+    if (!socket->canReadLine())
+      return;
+    disconnect(socket, &QLocalSocket::readyRead, this, nullptr);
+    take(socket, socket->readLine());
+  }
+
+  void take(QLocalSocket* socket, const QByteArray& line)
+  {
+    QJsonObject start = QJsonDocument::fromJson(line).object();
+    if (start.isEmpty()) {
+      answer(socket, { { QStringLiteral("error"), QStringLiteral("Koil couldn't read what was asked") } });
+      return;
+    }
+    const bool wait = start.value(QStringLiteral("wait")).toBool();
+    if (wait) {
+      waiting.insert(++lastId, socket);
+      start.insert(QStringLiteral("request"), lastId);
+    }
+    const QString json = QString::fromUtf8(QJsonDocument(start).toJson(QJsonDocument::Compact));
+    if (start.value(QStringLiteral("existing")).toBool() && lastWindow)
+      QMetaObject::invokeMethod(lastWindow, "takeRequest", Q_ARG(QVariant, QVariant(json)));
+    else
+      loadWindow(&engine, lastWindow, url, json);
+    if (!wait)
+      answer(socket, {});
+  }
+
+  // Writes `reply` all out, even as Koil quits (a window's answer, as it
+  // closes), then lets the command line go.
+  static void answer(QLocalSocket* socket, const QJsonObject& reply)
+  {
+    socket->write(QJsonDocument(reply).toJson(QJsonDocument::Compact) + '\n');
+    while (socket->bytesToWrite() > 0 && socket->waitForBytesWritten(3000)) {
+    }
+    socket->disconnectFromServer();
+  }
+};
+
+QPointer<RequestServer> requests;
+
+} // namespace
+
+bool
+listenForRequests(QQmlApplicationEngine& engine, const QString& name, const QString& url, bool serve)
+{
+  requests = new RequestServer(engine, url);
+  // What a Koil that crashed left (the command line found no one there).
+  QLocalServer::removeServer(name);
+  if (!requests->server->listen(name)) {
+    qWarning("Koil can't take requests on %s: %s", qPrintable(name), qPrintable(requests->server->errorString()));
+    return false;
+  }
+  // Its command line went before asking (it would have, by now).
+  if (serve)
+    QTimer::singleShot(30000, requests, [&engine] {
+      if (engine.rootObjects().isEmpty())
+        QCoreApplication::quit();
+    });
+  return true;
+}
+
+void
+takeRequests(QObject* window)
+{
+  if (requests)
+    requests->lastWindow = qobject_cast<QWindow*>(window);
+}
+
+void
+answerRequest(int id, const QString& reply)
+{
+  if (!requests)
+    return;
+  if (QPointer<QLocalSocket> socket = requests->waiting.take(id))
+    RequestServer::answer(socket, QJsonDocument::fromJson(reply.toUtf8()).object());
+}
+#else
+void
+takeRequests(QObject*)
+{
+}
+
+void
+answerRequest(int, const QString&)
+{
+}
+#endif
 
 void
 deleteWhenClosed(QObject* window)

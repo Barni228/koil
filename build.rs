@@ -39,6 +39,14 @@ fn main() {
         ])
         .cpp_file("cpp/native.cpp")
         .include_dir("cpp");
+    // The command line's requests, on a local socket (see instance.rs),
+    // which the web has none of. Qt Qml links it anyway, so the bundles
+    // have it already.
+    let builder = if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("emscripten") {
+        builder
+    } else {
+        builder.qt_module("Network")
+    };
     match std::env::var("CARGO_CFG_TARGET_OS").as_deref() {
         // The "Open in Koil" service, the apps of Open With and mounting
         // a share on macOS (Objective-C++, for AppKit and NetFS).

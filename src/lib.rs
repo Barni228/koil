@@ -9,6 +9,8 @@ mod history;
 mod info;
 #[cfg(target_os = "macos")]
 mod install;
+#[cfg(not(target_os = "emscripten"))]
+mod instance;
 mod koil;
 mod link;
 mod listing;
@@ -48,6 +50,14 @@ pub fn run() {
         err.exit()
     });
     cli::read_stdin(&mut args);
+    // Opened by the Koil running, or one started apart (see instance.rs).
+    #[cfg(not(target_os = "emscripten"))]
+    if instance::hand_over(&args) {
+        return;
+    }
+    let serve = args.serve;
+    #[cfg(not(target_os = "emscripten"))]
+    let listen = !args.foreground || !instance::running();
     // Emscripten starts in `/`, which Koil would take for the dir it started
     // in: the open dir, as the welcome file opens, that `:e name` and
     // `:sav name` read from, in memory alone (see docs/files.md, Web files).
@@ -110,7 +120,14 @@ pub fn run() {
     }
 
     let mut engine = QQmlApplicationEngine::new();
-    if let Some(engine) = engine.as_mut() {
+    // Before the window, which would take requests (koil -e) as it opens.
+    #[cfg(not(target_os = "emscripten"))]
+    if listen && let Some(engine) = engine.as_mut() {
+        let name = QString::from(instance::name());
+        ffi::listen_for_requests(engine, &name, &QString::from(MAIN_QML), serve);
+    }
+    // Started apart for a request, it waits for it to open a window.
+    if !serve && let Some(engine) = engine.as_mut() {
         engine.load(&QUrl::from(MAIN_QML));
     }
 

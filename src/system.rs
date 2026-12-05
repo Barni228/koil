@@ -177,10 +177,20 @@ pub mod qobject {
         fn shell_output(self: Pin<&mut System>, output: QString);
 
         /// Opens another of Koil's windows (main.qml) beside `window`, one
-        /// of them, as big, with `state` (JSON) as its `fromWindow`: what
-        /// it copies of `window` (see native.h).
+        /// of them, as big, with `start` (JSON) as its `startWith`: what it
+        /// shows (see native.h).
         #[qinvokable]
-        unsafe fn open_window(self: &System, window: *mut QObject, state: &QString);
+        unsafe fn open_window(self: &System, window: *mut QObject, start: &QString);
+
+        /// Has `window`, one of Koil's, take the command line's requests
+        /// for the window used last (`koil -e`, see native.h).
+        #[qinvokable]
+        unsafe fn take_requests(self: &System, window: *mut QObject);
+
+        /// Answers the command line's request `id`, which waits for a
+        /// window to close, with `reply`, JSON (see native.h).
+        #[qinvokable]
+        fn answer_request(self: &System, id: i32, reply: &QString);
 
         /// Deletes `window`, one of Koil's, once it's closed (see
         /// native.h).
@@ -818,13 +828,18 @@ impl qobject::System {
         );
         delete_when_closed(window);
         call_windows(window, method: &QString, argument: &QString);
+        take_requests(window);
     }
 
     /// # Safety
     ///
     /// `window` must be null or point to a live QObject.
-    unsafe fn open_window(&self, window: *mut qobject::QObject, state: &QString) {
-        unsafe { ffi::open_window(window.cast(), &QString::from(crate::MAIN_QML), state) }
+    unsafe fn open_window(&self, window: *mut qobject::QObject, start: &QString) {
+        unsafe { ffi::open_window(window.cast(), &QString::from(crate::MAIN_QML), start) }
+    }
+
+    fn answer_request(&self, id: i32, reply: &QString) {
+        ffi::answer_request(id, reply);
     }
 }
 

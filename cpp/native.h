@@ -7,6 +7,8 @@
 
 #include <cstdint>
 
+class QQmlApplicationEngine;
+
 // Work on a thread of Rust's (see work.rs).
 struct Work;
 
@@ -43,12 +45,29 @@ void useLineDeleteKey();
 void keepPopupClicks();
 
 // Opens another of Koil's windows, main.qml (at `url`), loaded by the
-// engine that loaded `window` (one of them), with `fromWindow` set to
-// `state` (what it copies of `window`, which mustn't be empty): as big as
-// `window`, and a title bar lower and to the right of it, as macOS
-// cascades a document's windows, or at the screen's top left if that
-// would leave it.
-void openWindow(QObject* window, const QString& url, const QString& state);
+// engine that loaded `window` (one of them), with `startWith` set to
+// `start` (what it shows, which mustn't be empty): as big as `window`, and
+// a title bar lower and to the right of it, as macOS cascades a document's
+// windows, or at the screen's top left if that would leave it.
+void openWindow(QObject* window, const QString& url, const QString& start);
+
+// Listens on the local socket `name` (only the user's) for the requests
+// of Koil's command line (see instance.rs): each a line of JSON (a
+// cli::Start), which opens in a new window (main.qml, at `url`, loaded by
+// `engine`), or with `existing`, in the window used last (see
+// takeRequests), if there's one (its takeRequest). The command line is
+// answered at once, or with `wait`, as the window closes (see
+// answerRequest). With `serve` (a Koil started for a request, with no
+// window), it quits if none has come in a while. False if it can't
+// listen. Not on the web.
+bool listenForRequests(QQmlApplicationEngine& engine, const QString& name, const QString& url, bool serve);
+
+// Has `window` (one of Koil's) take the requests for the window used last.
+void takeRequests(QObject* window);
+
+// Answers the request `id` (a window's `request`) with `reply`, JSON, and
+// lets its command line go.
+void answerRequest(int id, const QString& reply);
 
 // Deletes `window` (one of Koil's) once it's closed, with all it has: the
 // engine keeps a closed window, its timers running, until it goes itself.

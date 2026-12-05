@@ -293,12 +293,17 @@ ApplicationWindow {
     }
     // Whether the shortcuts' list shows Koil's own under the user's (saved).
     property bool showOwnShortcuts: settings.showOwnShortcuts
-    // What a window of File > New Window's copies of the one it was opened
-    // from (see newWindow), as JSON; empty in the first, which `run` opens.
-    property string fromWindow: ""
-    // Whether this window shows what the command line asked for: the
-    // first.
-    readonly property bool commandLine: fromWindow === ""
+    // What this window shows as it opens (see startUp), as JSON (a
+    // cli::Start): what the command line asked a Koil running for (see
+    // System.listenForRequests), or File > New Window's (see newWindow).
+    // Empty in the window `run` opens, which shows what its own command line
+    // asked for.
+    property string startWith: ""
+    // Whether this window shows what Koil's own command line asked for.
+    readonly property bool commandLine: startWith === ""
+    // The command lines that wait for this window to close, `{ id, print }`
+    // (see answerRequests).
+    property var requests: []
     // Whether File > New Window is on: not on the web, where a page has
     // one, nor while the Shortcuts window has the keys, where Cmd+N is New
     // Shortcut, which the menu's would take first.
@@ -311,19 +316,21 @@ ApplicationWindow {
     visible: true
     title: (listing ? location : scratchpad ? "👻" : fileName) + (modified ? " •" : "") + " — Koil"
 
-    // Finder's Open With and "Open in Koil" go to the window the user was
-    // in last (or the one opened last, as it opens).
+    // Finder's Open With, "Open in Koil" and `koil -e` go to the window the
+    // user was in last (or the one opened last, as it opens).
     onActiveChanged: {
         if (active) {
             doc.watchFileOpens();
             doc.watchFinderService();
+            system.takeRequests(root);
         }
     }
     // -p's text, if this window has it (see printScratchpad), as it closes,
-    // which other windows can outlive.
+    // which other windows can outlive; and the command lines that wait.
     onClosing: {
         if (commandLine)
             doc.printScratchpad(scratchText());
+        answerRequests();
     }
 
     // Last in the history, however it got there (the path field, Enter, -,
@@ -2592,6 +2599,57 @@ ApplicationWindow {
             options: options }));
     }
 
+    // Has the command line of the request `start` (see startWith) wait for
+    // this window to close, if it asked to.
+    function waitFor(start) {
+        if (start.request)
+            requests = requests.concat([{ id: start.request, print: start.print === true }]);
+    }
+
+    // The command lines that wait for this window, as it closes: with the
+    // scratchpad's text, for -p.
+    function answerRequests() {
+        for (const r of requests)
+            system.answerRequest(r.id, JSON.stringify(r.print ? { text: scratchText() } : {}));
+        requests = [];
+    }
+
+    // What the command line asked of this window, the one used last
+    // (`koil -e`, see System.takeRequests), as JSON (see startWith): opened
+    // as "Open in Koil" does, a file's unsaved changes asked about first,
+    // the text from stdin put after the scratchpad's. In a new window
+    // while this one is busy: a question or a box open, a run or a wait.
+    function takeRequest(json) {
+        if (!dropArea.enabled || vim.running || koil.waiting) {
+            system.openWindow(root, json);
+            return;
+        }
+        const start = JSON.parse(json);
+        waitFor(start);
+        if (root.visibility === Window.Minimized)
+            root.showNormal();
+        root.raise();
+        root.requestActivate();
+        Qt.callLater(() => askToSave(() => showRequest(start)));
+    }
+
+    function showRequest(start) {
+        const arg = start.path && reach(start.path);
+        if (arg) {
+            if (start.reveal && (doc.isFile(arg) || doc.isDir(arg)))
+                showFileDir(arg);
+            else if (doc.isFile(arg))
+                readFile(arg);
+            else
+                openFolder(arg);
+        }
+        if (typeof start.text === "string")
+            putInScratch(start.text, []);
+        if (start.scratchpad && !scratchpad)
+            openScratch();
+        shown(start.line, start.commands);
+    }
+
     // File > Open… and Open Folder…: Qt's dialogs, but on the web, where
     // they're the browser's picker, whose files Koil can't read where they
     // are (Qt gives them as weblocalfile: URLs, which only its QFile reads),
@@ -3863,6 +3921,7 @@ ApplicationWindow {
 
     Component.onCompleted: {
         system.deleteWhenClosed(root);
+        system.takeRequests(root);
         // MacMenuBar from its file by its URL, which only macOS loads: it
         // imports Qt.labs.platform, which the web's build leaves out, with
         // the QtWidgets it needs (docs/platform.md, Web).
@@ -3900,32 +3959,41 @@ ApplicationWindow {
     // path field, can't be a file), else the home dir. The scratchpad (-s,
     // or text from stdin) opens over that file or listing. +N puts the
     // cursor on line N of what's shown, and then -c's commands run (see
-    // shown). A window of File > New Window's (see newWindow) has its
-    // window's :set options, then lists its window's path as if it was
-    // given, or with `reveal`, as -r does a file's dir.
+    // shown). What it says is `startWith`'s, if any: a request of another
+    // command line's, or a window of File > New Window's (see newWindow),
+    // which first has the :set options of the window it's from.
     function startUp() {
-        const from = commandLine ? null : JSON.parse(fromWindow);
+        const s = JSON.parse(commandLine ? doc.startup() : startWith);
         // Only those that differ, so the others still follow the saved
         // settings, as they do there.
-        if (from) {
+        if (s.options) {
             for (const o of vim.options) {
-                if (o.property in from.options && vim[o.property] !== from.options[o.property])
-                    vim[o.property] = from.options[o.property];
+                if (o.property in s.options && vim[o.property] !== s.options[o.property])
+                    vim[o.property] = s.options[o.property];
             }
+        }
+        waitFor(s);
+        // A request comes while Koil is behind the terminal it came from,
+        // which macOS leaves in front of a window that only opens.
+        if (!commandLine) {
+            root.raise();
+            root.requestActivate();
         }
         // A share's URL is reached first, once (see reach): one that can't
         // be is left out, as reading it again would connect again, and the
         // status line says why after.
-        const given = from ? from.path : doc.startupPath();
+        const given = s.path || "";
         const arg = given && reach(given);
         const unreached = arg === null ? vim.message : "";
         const start = arg || doc.startDir(settings.startDir);
-        const scratch = !from && doc.startupScratchpad();
-        const line = from ? -1 : doc.startupLine();
+        const scratch = s.scratchpad === true;
+        const text = typeof s.text === "string" ? s.text : "";
+        const line = s.line ?? -1;
+        const commands = s.commands || [];
         // -r: the dir it's in, on its entry (see showFileDir), if it's on
         // disk; else it's opened as without it (one that isn't there says
         // so, and a pattern is listed).
-        const reveal = arg && (from ? from.reveal : doc.startupReveal()) && (doc.isFile(arg) || doc.isDir(arg));
+        const reveal = arg && s.reveal && (doc.isFile(arg) || doc.isDir(arg));
         const file = arg && !reveal && doc.isFile(arg);
         if (file) {
             const error = doc.openFile(start);
@@ -3934,12 +4002,12 @@ ApplicationWindow {
             if (error)
                 showFileDir(start);
             if (scratch) {
-                startScratch(error, line);
+                startScratch(error, text, line, commands);
                 return;
             }
             if (error)
                 vim.showError(error);
-            shown(error ? -1 : line);
+            shown(error ? -1 : line, commands);
             return;
         }
         let error = "";
@@ -3958,37 +4026,36 @@ ApplicationWindow {
         if (!scratch) {
             if (unreached)
                 vim.showError(unreached);
-            shown(line);
+            shown(line, commands);
             return;
         }
         // Back from it, the path field shows the listing's path, not one
         // that can't be opened, so only the status line says why.
-        startScratch(error || unreached, line);
+        startScratch(error || unreached, text, line, commands);
     }
 
-    // The scratchpad at startup (-s, or text from stdin), with that text,
-    // over what's shown, then `error` (why what was asked for can't be
-    // shown, if it can't) in the status line, and +N and -c (see shown).
-    function startScratch(error, line) {
+    // The scratchpad at startup (-s, or text from stdin), with `text`, over
+    // what's shown, then `error` (why what was asked for can't be shown, if
+    // it can't) in the status line, and +N and -c (see shown).
+    function startScratch(error, text, line, commands) {
         scratchState = {
-            text: doc.takeStartupText(),
+            text: text,
             buffer: null,
             contentY: 0
         };
         showScratch();
         if (error)
             vim.showError(error);
-        shown(line);
+        shown(line, commands);
     }
 
     // What the command line asked for is shown: +N's line, if any (see
     // goToLine), then -c's commands, as a macro runs them, so a setting or
     // keys (`-c 'set sort=size'`, `-c 'norm G'`) apply to it, and Koil
     // needn't have an option for each.
-    function shown(line) {
-        goToLine(line);
-        if (commandLine)
-            vim.runCommands(JSON.parse(doc.startupCommands()), "-c");
+    function shown(line, commands) {
+        goToLine(line ?? -1);
+        vim.runCommands(commands || [], "-c");
     }
 
     // Lists the dir the file `path` is in, on its entry, as `-` from it

@@ -4,6 +4,7 @@ use std::sync::Mutex;
 
 use clap::error::ErrorKind;
 use clap::{Arg, ArgAction, ArgMatches, Command, arg, command};
+use serde::{Deserialize, Serialize};
 
 use crate::document;
 
@@ -29,6 +30,63 @@ pub struct Args {
     pub commands: Vec<String>,
     /// The scratchpad's text, from stdin (see `read_stdin`).
     pub text: Option<String>,
+    /// Whether a Koil running already opens the path in the window used
+    /// last, rather than a new one (`-e`, see instance.rs).
+    pub existing: bool,
+    /// Whether to wait until the window closes (`-w`; `-p` waits too).
+    pub wait: bool,
+    /// Whether Koil runs in this process, apart from one running already,
+    /// until it quits (`--foreground`).
+    pub foreground: bool,
+    /// Whether another Koil's command line started this one, to open what
+    /// it asks for: with no window until then (`--serve`, hidden; see
+    /// instance.rs).
+    pub serve: bool,
+}
+
+/// What a window shows as it opens (main.qml's `startUp`), as JSON: what
+/// the command line asks for, with the path absolute from the dir it was
+/// given in, so another Koil can open it (see instance.rs), and how.
+#[derive(Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Start {
+    /// The dir, pattern or file; empty for none.
+    pub path: String,
+    pub scratchpad: bool,
+    pub reveal: bool,
+    /// `+N`'s line: 0 for the last, -1 for none.
+    pub line: i32,
+    pub commands: Vec<String>,
+    /// The scratchpad's text from stdin, if any.
+    pub text: Option<String>,
+    /// Whether the scratchpad's text goes back as the window closes (`-p`).
+    pub print: bool,
+    /// Whether the command line waits until the window closes.
+    pub wait: bool,
+    /// Whether it opens in the window used last.
+    pub existing: bool,
+}
+
+impl Args {
+    /// What the window shows (see `Start`).
+    pub fn start(&self) -> Start {
+        Start {
+            path: self
+                .path
+                .clone()
+                .and_then(document::given_path)
+                .unwrap_or_default(),
+            scratchpad: self.scratchpad,
+            reveal: self.reveal,
+            line: self
+                .line
+                .map_or(-1, |line| i32::try_from(line).unwrap_or(i32::MAX)),
+            commands: self.commands.clone(),
+            text: self.text.clone(),
+            print: self.print,
+            wait: self.wait || self.print,
+            existing: self.existing,
+        }
+    }
 }
 
 /// The command line Koil was started with, for the Document to give QML:
@@ -42,6 +100,10 @@ pub static ARGS: Mutex<Args> = Mutex::new(Args {
     line: None,
     commands: Vec::new(),
     text: None,
+    existing: false,
+    wait: false,
+    foreground: false,
+    serve: false,
 });
 
 /// command line options, which `parse` reads. clap fills the positionals in
@@ -56,8 +118,15 @@ pub fn command() -> Command {
                 .visible_short_alias('t')
                 .visible_alias("temp"),
         )
-        .arg(arg!(-p --print "Print the scratchpad's text when Koil quits (starts in it)"))
+        .arg(arg!(-p --print "Print the scratchpad's text when the window closes (starts in it)"))
         .arg(arg!(-r --reveal "List the directory PATH is in, with the cursor on PATH"))
+        .arg(
+            arg!(-e --existing "Open PATH in the Koil window used last, not in a new one")
+                .visible_alias("reuse-window"),
+        )
+        .arg(arg!(-w --wait "Wait until the window closes"))
+        .arg(arg!(--foreground "Run a Koil of its own in this process, until it quits"))
+        .arg(Arg::new("serve").long("serve").action(ArgAction::SetTrue).hide(true))
         .arg(
             arg!(-c --command <COMMAND> "Run an Ex command once PATH is shown, like 'set sort=size'")
                 .action(ArgAction::Append),
@@ -67,10 +136,15 @@ pub fn command() -> Command {
         .arg(Arg::new("more").num_args(0..).hide(true))
         .arg(Arg::new("escaped").num_args(0..).last(true).hide(true))
         .after_long_help(
-            "Without a PATH, Koil lists the folder from the `Start in` setting.\n\
+            "Koil opens PATH in a new window of the Koil running (starting one if none is)\n\
+             and returns at once. `-e` opens it in the window used last instead, and `-w`\n\
+             waits until the window closes, as an editor for git:\n\
+             \x20 git config --global core.editor 'koil -w'\n\
+             \n\
+             Without a PATH, Koil lists the folder from the `Start in` setting.\n\
              `-` as a PATH puts the text read from stdin in the scratchpad.\n\
              Piped text also goes to the scratchpad, `git diff | koil`.\n\
-             `-p` prints the scratchpad after exiting, so text can be edited in a pipe:\n\
+             `-p` prints the scratchpad once its window closes, so text can be edited in a pipe:\n\
              \x20 ls | koil -p | sort\n\
              `-r` shows a file or directory where it is, as Space r shows one in the file manager:\n\
              \x20 koil -r ~/src/main.rs\n\
@@ -102,6 +176,10 @@ pub fn parse(args: impl IntoIterator<Item = impl Into<OsString>>) -> Result<Args
         print,
         reveal: matches.get_flag("reveal"),
         commands: values(&matches, "command"),
+        existing: matches.get_flag("existing"),
+        wait: matches.get_flag("wait"),
+        foreground: matches.get_flag("foreground"),
+        serve: matches.get_flag("serve"),
         ..Args::default()
     };
     let mut paths = values(&matches, "escaped");
@@ -302,6 +380,45 @@ mod tests {
         assert_eq!(error(&["a.rs", "b.rs", "c.rs"]), ErrorKind::TooManyValues);
         let message = parse(&["a.rs", "b.rs"]).unwrap_err().to_string();
         assert!(message.contains("one PATH at a time, not 2"), "{message}");
+    }
+
+    #[test]
+    fn test_parse_windows() {
+        for flag in ["-e", "--existing", "--reuse-window"] {
+            let args = run(&[flag, "src"]);
+            assert!(args.existing && !args.wait);
+            assert_eq!(args.path.as_deref(), Some("src"));
+        }
+        for flag in ["-w", "--wait"] {
+            assert!(run(&[flag]).wait);
+        }
+        assert!(run(&["--foreground"]).foreground);
+        assert!(run(&["--serve"]).serve);
+        assert!(!run(&["src"]).start().wait);
+        // -p waits for the text.
+        let start = run(&["-p"]).start();
+        assert!(start.wait && start.print && start.scratchpad);
+    }
+
+    #[test]
+    fn test_start() {
+        let mut args = run(&["+3", "-c", "set nu", "-r", "-e", "src/main.rs"]);
+        args.text = Some("piped".to_string());
+        let start = args.start();
+        assert_eq!(
+            Some(start.path.clone()),
+            document::given_path("src/main.rs".to_string())
+        );
+        assert!(start.reveal && start.existing && !start.wait && !start.print);
+        assert_eq!(start.line, 3);
+        assert_eq!(start.commands, ["set nu"]);
+        assert_eq!(start.text.as_deref(), Some("piped"));
+        let start = run(&[]).start();
+        assert_eq!((start.path.as_str(), start.line), ("", -1));
+        assert_eq!(run(&["+"]).start().line, 0);
+        // As QML reads it, and the Koil running.
+        let json = serde_json::to_string(&args.start()).unwrap();
+        assert_eq!(serde_json::from_str::<Start>(&json).unwrap(), args.start());
     }
 
     #[test]

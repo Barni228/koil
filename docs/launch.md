@@ -8,23 +8,27 @@
   expanded, which the error's tip says to quote). `-s` (`--scratchpad`,
   aliases `-t`, `--temp`) starts in the scratchpad, over the file or the
   listing of the path (`startUp` in main.qml, `startScratch`; over a
-  file that can't be read, its dir's listing, on its entry). Text from
-  stdin goes in it too (`Document.takeStartupText`), read to its end
+  file that can't be read, its dir's listing, on its entry). What the
+  window shows is a `cli::Start` (`Args::start`, as JSON: the first
+  window's from `Document.startup`, another's from its `startWith`, see
+  Running Koil), with the path made absolute (`document::given_path`).
+  Text from stdin goes in the scratchpad too (`Start.text`, which
+  `Document.startup` gives once), read to its end
   before the window opens, as vim's `-`: with `-` (from a terminal too,
   until Ctrl-D), or else if stdin is a pipe or a file (`piped`: not
   `/dev/null`, which an app launched from Finder or the Dock has, nor a
   device that never ends, like `/dev/zero`) and has something in it.
   Unlike a file, it's shown whatever it is, with what isn't text as `�`
   (`document::decode_lossy`). `-p` (`--print`) starts in the scratchpad
-  too, and prints its text to stdout as Koil quits, however it quits
-  (`onAboutToQuit` in main.qml: `scratchText`, shown or kept, without a
-  `:s` preview; `Document.printScratchpad`, `cli::print_scratchpad`), or
-  as its window closes, if others are open (see New windows),
+  too, and prints its text to stdout as its window closes, however it
+  closes (`onClosing`, or `onAboutToQuit` in main.qml: `scratchText`,
+  shown or kept, without a `:s` preview; `Document.printScratchpad`,
+  `cli::print_scratchpad`; from another Koil, see Running Koil),
   as it is, with no line break added (`hi` prints `hi`), so Koil can
   edit text in a pipe (`ls | koil -p | sort`, as `vipe`). Nothing else
   Koil does writes to stdout, and what it starts that could (Space r,
   Space o's `xdg-open`) gets a null one: an app given Koil's would keep
-  the pipe open after Koil quits. `-r` (`--reveal`, `Document.startupReveal`)
+  the pipe open after Koil quits. `-r` (`--reveal`, `Start.reveal`)
   lists the dir the path is in, on its entry (`showFileDir`, as Open in
   Koil does a file; a dir's too, as Space r shows one in the file
   manager, and the letter is Space r's), so a shortcut of the system's
@@ -41,7 +45,7 @@
   what koil-core lists. `+N` puts the cursor on line N of what's
   shown (`+` the last one), in the middle of the view, as vim's
   (`goToLine` types `NGzz`). Then each `-c` (`--command`, `Args::commands`,
-  `Document.startupCommands`) runs, in order, as typed after a `:`
+  `Start.commands`) runs, in order, as typed after a `:`
   (`shown` in main.qml, `Vim.runCommands`: all of them one run, the keys
   `:`, the command's characters and `<CR>` each, as `@:` types it), so
   anything Koil does can be done at startup without an option of its own
@@ -66,6 +70,58 @@
   listing's path. A Windows release build is a GUI app, which has no
   console, so `--help` (and an error) attaches to the one it was started
   from (`attach_console`, untried), as does `-p`'s text.
+- **Running Koil**: one Koil runs at a time, as VS Code and Zed do (one
+  process, its windows), and the command line hands what it asks for to
+  it (instance.rs, `hand_over`, in `run` before the app): a `cli::Start`
+  as a line of JSON, on a local socket (`instance::name`: on Unix a
+  socket file in a dir of the user's, macOS's temp dir for the user
+  from `confstr`, as the shell's `TMPDIR` may differ, else
+  `XDG_RUNTIME_DIR`, with the user's ID; on Windows a named pipe with
+  the user's name; QLocalServer's `UserAccessOption` keeps other users
+  out; a debug build has one of its own, `koil-dev`, so `cargo run`
+  doesn't reach the Koil installed). The app listens (native.cpp's
+  `RequestServer`, `listenForRequests`, set up in `run` before the first
+  window; QtNetwork, which Qt Qml links anyway, so the bundles have it;
+  not on the web) and opens each in a new window, with the Start as its
+  `startWith` (`loadWindow`: beside the window used last, as New Window
+  does; `commandLine` is false there, so `-p` doesn't print to the app's
+  stdout), which comes to the front (`raise`, `requestActivate`: macOS
+  left a window that only opened behind the terminal). With `-e`
+  (`--existing`, or `--reuse-window`, VS Code's; not `-r`, which is
+  `--reveal`), it opens in the window used last instead (`takeRequests`,
+  from each window's `onActiveChanged` and as it opens; its
+  `takeRequest`): as Open in Koil does (`askToSave` first, then
+  `showRequest`: the path as a dropped one, `-r` as `showFileDir`, the
+  text from stdin put after the scratchpad's with `putInScratch`, as
+  `:_put` does, rather than over it, `-s` showing the scratchpad, then
+  `+N` and `-c`), or in a new window while that one is busy (a question
+  or box open, a run, a wait). The command line is answered at once
+  (`{}`), and returns; with `-w` (`--wait`) or `-p`, as the window
+  closes (`Start.wait`: the server keeps the socket under an ID, the
+  window's `request`, which `waitFor` keeps in `requests`, and
+  `answerRequests`, from `onClosing`, which Cmd+Q also gets, answers
+  each, with the scratchpad's text for `-p`, `{ text }`, which the
+  command line prints). An answer is written all out before Koil goes
+  on (`waitForBytesWritten`), as it may be quitting. With none running,
+  the command line starts Koil apart and hands it the request
+  (`start_apart`: the same exe with a hidden `--serve`, no window until a
+  request, in a session of its own (`setsid`) or a detached process on
+  Windows, with null stdin, stdout and stderr, which would keep a pipe,
+  `koil -p | sort`, or the terminal waiting; `listening` waits up to
+  15 s for it to listen, and a `--serve` Koil asked nothing in 30 s
+  quits), so the terminal is free at once, and `-w` waits for one
+  window, not for a Koil that more windows keep running; but only when
+  something waits for it, `-w`, `-p`, or a terminal (stdin, stdout or
+  stderr, `from_terminal`): from Finder, the Dock or Explorer, which
+  wait for nothing, Koil runs in that process, and listens. A Koil that
+  can't start apart runs there too, saying so. `--foreground` (Zed's)
+  runs a Koil of its own in the process, as before, which listens only
+  if no other does (`instance::running`): `removeServer`, which takes
+  away what a Koil that crashed left, would take the socket from it.
+  `-e` and `-w` mean nothing there. Tried on macOS: from a pipe, `-w`
+  and `-p` with `-c q` (the window closes itself), `-e`, from a pty,
+  with none running, `--foreground` beside another, and which app is in
+  front (System Events' `frontmost`); the Windows pipe is untried.
 - **The koil command**: on macOS, the Settings window's Command line
   button (`Document.changeCommand`) puts a script at `/usr/local/bin/koil`
   (`install::COMMAND`: on the PATH every shell gets, from `/etc/paths`)
@@ -180,9 +236,10 @@
   it again, after the menu's JavaScript (queued), with initial
   properties: as big as the window it's from, a title bar lower and to
   the right of it, as macOS cascades a document's windows (or at the
-  screen's top left, if that would leave it), and `fromWindow`, what it
-  copies of that window, as JSON (so `commandLine` is false: none of the
-  command line's file, `-s`, `+N` or `-c`). That's the window's `:set`
+  screen's top left, if that would leave it), and `startWith`, what it
+  copies of that window, as JSON (a `cli::Start` with `options`, so
+  `commandLine` is false: none of the command line's file, `-s`, `+N` or
+  `-c`). That's the window's `:set`
   options in use (every one of `vim.options`, zoom too: `startUp` sets
   those that differ, so the others still follow the saved settings, as
   they did there), then the dir or pattern it lists (`location`, also
@@ -214,10 +271,10 @@
   window's scratchpad (the `commandLine` one) as it closes, or Koil
   quits, whichever comes first (`onClosing`, `onAboutToQuit`), once:
   `print_scratchpad` takes `ARGS.print`. Finder's Open With and Open in
-  Koil go to the window the user was in last: each takes them as it's
-  activated (`onActiveChanged`: `watchFileOpens`, whose one filter of
-  the app's has a Document at a time, and `watchFinderService`), and as
-  it opens. While the Shortcuts window has the keys, New Window is off
+  Koil go to the window the user was in last, as `koil -e` does (see
+  Running Koil): each takes them as it's activated (`onActiveChanged`:
+  `watchFileOpens`, whose one filter of the app's has a Document at a
+  time, `watchFinderService` and `takeRequests`), and as it opens. While the Shortcuts window has the keys, New Window is off
   (`canOpenWindow`): there Cmd+N is New Shortcut, which a menu item with
   the key would take first (Qt hands a native menu's key to the window
   only when the item with the keys takes it as a `ShortcutOverride`, as a

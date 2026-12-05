@@ -8,7 +8,11 @@
 - `src/main.rs`: the desktop app, which calls `koil::run`.
 - `src/cli.rs`: the command line, with clap's builder and `arg!`
   (`command`, `parse`), the scratchpad's text from stdin (`read_stdin`),
-  and `ARGS`, which `Document` gives QML (see Command line).
+  and `ARGS`, which `Document` gives QML as a `Start`, what a window
+  shows (see Command line).
+- `src/instance.rs`: one Koil at a time: handing the command line's
+  `Start` to the Koil running, or one started apart, on a local socket
+  (`hand_over`, `name`; see Running Koil). Its tests use a socket pair.
 - `src/install.rs`: the `koil` command on macOS, which the Settings window
   installs and removes (see The koil command). Its tests use a temp dir.
 - `src/listing.rs`: the listing as text, without Qt: `render`, `parse`
@@ -96,8 +100,10 @@
   file's colors (`TextColors`: `setTextColors`, with syntax.rs) and
   `K`'s (`setSpanColors`), `redrawText`, what changed in
   a text (`TextChanges`, see Long texts), PCRE2's regular expressions
-  (`regexMatches`, see Regular expressions), and the event loop that
-  waits for work (`waitForWork`, see Waiting)).
+  (`regexMatches`, see Regular expressions), the event loop that
+  waits for work (`waitForWork`, see Waiting), and Koil's windows
+  (`openWindow`, `RequestServer` for the command line's requests, see
+  New windows and Running Koil)).
 - `cpp/finder_mac.mm`: the "Open in Koil" service on macOS (see Open in
   Koil), what Finder says is available on a volume
   (`importantCapacity`, see Info), the apps its Open With lists
