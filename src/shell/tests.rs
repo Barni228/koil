@@ -469,9 +469,16 @@ mod running {
             .iter()
             .flat_map(|o| o.lines.iter().map(String::as_str))
             .collect();
-        let current: Vec<&str> = told.iter().map(|o| o.line.as_str()).collect();
+        // the shell's printf writes a line at a time, and a read may get
+        // "one\n" without "half\r", told then with no line being written
+        let current: Vec<&str> = told
+            .iter()
+            .map(|o| o.line.as_str())
+            .filter(|line| !line.is_empty())
+            .collect();
         assert_eq!(lines, ["one", "most", "done"]);
-        assert_eq!(current, ["half", "most", ""]);
+        assert_eq!(current, ["half", "most"]);
+        assert_eq!(told.last().unwrap().line, "");
         assert!(told.iter().all(|o| !o.reset && o.drop == 0 && o.cut == 0));
         assert_eq!(ran.output, "one\nmost\ndone");
         // not a filter's, which are the lines it gives back
