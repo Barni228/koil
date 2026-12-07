@@ -147,7 +147,8 @@ function sections(help) {
             tags: ["set", "se", "options", "option", "fontsize", "fs", "guifont", "gfn", "font",
                 "number", "nu", "relativenumber", "rnu", "syntax", "syn", "wrap", "visualwhitespace", "vws", "whitespace",
                 "sidescrolloff", "siso", "hidden", "hid",
-                "gitignore", "ignore", "regex", "re", "sort", "sortreverse", "sr", "dirsfirst", "df", "colors"],
+                "gitignore", "ignore", "regex", "re", "sort", "sortreverse", "sr", "dirsfirst", "df", "autosave", "as",
+                "colors"],
             intro: "`:set` alone lists the options that aren't at their default. Several can be set at "
                 + "once: `:set nu rnu fs=18`. They last until the window closes; `:settings` saves them (see `:h settings`).",
             rows: [
@@ -178,7 +179,11 @@ function sections(help) {
                     + "`name`."],
                 ["`sortreverse`  `sr`", "Sort the other way round."],
                 ["`dirsfirst`  `df`", "Folders before files, else sorted with them. Sorted by size, a folder "
-                    + "goes after the files until its size is counted. Default: the one in Settings (on)."]
+                    + "goes after the files until its size is counted. Default: the one in Settings (on)."],
+                ["`autosave`  `as`", "Save a file a second after each change made out of insert mode, and before "
+                    + "it's left (where Koil would ask), the window closes or loses the keys to another app "
+                    + "or Koil window, or a shell command runs. Not the "
+                    + "listing, which applying saves, nor the scratchpad. Default: the one in Settings (off)."]
             ],
             note: "An entry with changes is shown even if it's hidden or ignored."
         },

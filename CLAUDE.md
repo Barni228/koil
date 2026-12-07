@@ -21,7 +21,7 @@ the only record of why things are as they are. A section named elsewhere
 | `docs/listing.md` | The listing, Prefixes, Problems, The path field, Path history, Back and forward, Recent folders, Completion, Drives, Shares, Keys, Update, Colors, Clipboard, Big dirs, Paths that aren't Unicode |
 | `docs/apply.md` | Apply and undo, Undo history, Deleting for good, Waiting, Changes on disk, Quitting (both) |
 | `docs/sizes.md` | Info, Sorting, Dir sizes, Kept sizes, Stale sizes |
-| `docs/files.md` | Files, `:e`, Files changed on disk, Scratchpad, Syntax, Links, Matching brackets |
+| `docs/files.md` | Files, `:e`, Files changed on disk, Autosave, Scratchpad, Syntax, Links, Matching brackets |
 | `docs/shell.md` | Shell commands, Output box |
 | `docs/launch.md` | Command line, Running Koil, The koil command, Open in Koil, Open With, New windows |
 | `docs/vim.md` | Buffers, Vim, Macros, Unknown keys, Batches and runs, Word completion, Edits from outside, Hidden text |

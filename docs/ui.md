@@ -19,7 +19,7 @@
 - **Settings**: `settings` (a QtCore `Settings` in main.qml) holds the saved
   values. The ones in use are vim's (`fontSize`, `fontFamily`, `number`,
   `relativeNumber`, `syntax`, `wrap`, `visualWhitespace`, `shell`,
-  `dirsFirst`, which `:set`
+  `dirsFirst`, `autoSave`, which `:set`
   changes, as View > Word Wrap does `wrap`: `root.vimSettings`),
   `root.colorScheme`, `root.confirmChanges` and `root.shellEnvironment`
   (see Shell commands), bound to the saved ones at startup. The Settings

@@ -43,7 +43,8 @@
   from other apps (one opened outside Koil) still reach the copies. What changes
   inside a dir in the listing, a copy of it never gets either: koil-core
   copies a dir before the changes inside it. Unsaved
-  changes are asked about first (save, drop, or stay: `askToSave`), there
+  changes are asked about first (save, drop, or stay: `askToSave`;
+  saved unasked with autosave, see Autosave), there
   and before File > Open, Open Folder or a drop opens something else
   (after the pick, so a dialog cancelled asks nothing). While the listing has
   pending changes, every quit command in a file (`quitApp`) goes back to the
@@ -113,6 +114,48 @@
   a shell command (`afterShell`, through `endWait`'s `done`), so a macro
   that ran `!echo hi >> %` goes on with what it wrote, and one `u` takes
   that back; unsaved changes are asked about once it's done.
+- **Autosave** (`:set autosave`, `as`, which the Autosave setting and
+  `:settings autosave` save, off at first; `root.autoSave` follows
+  `vim.autoSave`): a file is saved as `:w` saves it (`autoSaveFile`), a
+  second after its last edit (`onEdited` restarts `autoSaveTimer`), as
+  VS Code's and auto-save.nvim's do, but not while the user types: in
+  insert mode, while a macro runs, a box has the keys or Koil waits,
+  the timer checks again each second (`autoSaveLater`), so a save comes
+  a second or less after Esc, and half a word isn't written (a watcher
+  that builds on each save would build it), unless the window is left
+  (see below). The command line and visual
+  mode don't hold it back: a change made, then `:` typed, is saved while
+  the command is typed. It's also saved, unasked, wherever it's left or
+  something else reads it, as vim's `autowrite` and `autowriteall` do:
+  where `askToSave` would ask (`-`, `:e`, File > Open, a drop, Open in
+  Koil), as `_` leaves it for the scratchpad (`showScratch`, so the
+  file it keeps there has nothing unsaved, and `:!` from there reads
+  it), at `:q`, `:confirm q` and `ZZ` (`quitCommand`, but `:q!` and
+  `:qa!`, which drop it), as the window closes otherwise (its close
+  button, Cmd+Q: `onClosing`, and `onAboutToQuit` in case Qt quits
+  without closing it; `closedByCommand` tells these from a quit command,
+  which said what to do), before a shell command runs (`runShell`, also
+  a filter), as Space o or Space O gives it to another app, and as
+  another app or Koil window takes the keys (`onActiveChanged`:
+  switching to a terminal to build), in insert mode too, as VS Code's
+  `onWindowChange` does: the user has left it, and what they went to
+  may read it. Not for Koil's windows of this one (Settings, the help's
+  window, a file dialog): Qt takes a window as active while one it's
+  the transient parent of has the keys, and its popups (completion,
+  questions) are in it. Not as a quit command closes it either, which
+  makes it lose the keys (`closedByCommand`: `:q!` saved so). Turning
+  it on saves what's unsaved a second later. A box with the keys holds
+  it back everywhere (a question may be about the file, and a `:s`'s
+  preview isn't the user's text), and so does a change on disk Koil
+  hasn't dealt with (`fileChange`, which it reads first, as
+  `checkFile` does, and then has `fileTimer` ask about: saving would
+  write over it), and a file gone from disk isn't made again (an app
+  may have moved it away), until `:w` (or Save, asked) does: what isn't
+  saved is asked about as without the setting. A save that fails says
+  why in the status line, as `:w`'s does, and is tried again after the
+  next edit. Only files: the listing is saved by applying it, which
+  moves and deletes files, so it waits for Space Space as ever, and the
+  scratchpad is never saved.
 - **Scratchpad** (`openScratch`): `_` in the listing (or the path field)
   or a file shows a text of the user's that's never saved, kept until
   Koil quits (`koil -s` starts in it, text piped in starts it, and `koil
@@ -123,11 +166,12 @@
   level, as from a file, so `3-` is `-` twice more from there (`_` takes
   no count). From a file, it
   keeps the file as it is (`scratchFromFile`: its text, unsaved changes
-  and all, cursor, undo history, view and `openedFrom`), and `_` or `-`
-  gives it back (`backToFile`), then reads what changed on disk meanwhile
-  (`checkFile`), as it wasn't watched: so the scratchpad's own file
-  (see Shell commands) has a stamp of its own in Document
-  (`scratch_known`), as writing it made `fileChange` forget the file's.
+  and all, but what autosave saves first, cursor, undo history, view and
+  `openedFrom`), and `_` or `-` gives it back (`backToFile`), then reads
+  what changed on disk meanwhile (`checkFile`), as it wasn't watched: so
+  the scratchpad's own file (see Shell commands) has a stamp of its own
+  in Document (`scratch_known`), as writing it made `fileChange` forget
+  the file's.
   Anything else shown from the scratchpad asks about the file's unsaved
   changes first (`askToSave`, which saves the kept text), as from the
   file, and leaves it (`keepScratch`); a quit command goes back to the

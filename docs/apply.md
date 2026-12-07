@@ -275,7 +275,8 @@
   read (errors, or a path that can't be opened), they ask instead whether
   to quit without them, under the update's error. `:wq` updates, as `:w`
   does, then quits as `:q` (`quitCommand`), so it doesn't apply either.
-- **Quitting**: `:q` with unsaved changes fails (E37); `:confirm q` asks
+- **Quitting**: `:q` with unsaved changes fails (E37), unless autosave
+  saves them first (see Autosave); `:confirm q` asks
   instead, in a `ConfirmDialog` rather than a `MessageDialog` (which is native
   on macOS, can't use the editor's font or vim's keys). `ConfirmDialog.ask`
   takes what Yes and No do; without a No action it offers only Yes and No.

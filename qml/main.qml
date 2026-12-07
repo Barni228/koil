@@ -203,6 +203,9 @@ ApplicationWindow {
     // How the file shown changed on disk, still to be dealt with (see
     // checkFile): "changed", "gone", or "".
     property string fileChange: ""
+    // Whether a quit command closes the window (see closeWindow), rather
+    // than its close button or Cmd+Q.
+    property bool closedByCommand: false
     readonly property int defaultFontSize: 16
     readonly property int minFontSize: 6
     readonly property int maxFontSize: 72
@@ -221,14 +224,22 @@ ApplicationWindow {
     // shell, on macOS (see shell.rs's `environment`), which is read once,
     // as Koil starts or the setting is turned on.
     property bool shellEnvironment: settings.shellEnvironment
+    // Whether a file is saved a moment after each edit, and as it's left
+    // (see autoSaveFile): vim's :set autosave.
+    readonly property bool autoSave: vim.autoSave
 
     onShellEnvironmentChanged: {
         if (shellEnvironment)
             system.loadShellEnvironment();
     }
+    // Turned on, it saves what's unsaved now too.
+    onAutoSaveChanged: {
+        if (autoSave)
+            autoSaveTimer.restart();
+    }
     // The settings vim keeps, which :set changes (see changeSetting).
     readonly property var vimSettings: ["fontSize", "fontFamily", "number", "relativeNumber", "syntax", "wrap",
-        "visualWhitespace", "shell", "dirsFirst"]
+        "visualWhitespace", "shell", "dirsFirst", "autoSave"]
     // The shell :! runs commands in when the shell setting is empty: $SHELL,
     // or cmd.exe on Windows.
     readonly property string systemShell: system.defaultShell()
@@ -326,17 +337,28 @@ ApplicationWindow {
     title: (listing ? location : scratchpad ? "👻" : fileName) + (modified ? " •" : "") + " — Koil"
 
     // Finder's Open With, "Open in Koil" and `koil -e` go to the window the
-    // user was in last (or the one opened last, as it opens).
+    // user was in last (or the one opened last, as it opens). With the
+    // autoSave setting, the file is saved as another app or Koil window
+    // takes the keys, even in insert mode, as what's there may read it
+    // (Qt takes the window as active while one of its own, like Settings,
+    // has them). Not as a quit command closes it (see onClosing).
     onActiveChanged: {
         if (active) {
             doc.watchFileOpens();
             doc.watchFinderService();
             system.takeRequests(root);
+        } else if (!closedByCommand) {
+            autoSaveFile();
         }
     }
     // -p's text, if this window has it (see printScratchpad), as it closes,
     // which other windows can outlive; and the command lines that wait.
+    // The file is saved as it closes with the autoSave setting, unless a
+    // quit command closed it, which said what to do with it (:q saved it,
+    // :q! drops it).
     onClosing: {
+        if (!closedByCommand)
+            autoSaveFile();
         if (commandLine)
             doc.printScratchpad(scratchText());
         answerRequests();
@@ -472,8 +494,9 @@ ApplicationWindow {
     // The scratchpad, once Koil has the listing's edits (see openScratch;
     // at startup, there are none yet), or over the file, which it keeps as
     // it is, unsaved changes and all (see askToSave and quitCommand, which
-    // ask about them).
+    // ask about them), but for what the autoSave setting saves first.
     function showScratch() {
+        autoSaveFile();
         if (listing)
             fileSpot = listingSpot();
         scratchFromPath = listing && activeView === pathView;
@@ -1596,8 +1619,10 @@ ApplicationWindow {
 
     // Space o: opens the entry on the cursor's line (the file, in one) as a
     // double-click in Finder (Explorer) does: a file in its default app,
-    // once its copies that aren't made yet are asked about (see copyFirst).
+    // once its copies that aren't made yet are asked about (see copyFirst),
+    // and the file shown saved, with the autoSave setting.
     function openInApp() {
+        autoSaveFile();
         const path = entryPath();
         if (!path)
             return;
@@ -1617,8 +1642,9 @@ ApplicationWindow {
     // Space o does. With `name` (:openwith app), with the app it names,
     // or if it could be several, lists only those, and if it names none of
     // them, with the app of that name, which the system looks for (see
-    // System.appsToOpen).
+    // System.appsToOpen). The file shown is saved first, as for Space o.
     function openWith(name) {
+        autoSaveFile();
         const path = entryPath();
         if (!path)
             return;
@@ -1673,8 +1699,10 @@ ApplicationWindow {
     // instead, which they stand for. With `scratch` (:_!), the output goes
     // in the scratchpad instead (see showInScratch), and a filter's lines
     // only go through it. A range of marked lines (with `lines`) is only
-    // those, as if they were together.
+    // those, as if they were together. With the autoSave setting, the file
+    // is saved first, as vim's autowrite does, for the command to read it.
     function runShell(command, range, scratch) {
+        autoSaveFile();
         const t = activeView.textArea.latest.text;
         // A % and a <cfile> that aren't escaped (\%, \<cfile>: see
         // shell::expand).
@@ -2629,10 +2657,12 @@ ApplicationWindow {
     // Closes this window, as :q and the like quit: Koil quits with the last
     // one (Qt's quitOnLastWindowClosed). On the web, as quitKoil.
     function closeWindow() {
-        if (web)
+        if (web) {
             quitKoil();
-        else
+        } else {
+            closedByCommand = true;
             root.close();
+        }
     }
 
     // :q (see Vim.quitRequested): closes the window (see closeWindow),
@@ -2640,6 +2670,8 @@ ApplicationWindow {
     // (:confirm q) it asks about, and `force` (:q!) drops, and with `all`
     // (:qa!) the listing's changes too. In the scratchpad opened over a
     // file, it goes back to the file first, whose unsaved changes it kept.
+    // With the autoSave setting, a file's are saved first, as vim's
+    // autowriteall does, unless `force` drops them.
     function quitCommand(force, confirm, all) {
         if (force && all) {
             closeWindow();
@@ -2647,6 +2679,8 @@ ApplicationWindow {
         }
         if (scratchpad && scratchFromFile)
             leaveFile(true);
+        if (!force)
+            autoSaveFile();
         if (force || !unsaved()) {
             quitApp(false);
         } else if (!listing && !modified) {
@@ -2775,11 +2809,14 @@ ApplicationWindow {
 
     // Runs `open`, which shows something else in place of the file, once
     // the file's unsaved changes are saved or dropped, as the user says
-    // (Cancel keeps the file open). At once in the listing, whose edits
-    // Koil keeps. In the scratchpad, the file it opened over is asked
-    // about (see showScratch), as it's left too.
+    // (Cancel keeps the file open), or saved unasked with the autoSave
+    // setting. At once in the listing, whose edits Koil keeps. In the
+    // scratchpad, the file it opened over is asked about (see
+    // showScratch), as it's left too.
     function askToSave(open) {
         const kept = scratchpad ? scratchFromFile : null;
+        // Asked only if it can't be (see autoSaveFile).
+        autoSaveFile();
         if (listing || !(kept ? kept.modified : modified)) {
             open();
             return;
@@ -2904,6 +2941,44 @@ ApplicationWindow {
             if (quit)
                 quitApp(orQuit);
         }
+    }
+
+    // With the autoSave setting, saves the file shown if it has unsaved
+    // changes, as :w does: a moment after an edit (see autoSaveTimer), and
+    // before it's left (see askToSave, showScratch, quitCommand,
+    // onClosing), a shell command runs, another app opens it (Space o,
+    // Space O) or the window is left for another (onActiveChanged), where
+    // what's on disk would be read otherwise. Not while a box
+    // has the keys (a question may be about the file, a :s's preview isn't
+    // the user's text yet) or Koil waits, nor if the file changed on disk
+    // since (checkFile asks about that first, and saving would lose it),
+    // or it's gone from disk: only :w, or a Save asked for, makes it
+    // again, as an app may have moved it. The listing is only saved by
+    // applying it, and the scratchpad never is. Whatever isn't saved here
+    // is still asked about.
+    function autoSaveFile() {
+        if (!autoSave || listing || scratchpad || !filePath || !modified || boxOpen || koil.waiting)
+            return;
+        fileChange = doc.fileChange(filePath) || fileChange;
+        if (fileChange) {
+            if (!fileTimer.running)
+                fileTimer.start();
+            return;
+        }
+        if (doc.isFile(filePath) && doc.saveFile(filePath, editorView.textArea.latest.text))
+            markUnedited();
+    }
+
+    // autoSaveTimer's: saves the file (see autoSaveFile) once the user
+    // isn't typing (in insert mode, a save waits for Esc) nor running
+    // something (a macro), or a box closes, until which it checks again.
+    function autoSaveLater() {
+        if (!autoSave || listing || scratchpad || !modified)
+            return;
+        if (vim.inserting || vim.running || boxOpen || koil.waiting)
+            autoSaveTimer.restart();
+        else
+            autoSaveFile();
     }
 
     // File > Save As…: Qt's dialog, but on the web (see openFile) `:sav `
@@ -3221,6 +3296,8 @@ ApplicationWindow {
         // up (root.shellEnvironment), off at first, as reading it runs
         // their rc file.
         property bool shellEnvironment: false
+        // Whether files are saved after each edit (:set autosave).
+        property bool autoSave: false
         // The dir Koil lists when no path is given (see Document.startDir),
         // read only at startup; empty for the home dir.
         property string startDir: ""
@@ -3251,11 +3328,14 @@ ApplicationWindow {
 
     // -p on the command line prints the scratchpad's text as Koil quits,
     // however it does (:q, Cmd+Q, the window closed): the first window's,
-    // once (see onClosing).
+    // once (see onClosing). And the autoSave setting saves the file.
     Connections {
         target: Qt.application
 
         function onAboutToQuit() {
+            // As it closes (see onClosing), if it didn't.
+            if (!root.closedByCommand)
+                root.autoSaveFile();
             if (root.commandLine)
                 doc.printScratchpad(root.scratchText());
         }
@@ -3348,6 +3428,15 @@ ApplicationWindow {
         onTriggered: root.checkFile(false)
     }
 
+    // Saves the file a second after its last edit, with the autoSave
+    // setting, or once the user is done typing (see autoSaveLater).
+    Timer {
+        id: autoSaveTimer
+
+        interval: 1000
+        onTriggered: root.autoSaveLater()
+    }
+
     // Polls the dirs' sizes being counted (see pollSizes), and waits to
     // sort the listing by them.
     Timer {
@@ -3438,6 +3527,8 @@ ApplicationWindow {
         defaultVisualWhitespace: settings.visualWhitespace
         dirsFirst: settings.dirsFirst
         defaultDirsFirst: settings.dirsFirst
+        autoSave: settings.autoSave
+        defaultAutoSave: settings.autoSave
         fontSize: settings.fontSize
         defaultFontSize: settings.fontSize
         minFontSize: root.minFontSize
@@ -3724,6 +3815,8 @@ ApplicationWindow {
                 // After vim's edit, as for the listing's lines.
                 if (root.scratchpad)
                     Qt.callLater(root.updateScratchLooks);
+                else if (root.autoSave)
+                    autoSaveTimer.restart();
             }
         }
     }

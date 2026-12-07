@@ -120,6 +120,11 @@ QtObject {
     // defaultDirsFirst is.
     property bool dirsFirst: true
     property bool defaultDirsFirst: true
+    // :set autosave: files are saved a moment after each edit, and as
+    // they're left (main.qml does it, see autoSaveFile). Saved in
+    // Settings, which defaultAutoSave is.
+    property bool autoSave: false
+    property bool defaultAutoSave: false
     readonly property var sorts: ["name", "natural", "extension", "size", "disk", "modified", "created", "accessed"]
     // Keys that run one of Koil's commands in normal mode instead of what
     // they do in vim, as { keys: name }, like { "-": "parent" }: " " is
@@ -8226,9 +8231,10 @@ QtObject {
     // (gvim has guifont); its short name is vim's for fsync, which Koil
     // hasn't. guifont is only the family (gvim's also takes a size, like
     // Menlo:h14), and shell only the program (vim's can have arguments).
-    // hidden, gitignore, regex, sort, sortreverse, dirsfirst and
+    // hidden, gitignore, regex, sort, sortreverse, dirsfirst, autosave and
     // visualwhitespace are Koil's (vim's hidden is about buffers; its sr,
-    // shiftround, Koil hasn't), and
+    // shiftround, Koil hasn't; autosave saves as vim's autowrite and
+    // autowriteall do, and after edits), and
     // syntax is on or off (vim's is the language, which :syntax off turns
     // off). wrap wraps at a word's start, as vim's does with linebreak on.
     readonly property var options: [
@@ -8247,7 +8253,8 @@ QtObject {
         { name: "regex", short: "re", property: "regex", default: false },
         { name: "sort", property: "sort", default: "name", values: sorts },
         { name: "sortreverse", short: "sr", property: "sortReverse", default: false },
-        { name: "dirsfirst", short: "df", property: "dirsFirst", default: defaultDirsFirst }
+        { name: "dirsfirst", short: "df", property: "dirsFirst", default: defaultDirsFirst },
+        { name: "autosave", short: "as", property: "autoSave", default: defaultAutoSave }
     ]
 
     // An option as :set shows it, at `value`: "  nu", "nonu", "  fs=16" or

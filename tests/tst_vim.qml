@@ -1731,6 +1731,16 @@ TestCase {
         compare(vim.sort, "size");
         keys(":set sort= nosortreverse<CR>");
         compare([vim.sort, vim.sortReverse], ["name", false]);
+        // autosave, whose default is the saved one.
+        keys(":set autosave<CR>:set as?<CR>");
+        verify(vim.autoSave);
+        compare(vim.message, "  autosave");
+        vim.defaultAutoSave = true;
+        keys(":set noas<CR>:set as&<CR>");
+        verify(vim.autoSave);
+        vim.defaultAutoSave = false;
+        keys(":set as&<CR>");
+        verify(!vim.autoSave);
     }
 
     // :settings sets the saved settings as :set sets the ones in use, and

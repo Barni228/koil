@@ -6,7 +6,7 @@ import QtQuick.Layouts
 
 // The Settings window (Cmd+,): font, font size, line numbers, syntax
 // colors, word wrap, whitespace in the selection, theme, whether folders
-// come first, when applying asks
+// come first, whether files save themselves, when applying asks
 // first, the dir Koil starts in, and the shell :! runs commands in; and on
 // macOS, the
 // shortcut that opens the folder selected in Finder, which System Settings
@@ -28,7 +28,7 @@ Window {
     // changeSetting.
     required property var app
     // The saved settings: fontSize, fontFamily, number, relativeNumber,
-    // syntax, wrap, visualWhitespace, colorScheme, dirsFirst,
+    // syntax, wrap, visualWhitespace, colorScheme, dirsFirst, autoSave,
     // confirmChanges, startDir, shell, shellEnvironment.
     required property var settings
     required property Theme theme
@@ -162,6 +162,7 @@ Window {
             visualWhitespace: true,
             colorScheme: "system",
             dirsFirst: true,
+            autoSave: false,
             confirmChanges: "always",
             startDir: "",
             shell: "",
@@ -278,8 +279,8 @@ Window {
     // The setting `key`, on or off: files' colors (:set syntax), long lines
     // wrapped (:set wrap), the selection's whitespace shown (:set
     // visualwhitespace), the listing's dirs before its files (:set
-    // dirsfirst), and whether :! gets the environment read from the
-    // user's shell.
+    // dirsfirst), files saved after each edit (:set autosave), and whether
+    // :! gets the environment read from the user's shell.
     component OnOff: Toggle {
         id: onOff
 
@@ -711,6 +712,17 @@ Window {
                 }
                 Reset {
                     key: "dirsFirst"
+                }
+
+                SettingLabel {
+                    text: qsTr("Autosave")
+                    about: qsTr("Saves the file you're editing a second after each change, once you're out of insert mode, and before you leave it, quit, switch to another app or run a shell command. Not the listing, which applying saves, nor the scratchpad. `:set autosave` changes it until Koil quits.")
+                }
+                OnOff {
+                    key: "autoSave"
+                }
+                Reset {
+                    key: "autoSave"
                 }
 
                 SettingLabel {
