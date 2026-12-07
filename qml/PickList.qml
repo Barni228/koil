@@ -740,6 +740,15 @@ QtObject {
 
     // ---- The cursor ----
 
+    // A click on row `i` where it doesn't pick (a question's that takes
+    // the current row, see ConfirmDialog.clickRow): the cursor goes there.
+    // Without groups.
+    function pointRow(i) {
+        anchor = -1;
+        row = i;
+        rowShown = true;
+    }
+
     // j and k: moves the current line by `step`, but only shows it if it
     // isn't yet, as the user hasn't seen where it is. With groups, to the
     // next group that way, or while the cursor is in one, to its next

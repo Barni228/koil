@@ -176,11 +176,17 @@ ModalBox {
     // Without anything for No to do, No is the same as Cancel, so it's
     // offered alone, named Cancel if the question says so (see ask).
     property bool cancelOnly: false
-    // With none picked, Yes takes the current row, or the rows v selected,
-    // as Y does, so it isn't off then; and a line too long for the box is
-    // cut off, not wrapped (see ask's `current` and `cut`).
+    // With none picked, Yes and the button apart take the current row, or
+    // the rows v selected, as Y and D do, so they aren't off then; and a
+    // line too long for the box is cut off, not wrapped (see ask's
+    // `current` and `cut`).
     property bool takesCurrent: false
     property bool cutLines: false
+    // Whether the lines show their boxes: where Yes takes the current row
+    // (`takesCurrent`), only once one is picked, as empty boxes read as if
+    // Enter took the picked ones, none of them. Until then the rows look
+    // like a menu's, and the ones Enter takes are marked (see ListRow).
+    readonly property bool showsBoxes: !takesCurrent || picks.pickedCount > 0
     // What Yes and No are named, if not that (see ask).
     property string yesLabel
     property string noLabel
@@ -461,13 +467,14 @@ ModalBox {
 
     // Whether `choice` ("yes", "no", "cancel", "extra", "undo", or "all",
     // Select All) can be answered now: with lines to pick from, Yes and
-    // the button apart only once one is picked, and Select All if Yes can
-    // do any of those that show.
+    // the button apart only once one is picked (unless they take the
+    // current row, `takesCurrent`), and Select All if Yes can do any of
+    // those that show.
     function canAnswer(choice) {
         const none = picks.items.length > 0 && picks.pickedCount === 0;
         return choice === "all" ? picks.items.some((item, i) => !item.blocked && picks.isShown(i))
             : choice === "yes" ? !picks.blockedPicked && (!none || takesCurrent)
-            : choice === "extra" ? extra !== null && !none
+            : choice === "extra" ? extra !== null && (!none || takesCurrent)
             : choice === "undo" ? undoAction !== null : true;
     }
 
@@ -481,8 +488,10 @@ ModalBox {
                 picks.clickAll();
             return;
         }
-        // Yes with none picked, where it takes the cursor's lines.
-        if (choice === "yes" && !lines && takesCurrent && picks.items.length && !picks.pickedCount) {
+        // Yes (or the button apart) with none picked, where it takes the
+        // cursor's lines.
+        if ((choice === "yes" || choice === "extra") && !lines && takesCurrent && picks.items.length
+            && !picks.pickedCount) {
             answerHighlighted(choice);
             return;
         }
@@ -515,6 +524,23 @@ ModalBox {
         const lines = picks.cursorLines();
         if (lines.length)
             answer(choice, lines);
+    }
+
+    // A click on the row `i`, on its box's column (`onBox`) or not, or the
+    // second of a double-click (`twice`). Where Yes takes the current row
+    // (`takesCurrent`, without groups), only the box picks, as a row reads
+    // as a menu's (see showsBoxes): a click on the rest puts the cursor
+    // there, and a double-click answers Yes with its line alone, as Enter
+    // on it does, picked ones or not. Elsewhere a click picks, as Space
+    // (see PickList.clickRow), and a double-click is two of them.
+    function clickRow(i, onBox, twice) {
+        const pointed = takesCurrent && !picks.groups.length && !onBox;
+        if (twice && pointed && picks.rows[i]?.item !== undefined)
+            answer("yes", [picks.rows[i].item]);
+        else if (!twice && pointed)
+            picks.pointRow(i);
+        else if (!twice)
+            picks.clickRow(i);
     }
 
     // Scrolls to the rows the cursor is on, if it's shown: to their last,
@@ -567,9 +593,9 @@ ModalBox {
     }
 
     // A row of the list: a line of `details`, or a line to pick from, with
-    // its box, which a click picks or leaves out, or a group's heading,
-    // whose box is its lines', with an arrow before it, which a click opens
-    // or closes it with.
+    // its box, which a click picks or leaves out (see clickRow), or a
+    // group's heading, whose box is its lines', with an arrow before it,
+    // which a click opens or closes it with.
     component ListRow: Item {
         id: listRow
 
@@ -596,14 +622,23 @@ ModalBox {
             && index <= dialog.picks.selectedRows[1]
         readonly property var span: selected ? dialog.picks.selectedRows : isCurrent ? dialog.picks.cursorRows : [index, index]
         readonly property real boxX: dialog.rowMargin + dialog.groupIndent + (isGroup ? 0 : dialog.itemIndent)
+        // While the boxes are hidden (see showsBoxes), one of the rows
+        // Enter takes: the cursor's, or those v selected.
+        readonly property bool taken: item !== null && !dialog.showsBoxes
+            && (dialog.picks.anchor >= 0 ? selected : isCurrent)
+        // Whether a click at `x` is on the box's column (see clickRow).
+        function onBox(x) {
+            return x < boxX + dialog.boxSize + dialog.textGap / 2;
+        }
 
         width: list.width
         // Whole pixels, so rows the cursor is on together show no line
         // between them.
         implicitHeight: Math.ceil(body.implicitHeight + 2 * dialog.rowPad)
-        Accessible.role: isMore ? Accessible.Button : pickable ? Accessible.CheckBox : Accessible.StaticText
+        Accessible.role: isMore ? Accessible.Button : !pickable ? Accessible.StaticText
+            : dialog.showsBoxes ? Accessible.CheckBox : Accessible.ListItem
         Accessible.name: item?.text ?? group?.text ?? (isMore ? dialog.moreText(modelData.more) : pickable ? "" : modelData)
-        Accessible.checkable: pickable && !isMore
+        Accessible.checkable: pickable && !isMore && dialog.showsBoxes
         Accessible.checked: picks === 2
 
         // The rows v selected as the editor's marked lines; rows next to
@@ -637,7 +672,24 @@ ModalBox {
                 if (listRow.isGroup && point.position.x < listRow.boxX && dialog.picks.canClose(listRow.modelData.group))
                     dialog.picks.putIn(dialog.picks.inside === listRow.modelData.group ? -1 : listRow.modelData.group);
                 else
-                    dialog.picks.clickRow(listRow.index);
+                    dialog.clickRow(listRow.index, listRow.onBox(point.position.x), false);
+            }
+            onDoubleTapped: point => {
+                if (!listRow.isGroup)
+                    dialog.clickRow(listRow.index, listRow.onBox(point.position.x), true);
+            }
+        }
+        // The box's column, where a click picks: while the boxes are hidden
+        // (see showsBoxes), the box shows while the pointer is on it, so
+        // that's where to click.
+        Item {
+            width: listRow.boxX + dialog.boxSize + dialog.textGap / 2
+            height: parent.height
+
+            HoverHandler {
+                id: boxHover
+
+                enabled: listRow.item !== null && !dialog.showsBoxes
             }
         }
 
@@ -662,7 +714,7 @@ ModalBox {
             y: dialog.rowPad + Math.round((dialog.lineHeight - height) / 2)
             width: dialog.boxSize
             height: dialog.boxSize
-            visible: listRow.pickable && !listRow.isMore
+            visible: listRow.pickable && !listRow.isMore && (dialog.showsBoxes || boxHover.hovered)
             radius: 3 * dialog.zoom
             color: !listRow.picks ? dialog.theme.field : listRow.blocked ? dialog.theme.error : dialog.theme.accent
             border.color: listRow.picks ? color : dialog.theme.fieldBorder
@@ -676,6 +728,17 @@ ModalBox {
                     : listRow.picks === 1 ? "M4.5 8 L11.5 8" : "M4 8.5 L7 11.5 L12 5"
                 color: listRow.picks ? dialog.theme.highlightedText : dialog.theme.text
             }
+        }
+
+        // In the box's place while the boxes are hidden: a return arrow on
+        // the rows Enter takes, in Yes's color, as Enter answers Yes.
+        Icon {
+            x: listRow.boxX
+            y: dialog.rowPad + Math.round((dialog.lineHeight - height) / 2)
+            visible: listRow.taken && !boxHover.hovered
+            theme: dialog.theme
+            path: "M12 3.5 L12 9 L4 9 M7 6 L4 9 L7 12"
+            color: dialog.theme.accent
         }
 
         // After a heading's text, at the row's end (see groupNote): the
@@ -880,6 +943,8 @@ ModalBox {
             ListView {
                 id: list
 
+                objectName: "confirmList"
+
                 readonly property real maxY: Math.max(0, contentHeight - height)
 
                 // To `y` from the list's top.
@@ -992,11 +1057,14 @@ ModalBox {
                     modelData: ({ label: dialog.extra?.label ?? "", keys: dialog.extraKeys, answer: "extra" })
                 }
 
-                // How many are picked.
+                // How many are picked, once any is where the boxes start
+                // hidden (see showsBoxes): there's room for it all the
+                // same, so the box keeps its width.
                 Text {
                     Layout.fillWidth: true
                     Layout.leftMargin: 4 * dialog.zoom
                     visible: dialog.picks.items.length > 0
+                    opacity: dialog.showsBoxes ? 1 : 0
                     text: qsTr("%1 of %2").arg(dialog.picks.pickedCount).arg(dialog.picks.items.length)
                     font.pixelSize: Math.round(12 * dialog.zoom)
                     color: dialog.theme.dim

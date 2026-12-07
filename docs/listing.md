@@ -200,8 +200,10 @@
   (Yes, with `current`) goes to the one the cursor is on; with several
   picked, `y` opens each but the first in a window of its own
   (`newWindow(dir)`; on the web, which has one window, only the first,
-  as the question says), and `d` and `D` (Forget, `extra`) forget them,
-  for other Koils too, and the rest are asked again (`again`). `:z
+  as the question says), and `d` (Forget, `extra`: the picked ones, or
+  while none is, the cursor's, as `D`) forgets them, for other Koils
+  too, and the rest are asked again (`again`). A double-click goes to
+  one, and no row has a box until one is picked (see Questions). `:z
   words` goes to the best that has each word, one after the other, the
   last one's last part in its name (`matches`, as zoxide's `z`: `:z src`
   doesn't go to every dir under a `src`), smart case, and not the dir

@@ -59,8 +59,8 @@ function sections(help) {
                     + "scratchpad, as `Space r`)."],
                 ["`Space O`  `:openwith`", "Open the entry on the line (as `Space o` takes it) with another app: "
                     + "a list of those that can open it, as " + fileManager + "'s Open With has them, its default "
-                    + "app first. `Enter` opens it with the app the cursor is on (`y` with each one picked; see "
-                    + "`:h pick`). `:openwith app` opens it with the app of that name, or whose name starts "
+                    + "app first. `Enter` (or a double-click) opens it with the app the cursor is on (`y` with "
+                    + "each one picked; see `:h pick`). `:openwith app` opens it with the app of that name, or whose name starts "
                     + "with it, or has it (`:openw code`), and lists them if there are several. If no app "
                     + "listed is, it opens it with the app you named all the same, as an app can open files "
                     + "it isn't listed for: "
@@ -273,8 +273,8 @@ function sections(help) {
                 ["`:reg`  `:reg [names]`", "List the registers to pick from, e.g. `:reg a0`, each with its first "
                     + "lines, after its name (`\"a`) and, dimmed before that, what it holds: `c` characters, "
                     + "`l` lines or `b` a block. `Enter` pastes the "
-                    + "one the cursor is on after the cursor, as `p` does (`y` the picked ones, as one), and `D` "
-                    + "clears it (`d` the picked ones). Its other keys are any list's: see `:h pick`."],
+                    + "one the cursor is on after the cursor, as `p` does (`y` the picked ones, as one), and `d` "
+                    + "clears it (or the picked ones). Its other keys are any list's: see `:h pick`."],
                 ["`:apply`  `:open` …", "Each key starting with `Space`, and `K`, is a command too, for a "
                     + "shortcut or `koil -c` to say what it does: `:apply`, `:confirm apply`, `:undolist`, "
                     + "`:reveal`, `:open`, `:openwith`, `:z`, `:shortcuts`, `:settings` and `:info` (see "
@@ -843,8 +843,9 @@ function sections(help) {
                 + "`[`), but not those you only passed with `Enter` or `-`, nor the home dir. They rank as "
                 + "zoxide ranks them: by how often, and how lately, you were there.",
             rows: [
-                ["`Space j`  `:z`", "List them, best first, from anywhere: `Enter` goes to the one the cursor "
-                    + "is on, `/` searches them, and `D` forgets it, `d` the picked ones (see `:h pick`)."
+                ["`Space j`  `:z`", "List them, best first, from anywhere: `Enter` (or a double-click) goes to "
+                    + "the one the cursor is on, `/` searches them, and `d` forgets it (or the picked ones; see "
+                    + "`:h pick`)."
                     + (web ? "" : " `y` with several picked opens each in a window of its own.")],
                 ["`:z koil`", "Go to the best one with `koil` in its name at once, as zoxide's `z` does. "
                     + "With more words, each is in its path after the one before, and the last in its name "
@@ -921,11 +922,12 @@ function sections(help) {
             ],
             note: "`Y` and `D` ask first if the line takes others along. Quitting, `n` quits without the "
                 + "changes, and there's no `d` or `u`. Every list to pick from has the keys that move, pick, "
-                + "select and search, and `Y`: the shortcuts to export too (see `:h shortcuts`), and `:reg`'s "
-                + "registers, where `y` and `Y` paste, `d` and `D` clear, and `Enter` with none picked "
-                + "pastes the one the cursor is on. So do `Space j`'s recent folders, where `Enter` goes to "
-                + "the one the cursor is on" + (web ? "" : ", `y` with several picked opens each in a window "
-                    + "of its own,") + " and `d` and `D` forget them."
+                + "select and search, and `Y`: the shortcuts to export too (see `:h shortcuts`), `:reg`'s "
+                + "registers (`y` and `Y` paste, `d` and `D` clear), `Space j`'s recent folders (`y` and `Y` "
+                + "go there, `d` and `D` forget)" + (web ? "" : ", and `Space O`'s apps (`y` and `Y` open "
+                    + "with them)") + ". Those last show no boxes until you pick one: `↵` marks the line `Enter` "
+                + "and `d` take, the one the cursor is on. A click moves the cursor, a double-click takes "
+                + "that line, and a click left of a line picks it."
         }
     ];
 }

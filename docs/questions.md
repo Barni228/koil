@@ -18,7 +18,21 @@
   nothing moves it, and in a list without groups they do nothing. With
   lines to pick from and none picked, Yes is off, unless the question
   has it take the current row then, as `Y` does (`ask`'s `current`,
-  `takesCurrent`: the registers). A
+  `takesCurrent`: the registers, the recent folders, Open With), and
+  so does the button apart then, as `D` does. Such a list shows no
+  boxes until one is picked (`showsBoxes`): with the boxes there, empty,
+  it read as if Enter took the picked ones, none of them, where it takes
+  the cursor's, as a menu's Enter does. Until then it looks like a
+  menu, a return arrow in Yes's color where the box goes, on the rows
+  Enter takes (the cursor's, or those `v` selected: the row's `taken`),
+  and the count of those picked is see-through (still laid out, so the
+  box keeps its width as the first is picked). Its clicks are a menu's
+  too (`ConfirmDialog.clickRow`): one on a row puts the cursor there
+  (`PickList.pointRow`), and a double-click (TapHandler's
+  `doubleTapped`) answers Yes with that line alone, picked ones or not,
+  as a double-click opens one file in Finder; only a click on the box's
+  column picks (`onBox`), where the box shows while the pointer is on
+  it (`boxHover`), so that's where to click. A
   list of text (not one to pick from) scrolls with `j`, `k`, `g`, `G`
   and Ctrl-D, Ctrl-U, Ctrl-F, Ctrl-B, Ctrl-E, Ctrl-Y, PageDown and
   PageUp, as the help does.
@@ -74,7 +88,8 @@
   keyword, most first (`groupKinds`, counted in `ask`; `groupNote`,
   styled text, the keywords in their colors and the editor's font), if
   they all start with one, else its `note`, which it shows while the
-  cursor is in it. A click picks the line or the group clicked, wherever
+  cursor is in it. A click picks the line or the group clicked (but
+  where Yes takes the current row: see above), wherever
   the cursor is, which goes there only where that moves no row (among
   the groups, or to a line of the group it's in), and on the row for the
   rest, or a heading's arrow, the cursor goes into that group
@@ -165,7 +180,8 @@
   from normal mode, one by its name (`"ap`, so `.` reads it again),
   several as one, each after the one before, joined as `"A` appends
   (lines if any is; `getRegister` takes what a register holds in place
-  of a name for it). The button apart is Clear (`d`, `D`):
+  of a name for it). The button apart is Clear (`d` the picked ones, or
+  while none is, as `D`, the current row's):
   `Vim.clearRegisters` empties them at once (set to null, not deleted,
   see QML's JavaScript; the clipboard for `"+`), but those vim
   fills itself (`readOnlyRegisters`), which the status line says can't

@@ -7468,9 +7468,80 @@ TestCase {
         tryCompare(confirm, "opened", true);
         verify(!confirm.cutLines);
         verify(!confirm.canAnswer("yes"));
+        verify(confirm.showsBoxes);
+        // A click there picks, on the box or not.
+        confirm.clickRow(1, false, false);
+        compare(confirm.picks.picked, [false, true, false]);
         keyClick(Qt.Key_Return);
+        compare(chosen, [1]);
+        verify(!confirm.opened);
+    }
+
+    // Where Yes takes the current row, the boxes show only once one is
+    // picked, as empty ones read as if Enter took the picked ones; until
+    // then the rows Enter takes are marked. The button apart takes the
+    // current row too, and only a click on the box column picks: elsewhere
+    // it moves the cursor, and a double-click takes that row alone.
+    function test_confirmCurrentLooksLikeAMenu() {
+        let chosen = null, cleared = null;
+        const ask = () => {
+            chosen = cleared = null;
+            confirm.ask("Paste?", ["A", "B", "C"].map(text => ({ text: text, needs: [], picked: false })),
+                picked => chosen = picked, null, null, { cancel: true, showRow: true, current: true,
+                    extra: { label: "Clear", key: Qt.Key_D, action: picked => cleared = picked } });
+            tryCompare(confirm, "opened", true);
+        };
+        ask();
+        verify(!confirm.showsBoxes);
+        keyClick(Qt.Key_Space);
+        verify(confirm.showsBoxes);
+        keyClick(Qt.Key_Space);
+        verify(!confirm.showsBoxes);
+        // d with none picked is D: the current row's.
+        verify(confirm.canAnswer("extra"));
+        keyClick(Qt.Key_J);
+        keyClick(Qt.Key_D);
+        compare(cleared, [1]);
+        verify(!confirm.opened);
+        // A click on a row's text moves the cursor there, picking nothing;
+        // on its box's column it picks.
+        ask();
+        confirm.clickRow(2, false, false);
+        compare(confirm.picks.row, 2);
+        compare(confirm.picks.picked, [false, false, false]);
+        confirm.clickRow(0, true, false);
+        compare(confirm.picks.picked, [true, false, false]);
+        verify(confirm.showsBoxes);
+        // A double-click on the box is two clicks, which take nothing.
+        confirm.clickRow(0, true, false);
+        confirm.clickRow(0, true, true);
         verify(confirm.opened);
-        keyClick(Qt.Key_Escape);
+        compare(confirm.picks.picked, [false, false, false]);
+        // On the text, the second click takes the row, whatever is picked.
+        confirm.clickRow(2, true, false);
+        confirm.clickRow(1, false, false);
+        confirm.clickRow(1, false, true);
+        compare(chosen, [1]);
+        verify(!confirm.opened);
+        // So do the row's clicks, and a double tap (by touch: QtTest's
+        // mouse leaves the double-click interval after each release, so
+        // the TapHandler never counts two clicks as one double-click).
+        ask();
+        const list = findChild(confirm.contentItem, "confirmList");
+        waitForRendering(list);
+        const row = i => list.itemAtIndex(i);
+        mouseClick(row(2), row(2).width / 2, row(2).height / 2);
+        compare(confirm.picks.row, 2);
+        compare(confirm.picks.picked, [false, false, false]);
+        mouseClick(row(0), row(0).boxX + 2, row(0).height / 2);
+        compare(confirm.picks.picked, [true, false, false]);
+        const touch = touchEvent(row(1));
+        for (let i = 0; i < 2; i++) {
+            touch.press(0, row(1), row(1).width / 2, row(1).height / 2).commit();
+            touch.release(0, row(1), row(1).width / 2, row(1).height / 2).commit();
+        }
+        compare(chosen, [1]);
+        verify(!confirm.opened);
     }
 
     // Lines in groups: a heading over each one's lines, whose box is all
