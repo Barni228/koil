@@ -18,7 +18,7 @@ the only record of why things are as they are. A section named elsewhere
 | File | Sections |
 |---|---|
 | `docs/layout.md` | Layout |
-| `docs/listing.md` | The listing, Prefixes, Problems, The path field, Path history, Back and forward, Completion, Drives, Shares, Keys, Update, Colors, Clipboard, Big dirs, Paths that aren't Unicode |
+| `docs/listing.md` | The listing, Prefixes, Problems, The path field, Path history, Back and forward, Recent folders, Completion, Drives, Shares, Keys, Update, Colors, Clipboard, Big dirs, Paths that aren't Unicode |
 | `docs/apply.md` | Apply and undo, Undo history, Deleting for good, Waiting, Changes on disk, Quitting (both) |
 | `docs/sizes.md` | Info, Sorting, Dir sizes, Kept sizes, Stale sizes |
 | `docs/files.md` | Files, `:e`, Files changed on disk, Scratchpad, Syntax, Links, Matching brackets |
@@ -40,7 +40,8 @@ A line a file; `docs/layout.md` says what each has, by function.
 - `src/lib.rs`: the modules and `run`, the startup; loads `qml/main.qml`.
   `src/main.rs` calls it. `src/cli.rs`: the command line.
 - `src/listing.rs`: the listing as text, without Qt; most of Koil's logic.
-- `src/history.rs` (undo history's file), `info.rs` (`K`), `shell.rs`,
+- `src/history.rs` (undo history's file), `recent.rs` (the recent
+  folders' file), `info.rs` (`K`), `shell.rs`,
   `sizes.rs` (dirs' sizes, on threads), `syntax.rs`, `link.rs`,
   `install.rs` (the `koil` command), `instance.rs` (one Koil at a time:
   the command line's requests), `convert.rs` (JSON and paths for QML),

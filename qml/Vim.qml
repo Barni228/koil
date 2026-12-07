@@ -7131,6 +7131,10 @@ QtObject {
             // :openwith app is Space O, then that app (see main.qml's
             // openWith).
             { names: /^openw(?:i|it|ith)?$/, takesArg: true, run: (arg, name) => commandKey(" O", name, arg) },
+            // :z is Space j, the recent folders, and :z words goes to the
+            // best that has them, as zoxide's z (see main.qml's
+            // recentFolders).
+            { names: /^z$/, takesArg: true, run: (arg, name) => commandKey(" j", name, arg) },
             // And K, :info.
             { names: /^inf(?:o)?$/, run: (arg, name) => commandKey("K", name) },
             { names: /^sho(?:r|rt|rtc|rtcu|rtcut|rtcuts)?$/, run: (arg, name) => commandKey(" q", name) },

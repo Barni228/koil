@@ -20,6 +20,7 @@ use crate::history::History;
 use crate::info::{self, Info};
 use crate::link;
 use crate::listing::{self, Hidden, Notes};
+use crate::recent::{self, Recent};
 use crate::sizes::{Measure, SizeOf, Sizes};
 use crate::{remote, web, work};
 
@@ -342,6 +343,23 @@ pub mod qobject {
         #[qinvokable]
         fn forget_history(self: Pin<&mut Koil>, picked: &QString);
 
+        /// A visit of the dir open, to the recent folders (see recent.rs),
+        /// unless it's none of them (a pattern, the home dir).
+        #[qinvokable]
+        fn visited(self: Pin<&mut Koil>);
+
+        /// The recent folders, best first, those that have the words in
+        /// `words` (see `recent::matches`; all if it's blank), but the dir
+        /// open, at most `most` (all for 0): a list of `recent::Shown`, `{
+        /// path, dir }`.
+        #[qinvokable]
+        fn recent_folders(self: Pin<&mut Koil>, words: &QString, most: i32) -> QString;
+
+        /// Forgets the recent folders `dirs` (a list of their `dir`s), also
+        /// in other sessions.
+        #[qinvokable]
+        fn forget_folders(self: Pin<&mut Koil>, dirs: &QString);
+
         /// Where `location` is on this computer, if it's a share written
         /// as a URL (`smb://host/share/path`), which it mounts first if it
         /// must (see `remote::share_path`), else `location` itself: `{
@@ -376,6 +394,8 @@ pub struct KoilRust {
     history: History,
     shown_history: Vec<Applied>,
     shown_steps: Vec<(usize, usize)>,
+    /// The recent folders, kept across sessions.
+    recent: Recent,
     /// Made on the first `watch`, None if it can't be.
     watcher: Option<DiskWatcher>,
     /// Counts the sizes of the dirs listed, when it's sorted by size, and
@@ -1407,6 +1427,33 @@ impl qobject::Koil {
         let rust = &mut *rust;
         let steps = picked_steps(&rust.shown_history, &rust.shown_steps, picked);
         rust.history.forget(&mut rust.koil, &steps);
+    }
+
+    fn visited(self: Pin<&mut Self>) {
+        let mut rust = self.rust_mut();
+        if let Some(dir) = recent::open_dir(&rust.koil) {
+            rust.recent.visit(&dir, recent::now());
+        }
+    }
+
+    fn recent_folders(self: Pin<&mut Self>, words: &QString, most: i32) -> QString {
+        let mut rust = self.rust_mut();
+        let (words, open) = (words.to_string(), recent::open_dir(&rust.koil));
+        let words: Vec<&str> = words.split_whitespace().collect();
+        let most = usize::try_from(most).unwrap_or(0);
+        let folders = rust.recent.folders();
+        to_json(&recent::listed(
+            folders,
+            &words,
+            open.as_deref(),
+            most,
+            recent::now(),
+        ))
+    }
+
+    fn forget_folders(self: Pin<&mut Self>, dirs: &QString) {
+        let dirs: Vec<String> = from_json(dirs);
+        self.rust_mut().recent.forget(&dirs);
     }
 
     fn mount(mut self: Pin<&mut Self>, location: &QString) -> QString {

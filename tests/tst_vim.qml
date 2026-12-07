@@ -3971,6 +3971,7 @@ TestCase {
             " r": "reveal",
             " o": "openInApp",
             " O": "openWith",
+            " j": "recent",
             " q": "shortcuts",
             " ,": "settings",
             "K": "info"
@@ -4019,6 +4020,18 @@ TestCase {
         compare(vim.message, "E481: No range allowed");
         keys(":openwit! x<CR>");
         compare(vim.message, "E492: Not an editor command: openwit! x");
+        compare(keyCommands.count, 4);
+        // :z is Space j, the recent folders, and takes the words to go to
+        // the best one that has them.
+        keyCommands.clear();
+        keys(":z<CR>:z koil<CR>:z  src  koil <CR>");
+        keys(" j");
+        compare(keyCommands.signalArguments.map(a => [a[0], a[1], a[2]]),
+            [["recent", 0, ""], ["recent", 0, "koil"], ["recent", 0, "src  koil"], ["recent", 0, ""]]);
+        keys(":2z<CR>");
+        compare(vim.message, "E481: No range allowed");
+        keys(":z! x<CR>");
+        compare(vim.message, "E492: Not an editor command: z! x");
         compare(keyCommands.count, 4);
         // In a file, Space Space saves, so :apply does, also after
         // :confirm, as Space a isn't a key there, nor is Space u.
@@ -7150,6 +7163,8 @@ TestCase {
         shows("ZZ", "Keys starting with z", "`ZZ`");
         shows("gS", "Surround", "`S`  `gS`");
         shows("enter", "The listing", "`Enter`");
+        shows("recent", "Recent folders");
+        shows("zoxide", "Recent folders");
         // A key no section is for, where it's written.
         shows("J", "Marked lines", "`c`  `p`  `J`");
         shows("Shift+Enter", "The listing", "`Shift+Enter`");

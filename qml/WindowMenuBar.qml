@@ -1,3 +1,5 @@
+pragma ComponentBehavior: Bound
+
 import QtQuick
 import QtQuick.Controls
 
@@ -11,6 +13,8 @@ MenuBar {
 
     Menu {
         title: qsTr("&File")
+
+        onAboutToShow: menus.app.loadRecentMenu()
 
         // Ctrl+Shift+N, as in VS Code: vim's Ctrl-N completes a word. Not
         // in the web version, whose page is its one window.
@@ -39,6 +43,30 @@ MenuBar {
             enabled: !menus.app.boxOpen
             shortcut: "Ctrl+Shift+O"
             onTriggered: menus.app.openFolderDialog()
+        }
+        // As on macOS (see MacMenuBar).
+        Menu {
+            id: recentMenu
+
+            title: qsTr("Open Re&cent")
+            enabled: !menus.app.boxOpen && menus.app.recentMenu.length > 0
+
+            Instantiator {
+                model: menus.app.recentMenu
+                delegate: MenuItem {
+                    required property var modelData
+
+                    text: modelData.path.replace(/&/g, "&&")
+                    onTriggered: menus.app.goToFolder(modelData.dir)
+                }
+                onObjectAdded: (index, object) => recentMenu.insertItem(index, object)
+                onObjectRemoved: (index, object) => recentMenu.removeItem(object)
+            }
+            MenuSeparator {}
+            Action {
+                text: qsTr("&More…")
+                onTriggered: menus.app.recentFolders("")
+            }
         }
         Action {
             text: menus.app.listing ? qsTr("&Update") : qsTr("&Save")

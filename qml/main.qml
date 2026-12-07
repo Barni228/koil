@@ -130,11 +130,19 @@ ApplicationWindow {
     // so [ goes back to where something was done, or a path was typed, not
     // through every dir on the way. `visitAt` is the one shown, and
     // `stepping` is set while [ or ] goes to one, which the location
-    // changing then doesn't add.
+    // changing then doesn't add. A visit is `counted` once it's a visit of
+    // a recent folder (see Koil.visited): one gone to, not walked to, and
+    // one walked to once something is done there (see usedHere). Not
+    // before `countVisits`, so not the dir a window opens with, unless it
+    // was asked for (see startUp).
     property var visits: []
     property int visitAt: -1
     property bool stepping: false
     property bool walking: false
+    property bool countVisits: false
+    // The recent folders File > Open Recent shows, as Koil.recentFolders
+    // gives them (see loadRecentMenu).
+    property var recentMenu: []
     // The listing's entry a file was opened from (with Enter), which `-`
     // goes back to; "" for a file opened otherwise.
     property string openedFrom: ""
@@ -251,6 +259,7 @@ ApplicationWindow {
             own(" o", qsTr("Open the entry in its default app (in a file, the file)")),
             own(" O", qsTr("Open the entry with an app picked from those that can (in a file, the file)")),
             own("K", qsTr("Show all about the entry: size, times, permissions… (in a file, the file)")),
+            own(" j", qsTr("Go to a folder you were in lately, picked from those you go to most")),
             own(" q", qsTr("List your shortcuts")),
             own(" ,", qsTr("Open Settings")),
             ...(web ? [own(" i", qsTr("Import files from your computer into the open dir"), listing),
@@ -338,6 +347,8 @@ ApplicationWindow {
     onLocationChanged: {
         if (!location)
             return;
+        // Without the one open now, and with its visit.
+        Qt.callLater(loadRecentMenu);
         pathHistory = pathHistory.filter(p => p !== location).concat([location]).slice(-100);
         if (stepping)
             return;
@@ -353,8 +364,12 @@ ApplicationWindow {
         const v = visits.filter((x, i) => i !== visitAt && x.path !== location);
         if (left && !passed && left.path !== location)
             v.push(left);
-        v.push(again ? Object.assign({}, again, { walked: false })
-                     : { path: location, spot: null, walked: walking, used: false });
+        // Gone to, not walked to: a visit of a recent folder, also again.
+        const jumped = !walking && countVisits;
+        if (jumped)
+            koil.visited();
+        v.push(again ? Object.assign({}, again, { walked: false, counted: again.counted || jumped })
+                     : { path: location, spot: null, walked: walking, used: false, counted: jumped });
         visits = v.slice(-100);
         visitAt = visits.length - 1;
     }
@@ -815,10 +830,17 @@ ApplicationWindow {
     // Something was done in the location shown, so [ and ] stop at it (see
     // `visits`): its listing edited, a file opened from it, an entry
     // yanked, marked or looked at (K, Space r, Space o), a shell command
-    // run, changes applied or undone.
+    // run, changes applied or undone. So it's a visit of a recent folder,
+    // if it wasn't yet (one walked to, or the one a window opened with).
     function usedHere() {
-        if (visitAt >= 0 && !visits[visitAt].used)
-            setVisit(visitAt, { used: true });
+        if (visitAt < 0)
+            return;
+        const v = visits[visitAt];
+        const count = !v.counted && countVisits;
+        if (count)
+            koil.visited();
+        if (!v.used || count)
+            setVisit(visitAt, { used: true, counted: v.counted || count });
     }
 
     // updateListing for Enter on a dir and `-`, which walk from a dir to
@@ -836,6 +858,84 @@ ApplicationWindow {
         visits = visits.filter((v, j) => j !== i);
         if (visitAt > i)
             visitAt--;
+    }
+
+    // Space j and :z: lists the recent folders (see Koil.recentFolders),
+    // best first, but the one open, to go to one (Enter on it, see
+    // goToFolder), or forget them (d the picked ones, D the cursor's); y
+    // with several picked opens each in a window of its own. With `words`
+    // (:z koil), goes to the best of them that has those, at once, as
+    // zoxide's z does. `again` is ConfirmDialog.ask's, after a forget.
+    function recentFolders(words, again) {
+        const found = JSON.parse(koil.recentFolders(words || "", words ? 1 : 0));
+        if (words) {
+            if (found.length)
+                goToFolder(found[0].dir);
+            else
+                vim.showError("No recent folder matches “" + words.trim() + "”");
+            return;
+        }
+        if (!found.length) {
+            // The forget says what it did.
+            if (!again)
+                vim.showError("No recent folders yet");
+            return;
+        }
+        // The dir it's in dimmed, so its name stands out.
+        const lines = found.map(f => {
+            const name = f.path.lastIndexOf("/") + 1;
+            return { text: f.path, picked: false, lead: { length: name < f.path.length ? name : 0, color: theme.dim } };
+        });
+        const question = count => !count ? "Go to a recent folder, or forget it"
+            : count === 1 ? "Go to the picked folder?"
+            : web ? "Go to the first of the " + count + " picked folders?"
+            : "Open the " + count + " picked folders, each in a window of its own?";
+        confirmDialog.ask(question, lines, picked => {
+            for (const i of picked.slice(1))
+                newWindow(found[i].dir);
+            goToFolder(found[picked[0]].dir);
+        }, null, null, {
+            yes: "Open",
+            cancel: true,
+            showRow: true,
+            current: true,
+            cut: true,
+            again: again,
+            extra: { label: "Forget", key: Qt.Key_D, action: picked => forgetFolders(picked.map(i => found[i])) }
+        });
+    }
+
+    // Goes to the recent folder `dir`, as :e goes to a dir: unsaved changes
+    // are asked about first, and vim then edits the listing, from the path
+    // field too. One that isn't a dir any more is forgotten, as [ drops a
+    // visit that can't be opened.
+    function goToFolder(dir) {
+        askToSave(() => {
+            if (openFolder(dir)) {
+                activate(editorView);
+            } else if (!doc.isDir(dir)) {
+                koil.forgetFolders(JSON.stringify([dir]));
+                loadRecentMenu();
+            }
+        });
+    }
+
+    // Forget in recentFolders: forgets the recent folders `folders` (as
+    // Koil.recentFolders gives them), then lists the rest again.
+    function forgetFolders(folders) {
+        koil.forgetFolders(JSON.stringify(folders.map(f => f.dir)));
+        vim.showMessage(folders.length === 1 ? "“" + folders[0].path + "” forgotten"
+            : folders.length + " recent folders forgotten");
+        loadRecentMenu();
+        recentFolders("", true);
+    }
+
+    // The recent folders File > Open Recent shows: as the location changes
+    // (the one open isn't), and as the File menu opens, as another window
+    // may have added some, or forgotten them. Not only then: macOS's Help
+    // menu searches the menus without opening them.
+    function loadRecentMenu() {
+        recentMenu = JSON.parse(koil.recentFolders("", 10));
     }
 
     // Shows what changed on disk in the listing (see Koil.sync), keeping the
@@ -1103,6 +1203,7 @@ ApplicationWindow {
             shell: () => bangLines(count),
             shortcuts: () => openShortcuts(true),
             settings: () => openSettings(true),
+            recent: () => recentFolders(arg),
             importFiles: () => importFiles(false),
             importFolder: () => importFiles(true),
             export: () => exportEntry(arg)
@@ -2586,8 +2687,9 @@ ApplicationWindow {
     // same :set options in use (see startUp). Each is a Koil of its own
     // from then on (its listing and changes, file, scratchpad, registers,
     // :set options), but for the saved settings, which they share (see
-    // changeSetting).
-    function newWindow() {
+    // changeSetting). With `dir`, listing that dir instead (recent folders
+    // picked together, see recentFolders).
+    function newWindow(dir) {
         if (web)
             return;
         // In the scratchpad over a file, it's kept there (see showScratch).
@@ -2595,8 +2697,9 @@ ApplicationWindow {
         const options = {};
         for (const o of vim.options)
             options[o.property] = vim[o.property];
-        system.openWindow(root, JSON.stringify({ path: location || file, reveal: !location && file !== "",
-            options: options }));
+        // A recent folder, `dir`, is gone to, a visit of it (see startUp).
+        system.openWindow(root, JSON.stringify(dir ? { path: dir, reveal: false, options: options, jump: true }
+            : { path: location || file, reveal: !location && file !== "", options: options }));
     }
 
     // Has the command line of the request `start` (see startWith) wait for
@@ -3356,6 +3459,7 @@ ApplicationWindow {
             " O": "openWith",
             " q": "shortcuts",
             " ,": "settings",
+            " j": "recent",
             "K": "info",
             "-": "parent",
             "[": "goBack",
@@ -3377,6 +3481,7 @@ ApplicationWindow {
             "  ": "save",
             " q": "shortcuts",
             " ,": "settings",
+            " j": "recent",
             "!": "shell"
         }, root.filePath ? {
             " r": "reveal",
@@ -3983,6 +4088,11 @@ ApplicationWindow {
         // be is left out, as reading it again would connect again, and the
         // status line says why after.
         const given = s.path || "";
+        // What the command line (or Open in Koil) asked for is a visit of a
+        // recent folder, and a folder a window was opened for (see
+        // recentFolders), but not Start in, nor where a new window copies
+        // (see newWindow), until something is done there (see usedHere).
+        countVisits = given !== "" && (!s.options || s.jump === true);
         const arg = given && reach(given);
         const unreached = arg === null ? vim.message : "";
         const start = arg || doc.startDir(settings.startDir);
@@ -4054,6 +4164,7 @@ ApplicationWindow {
     // keys (`-c 'set sort=size'`, `-c 'norm G'`) apply to it, and Koil
     // needn't have an option for each.
     function shown(line, commands) {
+        countVisits = true;
         goToLine(line ?? -1);
         vim.runCommands(commands || [], "-c");
     }

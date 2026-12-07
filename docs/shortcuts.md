@@ -217,3 +217,13 @@
   the one shown while a window with none (Settings, Shortcuts, the help's)
   is. Qt titles the PreferencesRole item "Preferences..."; a `QTranslator`
   for the `MAC_APPLICATION_MENU` context renames it to "Settings…".
+  File > Open Recent is a submenu of the first ten recent folders (see
+  Recent folders), then More…, the list: an `Instantiator` of main.qml's
+  `recentMenu` puts an item in for each (`insertItem`, `removeItem`, as
+  Qt's docs make a recent files menu), with a `&` doubled, which both
+  menus would read as a mnemonic's. `loadRecentMenu` reads them as the
+  File menu opens (`aboutToShow`), with what other windows and Koils
+  added, but also as the location changes (the one open is left out),
+  as macOS's Help menu searches the menus without opening them. While
+  there are none, or a box is open, the submenu is off (a Controls
+  `Menu`'s `enabled` is the item's that opens it).

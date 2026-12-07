@@ -1,3 +1,5 @@
+pragma ComponentBehavior: Bound
+
 import QtQuick
 import Qt.labs.platform as Platform
 
@@ -15,6 +17,8 @@ Platform.MenuBar {
 
     Platform.Menu {
         title: qsTr("File")
+
+        onAboutToShow: menus.app.loadRecentMenu()
 
         Platform.MenuItem {
             text: qsTr("New Window")
@@ -34,6 +38,32 @@ Platform.MenuBar {
             enabled: !menus.app.boxOpen
             shortcut: "Ctrl+Shift+O"
             onTriggered: menus.app.openFolderDialog()
+        }
+        // The recent folders, best first (see main.qml's recentFolders),
+        // read again as the File menu opens. More… lists them all.
+        Platform.Menu {
+            id: recentMenu
+
+            title: qsTr("Open Recent")
+            enabled: !menus.app.boxOpen && menus.app.recentMenu.length > 0
+
+            Instantiator {
+                model: menus.app.recentMenu
+                delegate: Platform.MenuItem {
+                    required property var modelData
+
+                    // A `&` alone would be read as a mnemonic's.
+                    text: modelData.path.replace(/&/g, "&&")
+                    onTriggered: menus.app.goToFolder(modelData.dir)
+                }
+                onObjectAdded: (index, object) => recentMenu.insertItem(index, object)
+                onObjectRemoved: (index, object) => recentMenu.removeItem(object)
+            }
+            Platform.MenuSeparator {}
+            Platform.MenuItem {
+                text: qsTr("More…")
+                onTriggered: menus.app.recentFolders("")
+            }
         }
         // In the listing, Cmd+S updates; applying is its own item,
         // which always asks first, as Space a does.

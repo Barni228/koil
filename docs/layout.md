@@ -32,8 +32,12 @@
   lines (`links_on_lines`). Its tests (`src/listing/tests.rs`) use a temp
   dir.
 - `src/history.rs`: `History`, the undo history kept in a file across
-  sessions (see Undo history). Its tests (`src/history/tests.rs`) use a
-  temp dir.
+  sessions (see Undo history), and where Koil keeps its data
+  (`data_dir`). Its tests (`src/history/tests.rs`) use a temp dir.
+- `src/recent.rs`: `Recent`, the recent folders kept in a file across
+  sessions, how they rank (`visit`, `score`, `ranked`) and which `:z`
+  goes to (`matches`, `listed`; see Recent folders). Its tests
+  (`src/recent/tests.rs`) take lists and use a temp dir.
 - `src/info.rs`: what `K` shows of an entry (`read`, then `Entry::show`
   with a dir's size as `Sizes` knows it then; see Info). Its tests
   (`src/info/tests.rs`) use a temp dir.
@@ -71,7 +75,9 @@
   It also watches the disk (`watch`, `changedOnDisk`; see Changes on disk),
   counts dirs' sizes (`sizes`, `dirSizes`; see Sorting), applies and
   reads a share's folder on a thread of its own (`waiting`, `with_koil`;
-  see Waiting), and mounts a share (`mount`, see Shares).
+  see Waiting), mounts a share (`mount`, see Shares), and keeps the
+  recent folders (`visited`, `recentFolders`, `forgetFolders`; see
+  Recent folders).
 - `src/document.rs`: `Document` (QML element): reading and writing files,
   watching the one shown (`watchFile`, see Files changed on disk), the
   scratchpad's file (`writeScratchpad`, see Shell commands), the files

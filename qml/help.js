@@ -92,6 +92,8 @@ function sections(help) {
                     + "to: the dir you leave and the new one go after them, so `[` still reaches each "
                     + "dir, once. In a file or the "
                     + "scratchpad, `[` goes back as `-` does."],
+                ["`Space j`  `:z`", "Go to a folder you were in lately, picked from a list, or with `:z "
+                    + "words`, the best one that has them (see `:h recent`)."],
                 ["`_`", "The scratchpad (from a file too): text of your own, never saved, kept as you left "
                     + "it until its window closes. `_` or `-` there goes back to where you were, a file with its "
                     + "unsaved changes. In a command, `%` is a file of its text (`!wc -w`), and `<cfile>` "
@@ -275,7 +277,8 @@ function sections(help) {
                     + "clears it (`d` the picked ones). Its other keys are any list's: see `:h pick`."],
                 ["`:apply`  `:open` …", "Each key starting with `Space`, and `K`, is a command too, for a "
                     + "shortcut or `koil -c` to say what it does: `:apply`, `:confirm apply`, `:undolist`, "
-                    + "`:reveal`, `:open`, `:openwith`, `:shortcuts`, `:settings` and `:info` (see `:h space`)."],
+                    + "`:reveal`, `:open`, `:openwith`, `:z`, `:shortcuts`, `:settings` and `:info` (see "
+                    + "`:h space`)."],
                 ["`:norm keys`", "Press keys, as a macro does, like `:norm gss` (keys such as `<CR>` and `<Esc>` "
                     + "written as in a shortcut: see `:h keynames`). With a range, on each line, from its start (`:%norm A;`). "
                     + "`:norm!` leaves your shortcuts out."],
@@ -699,8 +702,8 @@ function sections(help) {
             title: "Keys starting with Space",
             tags: ["space", "<space>", "leader", "undolist", "undol", ":settings", ":sett"],
             intro: "Koil's own, in the listing and the path field. In a file, `Space Space` saves, `Space r`, "
-                + "`Space o` and `Space O` take the file, and `Space q` and `Space ,` work everywhere, `Space q` in "
-                + "visual mode too. Each is "
+                + "`Space o` and `Space O` take the file, and `Space j`, `Space q` and `Space ,` work everywhere, "
+                + "`Space q` in visual mode too. Each is "
                 + "a command too, which does the same wherever the keys do something (`:apply` in a file "
                 + "saves), so a shortcut or `koil -c` can say what it does: `koil ~/src -c undolist`.",
             rows: [
@@ -713,6 +716,8 @@ function sections(help) {
                 ["`Space o`  `:open`", "Open the entry on the line (in a file, the file) in its default app."],
                 ["`Space O`  `:openwith`", "Open it with an app picked from those that can, or with "
                     + "`:openwith app`, the app of that name, listed or not (see `:h openwith`)."],
+                ["`Space j`  `:z`", "Go to a recent folder, picked from those you go to most, or with `:z "
+                    + "words`, the best one that has them (see `:h recent`)."],
                 ["`Space q`  `:shortcuts`", "List your shortcuts, and the built-in ones (see `:h shortcuts`)."],
                 ["`Space ,`  `:settings`", "Open Settings, as `" + cmdKey + ",` does. `:settings fs=15` sets "
                     + "one (see `:h settings`)."],
@@ -831,6 +836,25 @@ function sections(help) {
             ]
         },
         {
+            title: "Recent folders",
+            tags: ["recent", "recents", "recent folders", "open recent", "zoxide", "frecency", "jump"],
+            intro: "The folders you stopped in, from every session and window: those you went to (typing "
+                + "the path, `:e`, a recent folder, Open Folder), and those you did something in (as for "
+                + "`[`), but not those you only passed with `Enter` or `-`, nor the home dir. They rank as "
+                + "zoxide ranks them: by how often, and how lately, you were there.",
+            rows: [
+                ["`Space j`  `:z`", "List them, best first, from anywhere: `Enter` goes to the one the cursor "
+                    + "is on, `/` searches them, and `D` forgets it, `d` the picked ones (see `:h pick`)."
+                    + (web ? "" : " `y` with several picked opens each in a window of its own.")],
+                ["`:z koil`", "Go to the best one with `koil` in its name at once, as zoxide's `z` does. "
+                    + "With more words, each is in its path after the one before, and the last in its name "
+                    + "(`:z src ko`). Case counts only with an uppercase letter. Not the one you're in, so "
+                    + "`:z koil` again goes to the next."],
+                ["Open Recent", "In the File menu: the first ten, and More…, the list."]
+            ],
+            note: "One that can't be found any more is forgotten when you go to it."
+        },
+        {
             title: "Files in the browser",
             tags: ["web", "import", "imp", ":import", ":imp", "export", "exp", ":export", ":exp", "upload",
                 "download", "zip", "storage", "trash", "emptytrash", ":emptytrash", "drop", "tabs"],
@@ -899,7 +923,9 @@ function sections(help) {
                 + "changes, and there's no `d` or `u`. Every list to pick from has the keys that move, pick, "
                 + "select and search, and `Y`: the shortcuts to export too (see `:h shortcuts`), and `:reg`'s "
                 + "registers, where `y` and `Y` paste, `d` and `D` clear, and `Enter` with none picked "
-                + "pastes the one the cursor is on."
+                + "pastes the one the cursor is on. So do `Space j`'s recent folders, where `Enter` goes to "
+                + "the one the cursor is on" + (web ? "" : ", `y` with several picked opens each in a window "
+                    + "of its own,") + " and `d` and `D` forget them."
         }
     ];
 }

@@ -247,7 +247,9 @@
   was given on the command line, read from disk, so the window's changes
   aren't in it; with no listing shown (a file opened at startup), the
   file's dir, on it, as `-r` does (the scratchpad keeps a file it's over
-  in `scratchFromFile`); with neither, Start in. Each window is then a
+  in `scratchFromFile`); with neither, Start in. Recent folders picked
+  together open the same way, each listing its own (`newWindow(dir)`,
+  with `jump`, so it counts as a visit: see Recent folders). Each window is then a
   Koil of its own, as another Koil running would be: its listing and its
   changes, file, scratchpad (and that file), registers (the clipboard's
   `session` is the Vim's, so lines pasted from another window are new

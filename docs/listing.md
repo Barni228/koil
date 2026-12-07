@@ -160,6 +160,58 @@
   none; Karabiner's EventViewer sees them as the HID's `ac_back` and
   `ac_forward`), so there they do nothing, as in every app: reading them
   from the HID device would need Input Monitoring.
+- **Recent folders** (recent.rs, `recentFolders` in main.qml; `:h
+  recent`): the dirs the user stopped in, from every session and window,
+  best first, to go back to from anywhere: `Space j` (everywhere, as
+  `Space q`) lists them, `:z words` goes to the best that has them, and
+  File > Open Recent has the first ten (see Menus). A visit counts
+  (`Koil.visited`, a visit's `counted`) for a stop of Back and forward,
+  once each time it's reached: gone to, not walked to (in
+  `onLocationChanged`, `walking` off: the path field, `:e`, Open Folder,
+  a drop, a recent folder, Open in Koil), again each time, as zoxide
+  counts each `cd`; walked to (Enter on a dir, `-`), once something is
+  done there (`usedHere`), as one only walked through was no stop.
+  `[` and `]` add none (`stepping`): they go back to a visit counted
+  already. Nor does the dir a window opens with (`countVisits` is off
+  until `shown`), unless it was asked for: the command line's, Open in
+  Koil's, or a recent folder's new window (`jump`), but not Start in,
+  nor what Cmd+N copies (`options` without `jump`), which would count at
+  every launch and window; something done there counts it, as for one
+  walked to. Not a pattern (typed for once), the drives, a path that
+  isn't Unicode (which QML can't hold), nor the home dir (`open_dir`),
+  which `~` reaches as quickly (zoxide leaves it out too). They rank as
+  zoxide's do: a visit adds 1 to the folder's rank, and its score is
+  that times 4 if its last visit was in the last hour, 2 in the last day,
+  a half in the last week, else a quarter (`score`), a tie going to the
+  one visited last. Past `MAX_TOTAL` (1,000, where zoxide has 10,000:
+  Koil's stops are fewer than a shell's `cd`s), the ranks are cut to 90%
+  of it, and those under 1 go, so the old ones fade. They're kept in
+  `recent.json`, beside the undo history's file (`data_dir`), as `{ path,
+  rank, last }`, `path` absolute with `/`: each visit and forget reads it,
+  changes it and writes it at once (through a file of its own, as the
+  undo history's), and the list reads it, so every Koil and window adds
+  to one list. One that can't be read is taken as it was read last. Two
+  Koils that write at the same moment can lose a visit, which a rank
+  doesn't miss, so it isn't merged as the undo history is (which mustn't
+  lose an apply). The list is a question with lines to pick from, as
+  `:reg`'s (see Registers' list): best first, but not the dir open,
+  which there's no going to, each the path as shown, with `~`, its dir
+  dimmed (`lead`), so the name stands out, on one line (`cut`). Enter
+  (Yes, with `current`) goes to the one the cursor is on; with several
+  picked, `y` opens each but the first in a window of its own
+  (`newWindow(dir)`; on the web, which has one window, only the first,
+  as the question says), and `d` and `D` (Forget, `extra`) forget them,
+  for other Koils too, and the rest are asked again (`again`). `:z
+  words` goes to the best that has each word, one after the other, the
+  last one's last part in its name (`matches`, as zoxide's `z`: `:z src`
+  doesn't go to every dir under a `src`), smart case, and not the dir
+  open, so `:z koil` again goes to the next one; none is an error, which
+  stops a macro. Going to one (`goToFolder`) is `:e`'s for a dir: unsaved
+  changes asked about first, `openFolder`, then vim in the listing; a
+  jump for `[`. One that isn't a dir any more is forgotten once it can't
+  be opened (`doc.isDir`), as `[` drops a visit: they aren't checked as
+  they're listed, as a stat blocks while a share's server is paused (see
+  Shares).
 - **Completion** (Completion in Vim.qml, `listing::complete`, koil-core's
   `Koil::complete`): Tab while typing in the path field (`vim.completer`,
   set only there) completes the dir being written, like a shell. koil-core
@@ -339,10 +391,12 @@
   takes it, `linkTargetAt`, see Scratchpad). `Space q` lists the user's shortcuts
   (see Shortcuts) everywhere, in visual mode too (`visualCommandKeys`), so
   the list can run one on the selection, and `Space ,` opens Settings
-  everywhere (normal mode only). Each Space key is an Ex command
+  and `Space j` lists the recent folders (see Recent folders) everywhere
+  (normal mode only). Each Space key is an Ex command
   too (in `exCommands`, `Vim.commandKey`), so a shortcut or `-c` can say
   what it does: `:apply` (`:ap`, Space Space), `:confirm apply` (Space a),
   `:undolist` (`:undol`, Space u), `:reveal` (`:rev`), `:open` (`:o`),
+  `:z` (Space j, which takes words: see Recent folders),
   `:shortcuts` (`:sho`), `:settings` (`:sett`, as `:se` is `:set`; with
   arguments, `:set` for the saved settings: see Settings), and
   `K`'s, `:info` (`:inf`). It looks its keys
@@ -351,8 +405,8 @@
   do where vim is (`:apply` in a file saves, and so does `:confirm apply`,
   as Space a isn't a key there), and where they aren't keys it's an error
   ("`:undolist` does nothing here"), which stops a macro or `-c`. They
-  take no argument and no range, so not from visual mode, where `:` types
-  one. A new Space key gets a command with it. Where Koil's keys aren't
+  take no argument (but `:openwith`'s app and `:z`'s words) and no range,
+  so not from visual mode, where `:` types one. A new Space key gets a command with it. Where Koil's keys aren't
   keys (Space u in a file), or are only normal mode's (Space r in visual
   mode), typing them is an error that says so (see Unknown keys).
   They're only matched at the start of a normal-mode command (so `d-` and

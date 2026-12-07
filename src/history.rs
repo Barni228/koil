@@ -151,7 +151,7 @@ fn write(path: &Path, history: &[Applied]) -> io::Result<()> {
 /// Where Koil keeps its data: `~/Library/Application Support/Koil` on
 /// macOS, `%APPDATA%\Koil` on Windows, else `$XDG_DATA_HOME/koil` or
 /// `~/.local/share/koil`.
-fn data_dir() -> Option<PathBuf> {
+pub fn data_dir() -> Option<PathBuf> {
     if cfg!(target_os = "macos") {
         let home = std::env::home_dir()?;
         Some(home.join("Library/Application Support/Koil"))
