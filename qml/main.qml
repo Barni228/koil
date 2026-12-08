@@ -3499,7 +3499,9 @@ ApplicationWindow {
         singleLine: root.activeView === pathView
         // Tab while typing in the path field completes the dir being
         // written (see Koil.complete).
-        completer: root.listing && root.activeView === pathView ? (line, cursor) => JSON.parse(koil.complete(line, cursor)) : null
+        completer: root.listing && root.activeView === pathView ? (line, cursor) => JSON.parse(koil.complete(line, cursor, false)) : null
+        // And :e's path, files too, from anywhere.
+        pathCompleter: (line, cursor) => JSON.parse(koil.complete(line, cursor, true))
         // Ctrl-N and Ctrl-P complete words from the other buffers too, after
         // this one's (see Word completion): the path field or the editor,
         // whichever vim isn't in, then the scratchpad if it isn't shown, or
@@ -3603,6 +3605,8 @@ ApplicationWindow {
         savedSettings: savedOptions
         // The user's, which are on and have keys, everywhere.
         shortcuts: root.shortcuts.filter(s => s.enabled && s.keys && s.macro).map(root.vimShortcut)
+        // What Tab completes after :h.
+        helpTopics: help.topics
 
         onFontFamiliesNeeded: root.loadFontFamilies()
         onWriteRequested: (quit, confirm) => root.save(quit, confirm)
@@ -4021,6 +4025,13 @@ ApplicationWindow {
         theme: theme
         waiting: koil.waiting
         stoppable: koil.stoppable
+    }
+
+    // What Tab can complete in the command line, once it shows the options.
+    CompletionList {
+        editor: editorView
+        statusLine: statusLine
+        theme: theme
     }
 
     PathDialog {

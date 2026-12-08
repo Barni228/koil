@@ -459,6 +459,43 @@
   styled text runs spaces together; the cursor block is measured on the
   plain text, which is as wide in a font of one width. A new command goes
   in `exCommands`, which both `runEx` and the colors read.
+- **Command-line completion** (Command-line completion in Vim.qml,
+  `commandLineCompletions`): Tab in a `:` command completes the word
+  before the cursor, reading the line as `commandLineParts` does: a
+  command's name (after a range, and after `:confirm`) to its full name
+  (`exCommands`' `full`, `commandNames`: not one of Koil's keys that
+  does nothing here, `keys` not in `commandKeys`, as `commandKey` would
+  fail; and `substitute`, `global`, `vglobal`); after `:set` and
+  `:settings`, an option's name (`optionsFor`, so `:set` doesn't offer
+  `theme` nor `:settings` `hidden`), matched by its short name too
+  (`fs` is `fontsize`), with `no` and `inv` before one that's on or off,
+  and after its `=`, one of its `values`, a font (`fontFamilies`,
+  loaded first), or else, with nothing written, what it is now (saved,
+  for `:settings`), as vim's Tab puts it in, with `\` before blanks and
+  backslashes, as `setOptions` reads them; after `:h`, a topic
+  (`vim.helpTopics`, `HelpPanel.topics`: the sections' tags, sorted,
+  each once); after `:syntax`, `on` and `off`; after `:e` and `:sav`, the
+  path, as the path field's Tab completes it but to files too
+  (`vim.pathCompleter`, `Koil.complete` with `files`, koil-core's
+  `Koil::complete_with_files`: see Completion), each with its icon, as
+  in the listing. As the path field's Tab
+  does (see Completion, `completionsOf`: those that start with it, or
+  else have its characters in order, smart case), it fills in the only
+  one, or the longest start they share, and once that adds nothing it
+  shows them (`commandCompletion`, drawn by a `CompletionList` given the
+  `statusLine`, a name a row in its part's color, or a path's with its
+  icon, a dir's in the dirs' color, its names lined up
+  with the word, `StatusLine.commandCell`, and over the status line, as
+  there's no room under it): Tab and Shift+Tab, Down and Up, Ctrl-N and
+  Ctrl-P go through them, Enter takes one (then another runs the
+  command), Esc closes them and leaves the line open, typing and
+  Backspace narrow them and go on to the next word's (a blank after
+  `:set wrap` shows the options again), but not to one that's just what's
+  written, so Enter then runs it, and other keys close them first.
+  Editing the line otherwise, or moving its cursor, closes them
+  (`onCommandLineChanged`, `onCommandCursorChanged`: completing sets them
+  after its edit). Where it completes nothing (a search, a `:s` or
+  `:g`'s pattern, a shell command), Tab is typed, as before.
 - **Find bar**: moving to a match moves vim's cursor to its start
   (`vim.jumpTo`, which leaves visual mode and breaks an insert); it doesn't
   select it. Its regex option (`useRegex`) is on at first, so Find's seed

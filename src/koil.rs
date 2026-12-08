@@ -127,9 +127,10 @@ pub mod qobject {
         fn path_syntax(self: &Koil, line: &QString) -> QString;
 
         /// What Tab completes in the path field `line` at `cursor`, as
-        /// `listing::Completion`.
+        /// `listing::Completion`; with `files`, the files too (`:e`'s
+        /// path).
         #[qinvokable]
-        fn complete(self: Pin<&mut Koil>, line: &QString, cursor: i32) -> QString;
+        fn complete(self: Pin<&mut Koil>, line: &QString, cursor: i32, files: bool) -> QString;
 
         /// The warnings and errors in the listing `text`, whose icons hide
         /// `hidden` (JSON, as vim keeps it), as a list of `listing::Problem`.
@@ -973,16 +974,18 @@ impl qobject::Koil {
         ))
     }
 
-    fn complete(mut self: Pin<&mut Self>, line: &QString, cursor: i32) -> QString {
+    fn complete(mut self: Pin<&mut Self>, line: &QString, cursor: i32, files: bool) -> QString {
         let (line, settings) = (line.to_string(), self.settings());
         let cursor = usize::try_from(cursor).unwrap_or(0);
         if !self.reads_remote(&[line.trim()]) {
-            return to_json(&listing::complete(&self.koil, &line, cursor, &settings));
+            return to_json(&listing::complete(
+                &self.koil, &line, cursor, &settings, files,
+            ));
         }
         // On a clone, which it changes nothing of.
         let koil = self.koil.clone();
         let completion = self.as_mut().in_work("Reading", true, move || {
-            listing::complete(&koil, &line, cursor, &settings)
+            listing::complete(&koil, &line, cursor, &settings, files)
         });
         to_json(&completion.unwrap_or_default())
     }

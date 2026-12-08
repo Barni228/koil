@@ -53,6 +53,10 @@ ModalBox {
 
     // What it says, section by section (see help.js).
     readonly property var sections: Help.sections(help)
+    // Every :h topic (the sections' tags), in order, each once: what Tab
+    // completes after :h (see Vim.helpTopics).
+    readonly property var topics: sections.reduce((all, s) => all.concat(s.tags), []).sort()
+        .filter((t, i, all) => i === 0 || t !== all[i - 1])
 
     // Where :h `topic` goes: its section and its row of that key if it
     // has one (`:h gs`), or else the first row of that key (`:h zs`; -1

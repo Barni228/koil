@@ -1790,6 +1790,66 @@ TestCase {
         vim.number = vim.defaultNumber;
     }
 
+    // Tab in a : command completes a command's name, :set's options (by
+    // their short names too, after no) and their values, and :h's topics,
+    // as the path field's Tab does: what they all start with, then the
+    // options, which typing narrows. Where there's nothing to complete
+    // (a search, a :s's pattern), Tab is typed.
+    function test_commandLineCompletion() {
+        load("a");
+        const names = () => vim.commandCompletion ? vim.commandCompletion.options.map(o => o.name) : null;
+        keys(":se<Tab>");
+        compare(vim.commandLine, ":set");
+        keys("<Tab>");
+        compare(names(), ["set", "settings"]);
+        compare(vim.commandCompletion.options[0].kind, "command");
+        keys("<Tab><CR>");
+        compare(vim.commandLine, ":settings");
+        compare(names(), null);
+        keys("<Esc>:set fs<Tab>");
+        compare(vim.commandLine, ":set fontsize");
+        keys(" nowr<Tab> sort=n<Tab>");
+        compare(vim.commandLine, ":set fontsize nowrap sort=na");
+        keys("<Tab>");
+        compare(names(), ["name", "natural"]);
+        keys("t");
+        compare(names(), ["natural"]);
+        // Esc closes them, but not the command line.
+        keys("<Esc>");
+        compare(names(), null);
+        compare(vim.commandLine, ":set fontsize nowrap sort=nat");
+        // What a value is now, once nothing is written after its =.
+        keys("<Esc>:set fs=<Tab>");
+        compare(vim.commandLine, ":set fs=" + vim.fontSize);
+        // Koil's commands only where they're keys.
+        keys("<Esc>:undo<Tab>");
+        compare(vim.commandLine, ":undo");
+        vim.commandKeys = { " u": "undoList" };
+        keys("<Tab>");
+        compare(vim.commandLine, ":undolist");
+        vim.commandKeys = {};
+        vim.helpTopics = ["visual", "visualwhitespace", "vws"];
+        keys("<Esc>:h vis<Tab>");
+        compare(vim.commandLine, ":h visual");
+        keys("<Tab>");
+        compare(names(), ["visual", "visualwhitespace"]);
+        vim.helpTopics = [];
+        // :e's path, as pathCompleter (Koil's) gives it, from where it starts.
+        vim.pathCompleter = (line, cursor) => line === "src/m"
+            ? { start: 4, fill: "main.rs", options: [{ name: "main.rs", icon: "x" }] }
+            : { start: 0, fill: "", options: [{ name: "script", icon: "x" }, { name: "src/", icon: "x" }] };
+        keys("<Esc><Esc>:e src/m<Tab>");
+        compare(vim.commandLine, ":e src/main.rs");
+        keys("<Esc>:e! s<Tab>");
+        compare(names(), ["script", "src/"]);
+        vim.pathCompleter = null;
+        keys("<Esc><Esc>/a<Tab>");
+        compare(vim.commandLine, "/a\t");
+        keys("<Esc>:s/a<Tab>");
+        compare(vim.commandLine, ":s/a\t");
+        keys("<Esc>");
+    }
+
     // :set syntax, and vim's :syntax on and off.
     function test_syntax() {
         load("a");

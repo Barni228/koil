@@ -154,11 +154,24 @@ QtObject {
     // options } (see listing::Completion), each option { name, icon,
     // colors } to write from `start` to the cursor. Null elsewhere.
     property var completer: null
+    // Where Tab completes :e's and :sav's path in the command line (see
+    // Command-line completion): a function like `completer`, whose
+    // options are files too (names without a `/`). Null where there's
+    // none.
+    property var pathCompleter: null
     // The options Tab shows once it can't fill in more, as { start,
     // options, index } (the picked one), or null. Moving the cursor (or
     // leaving insert mode) closes them. Ctrl-N and Ctrl-P's words too,
     // with `words` (see Word completion).
     property var completion: null
+    // The options Tab shows in the command line once it can't fill in more
+    // (see Command-line completion), as { start, options, index }, each
+    // option { name, kind } (its color, as commandLineParts' kinds), or
+    // null. Editing the line or moving its cursor otherwise closes them.
+    property var commandCompletion: null
+    // The :help topics, which Tab completes after :h (main.qml's, from
+    // help.js), in order, each once.
+    property var helpTopics: []
     // The texts of the other buffers, whose words Ctrl-N and Ctrl-P
     // complete from after this one's: a function that gives them, or null
     // for none (see Word completion).
@@ -533,6 +546,8 @@ QtObject {
     }
 
     onCommandLineChanged: {
+        // Completing shows them again after its edit.
+        commandCompletion = null;
         previewSubstitute();
         previewSearch();
         if (commandLine === "") {
@@ -544,6 +559,7 @@ QtObject {
     // after it moves the cursor).
     onCursorChanged: completion = null
     onModeChanged: completion = null
+    onCommandCursorChanged: commandCompletion = null
     onLineHistoryChanged: lineBrowse = null
 
     // ---- Entry points ------------------------------------------------------
@@ -1494,6 +1510,8 @@ QtObject {
         // Not a modifier alone, which Cmd+C starts with.
         if (tok !== null)
             commandAnchor = -1;
+        if (commandCompletion && commandCompletionKey(tok))
+            return true;
         if (tok === "<Up>" || tok === "<Down>") {
             browseHistory(tok === "<Up>" ? -1 : 1);
             return true;
@@ -1541,7 +1559,8 @@ QtObject {
         } else if (tok === "<C-w>") {
             editCommandLine(commandWordStart(c), c, "");
         } else if (tok === "<Tab>") {
-            editCommandLine(c, c, "\t");
+            if (!completeCommandLine())
+                editCommandLine(c, c, "\t");
         } else if (tok !== null && !isSpecial(tok)) {
             editCommandLine(c, c, tok);
         }
@@ -7097,61 +7116,69 @@ QtObject {
     // those that take one) is one of, whether it `takesArg` and
     // `takesRange`, and what it does, given the argument, the name,
     // whether :confirm runs it and the range (see exRange). The command
-    // line colors their names (see commandLineParts).
+    // line colors their names (see commandLineParts), and Tab completes
+    // them to their `full` names, but for those of Koil's `keys` that do
+    // nothing here (see commandNames).
     function exCommands() {
         return [
-            { names: /^w(?:rite)?$/, run: () => outside(() => writeRequested(false, false)) },
-            { names: /^(?:wq!?|x!?|xit|exit)$/, run: () => outside(() => writeRequested(true, false)) },
-            { names: /^q(?:a|uit|all)?$/,
+            { names: /^w(?:rite)?$/, full: ["write"], run: () => outside(() => writeRequested(false, false)) },
+            { names: /^(?:wq!?|x!?|xit|exit)$/, full: ["wq", "xit", "exit"],
+                run: () => outside(() => writeRequested(true, false)) },
+            { names: /^q(?:a|uit|all)?$/, full: ["quit", "qall"],
                 run: (arg, name, confirm) => outside(() => quitRequested(false, !!confirm, name.startsWith("qa"))) },
             { names: /^q(?:a|uit|all)?!$/, run: (arg, name) => outside(() => quitRequested(true, false, name.startsWith("qa"))) },
-            { names: /^noh(?:l|lsearch)?$/, run: () => {
+            { names: /^noh(?:l|lsearch)?$/, full: ["nohlsearch"], run: () => {
                 highlightPattern = "";
                 highlightsCleared();
             } },
-            { names: /^conf(?:i|ir|irm)?$/, takesArg: true,
+            { names: /^conf(?:i|ir|irm)?$/, full: ["confirm"], takesArg: true,
                 run: arg => arg ? runEx(arg, true) : showError("E471: Argument required") },
-            { names: /^set?$/, takesArg: true, run: arg => setOptions(arg) },
-            { names: /^sy(?:n|nt|nta|ntax)?$/, takesArg: true, run: arg => syntaxCommand(arg) },
-            { names: /^h(?:elp)?$/, takesArg: true, run: arg => outside(() => helpRequested(arg)) },
-            { names: /^e(?:d|di|dit)?!?$/, takesArg: true,
+            { names: /^set?$/, full: ["set"], takesArg: true, run: arg => setOptions(arg) },
+            { names: /^sy(?:n|nt|nta|ntax)?$/, full: ["syntax"], takesArg: true, run: arg => syntaxCommand(arg) },
+            { names: /^h(?:elp)?$/, full: ["help"], takesArg: true, run: arg => outside(() => helpRequested(arg)) },
+            { names: /^e(?:d|di|dit)?!?$/, full: ["edit"], takesArg: true,
                 run: (arg, name) => outside(() => editRequested(arg, name.endsWith("!"))) },
-            { names: /^sav(?:e|ea|eas)?!?$/, takesArg: true,
+            { names: /^sav(?:e|ea|eas)?!?$/, full: ["saveas"], takesArg: true,
                 run: (arg, name) => arg ? outside(() => saveAsRequested(arg, name.endsWith("!")))
                     : showError("E471: Argument required") },
-            { names: /^emptyt(?:r|ra|ras|rash)?$/, run: () => outside(() => emptyTrashRequested()) },
-            { names: /^(?:reg(?:i|is|ist|iste|ister|isters)?|di(?:s|sp|spl|spla|splay)?)$/, takesArg: true,
-                run: arg => showRegisters(arg) },
-            { names: /^norm(?:a|al)?!?$/, takesArg: true, takesRange: true,
+            { names: /^emptyt(?:r|ra|ras|rash)?$/, full: ["emptytrash"],
+                run: () => outside(() => emptyTrashRequested()) },
+            { names: /^(?:reg(?:i|is|ist|iste|ister|isters)?|di(?:s|sp|spl|spla|splay)?)$/,
+                full: ["registers", "display"], takesArg: true, run: arg => showRegisters(arg) },
+            { names: /^norm(?:a|al)?!?$/, full: ["normal"], takesArg: true, takesRange: true,
                 run: (arg, name, confirm, r) => normalCommand(arg, name.endsWith("!"), r) },
-            { names: /^d(?:e|el|ele|elet|elete)?$/, takesArg: true, takesRange: true,
+            { names: /^d(?:e|el|ele|elet|elete)?$/, full: ["delete"], takesArg: true, takesRange: true,
                 run: (arg, name, confirm, r) => deleteCommand(arg, r) },
             // Koil's Space keys (see commandKey): :confirm apply is Space a,
             // which always asks first, where that's a key.
-            { names: /^ap(?:p|pl|ply)?$/,
+            { names: /^ap(?:p|pl|ply)?$/, full: ["apply"], keys: "  ",
                 run: (arg, name, confirm) => commandKey(confirm && commandKeys[" a"] ? " a" : "  ", name) },
-            { names: /^undol(?:i|is|ist)?$/, run: (arg, name) => commandKey(" u", name) },
-            { names: /^rev(?:e|ea|eal)?$/, run: (arg, name) => commandKey(" r", name) },
-            { names: /^o(?:p|pe|pen)?$/, run: (arg, name) => commandKey(" o", name) },
+            { names: /^undol(?:i|is|ist)?$/, full: ["undolist"], keys: " u",
+                run: (arg, name) => commandKey(" u", name) },
+            { names: /^rev(?:e|ea|eal)?$/, full: ["reveal"], keys: " r", run: (arg, name) => commandKey(" r", name) },
+            { names: /^o(?:p|pe|pen)?$/, full: ["open"], keys: " o", run: (arg, name) => commandKey(" o", name) },
             // :openwith app is Space O, then that app (see main.qml's
             // openWith).
-            { names: /^openw(?:i|it|ith)?$/, takesArg: true, run: (arg, name) => commandKey(" O", name, arg) },
+            { names: /^openw(?:i|it|ith)?$/, full: ["openwith"], keys: " O", takesArg: true,
+                run: (arg, name) => commandKey(" O", name, arg) },
             // :z is Space j, the recent folders, and :z words goes to the
             // best that has them, as zoxide's z (see main.qml's
             // recentFolders).
-            { names: /^z$/, takesArg: true, run: (arg, name) => commandKey(" j", name, arg) },
+            { names: /^z$/, full: ["z"], keys: " j", takesArg: true, run: (arg, name) => commandKey(" j", name, arg) },
             // And K, :info.
-            { names: /^inf(?:o)?$/, run: (arg, name) => commandKey("K", name) },
-            { names: /^sho(?:r|rt|rtc|rtcu|rtcut|rtcuts)?$/, run: (arg, name) => commandKey(" q", name) },
+            { names: /^inf(?:o)?$/, full: ["info"], keys: "K", run: (arg, name) => commandKey("K", name) },
+            { names: /^sho(?:r|rt|rtc|rtcu|rtcut|rtcuts)?$/, full: ["shortcuts"], keys: " q",
+                run: (arg, name) => commandKey(" q", name) },
             // :settings is Space , (not :se, which is :set), and with
             // arguments, :set for the saved settings.
-            { names: /^sett(?:i|in|ing|ings)?$/, takesArg: true,
+            { names: /^sett(?:i|in|ing|ings)?$/, full: ["settings"], takesArg: true,
                 run: (arg, name) => arg ? setOptions(arg, true) : commandKey(" ,", name) },
             // The web version's: :import! is Space I, a folder, and
             // :export path downloads that path.
-            { names: /^imp(?:o|or|ort)?!?$/,
+            { names: /^imp(?:o|or|ort)?!?$/, full: ["import"], keys: " i",
                 run: (arg, name) => commandKey(name.endsWith("!") ? " I" : " i", name) },
-            { names: /^exp(?:o|or|ort)?$/, takesArg: true, run: (arg, name) => commandKey(" e", name, arg) }
+            { names: /^exp(?:o|or|ort)?$/, full: ["export"], keys: " e", takesArg: true,
+                run: (arg, name) => commandKey(" e", name, arg) }
         ];
     }
 
@@ -7346,6 +7373,209 @@ QtObject {
             }
             return parts;
         }
+    }
+
+    // ---- Command-line completion -------------------------------------------
+    // Tab in a : command completes the word before the cursor as Tab in
+    // the path field does (see Completion): a command's name, :set's and
+    // :settings' options (with their no and inv) and after an option's
+    // =, its values (sort's, theme's, the fonts) or what it is now, a
+    // :help topic, :syntax's on and off, or :e's and :sav's path, to a
+    // dir or a file (`pathCompleter`, as the path field's to a dir). It fills in the only one, or
+    // what they all start with, and once that adds nothing it shows them
+    // (`commandCompletion`, which a CompletionList draws over the status
+    // line): Tab and Shift+Tab (Down and Up, Ctrl-N and Ctrl-P) pick the
+    // next or previous one, Enter takes it, Esc closes them, typing and
+    // Backspace narrow them (and follow on to the next word's, as a `/`
+    // in the path field does), and other keys close them and then do what
+    // they do. Elsewhere (a search, a pattern, a shell command) Tab is
+    // typed, as before.
+
+    // A key while the command line's options show (see commandLineKey).
+    // Returns whether it took the key.
+    function commandCompletionKey(tok) {
+        const c = commandCompletion;
+        const step = { "<Tab>": 1, "<Down>": 1, "<C-n>": 1, "<S-Tab>": -1, "<Up>": -1, "<C-p>": -1 }[tok];
+        if (step) {
+            const n = c.options.length;
+            commandCompletion = Object.assign({}, c, { index: (c.index + step + n) % n });
+            return true;
+        }
+        if (tok === "<CR>") {
+            takeCommandCompletion(c.index);
+            return true;
+        }
+        // Like a lone modifier.
+        if (tok === null)
+            return false;
+        commandCompletion = null;
+        if (tok === "<Esc>")
+            return true;
+        if (!isSpecial(tok) || tok === "<BS>") {
+            commandLineKey(tok);
+            if (commandLine !== "")
+                showCommandCompletions(c.options[c.index].name);
+            return true;
+        }
+        return false;
+    }
+
+    // Tab in the command line: fills in what it can, or else shows the
+    // options. False where it completes nothing, for Tab to be typed.
+    function completeCommandLine() {
+        const r = commandLineCompletions(commandLine, commandCursor);
+        if (!r)
+            return false;
+        if (r.fill)
+            editCommandLine(r.start, commandCursor, r.fill);
+        else if (r.options.length > 1)
+            commandCompletion = { start: r.start, options: r.options, index: 0 };
+        return true;
+    }
+
+    // Shows the options for what's before the command line's cursor, with
+    // `picked` picked if it's one of them; none if there are none, or the
+    // one there is is what's written (Enter then runs it).
+    function showCommandCompletions(picked) {
+        const r = commandLineCompletions(commandLine, commandCursor);
+        if (!r || !r.options.length
+                || r.options.length === 1 && r.options[0].name === commandLine.slice(r.start, commandCursor))
+            return;
+        commandCompletion = { start: r.start, options: r.options,
+            index: Math.max(0, r.options.findIndex(o => o.name === picked)) };
+    }
+
+    // Takes option i of those shown (Enter, or a click).
+    function takeCommandCompletion(i) {
+        const c = commandCompletion;
+        if (c)
+            editCommandLine(c.start, commandCursor, c.options[i].name);
+    }
+
+    // What Tab completes in the command line `line` (with its : first) at
+    // `cursor`: { start, fill, options }, as the path field's completer
+    // gives them (see Completion), each option { name, kind } (see
+    // commandCompletion), read as commandLineParts reads the line. Null
+    // where it completes nothing.
+    function commandLineCompletions(line, cursor) {
+        if (line[0] !== ":")
+            return null;
+        const before = line.slice(0, cursor);
+        const blanks = at => at + /^\s*/.exec(before.slice(at))[0].length;
+        let i = blanks(1);
+        const range = /^(?:%|[\d.$,+\-\s]*(?:'[<>][\d.$,+\-\s]*)*)/.exec(before.slice(i))[0].replace(/\s+$/, "");
+        // A command, and after :confirm, the one it runs.
+        for (i = blanks(i + range.length); ; i = blanks(i)) {
+            const rest = before.slice(i), letters = /^[a-zA-Z]*/.exec(rest)[0];
+            if (letters === rest)
+                return completionsOf(i, letters, commandNames().map(n => ({ name: n, kind: "command" })));
+            const name = letters + (rest[letters.length] === "!" ? "!" : "");
+            // Its argument, after blanks.
+            if (!letters || !/^\s/.test(rest.slice(name.length))
+                    || !exCommands().some(x => x.takesArg && x.names.test(name)))
+                return null;
+            i += name.length;
+            if (/^conf/.test(name))
+                continue;
+            const args = blanks(i), arg = before.slice(args);
+            if (/^set?$|^sett/.test(name))
+                return optionCompletions(before, args, /^sett/.test(name));
+            if (/^h(elp)?$/.test(name))
+                return completionsOf(args, arg, helpTopics.map(t => ({ name: t })));
+            if (/^sy/.test(name))
+                return completionsOf(args, arg, [{ name: "on" }, { name: "off" }]);
+            if (/^e(d|di|dit)?!?$|^sav/.test(name) && pathCompleter) {
+                const r = pathCompleter(arg, arg.length);
+                return { start: args + r.start, fill: r.fill, options: r.options };
+            }
+            return null;
+        }
+    }
+
+    // The names a command's name completes to: runEx's full ones (see
+    // exCommands), but those of Koil's keys that do nothing here (see
+    // commandKey), and :s's and :g's, in order.
+    function commandNames() {
+        const names = ["substitute", "global", "vglobal"];
+        for (const x of exCommands()) {
+            if (x.full && (!x.keys || commandKeys[x.keys]))
+                names.push(...x.full);
+        }
+        return names.sort();
+    }
+
+    // What Tab completes in :set's (or with `saved`, :settings') arguments,
+    // which start at `args` in `before`, the command line up to the cursor:
+    // the word there, read as setOptions reads it (\ escapes a blank), is
+    // an option's name, full or short, after a no or inv for one that's on
+    // or off, completed to its full name, or after a name and its =, the
+    // option's value: one of its values (sort's, theme's), a font, or else
+    // what it is, as vim's Tab puts it in, once nothing is written.
+    function optionCompletions(before, args, saved) {
+        const word = /(?:\\.|\S)*$/.exec(before.slice(args))[0], at = before.length - word.length;
+        const known = optionsFor(saved);
+        const setting = /^([a-z]+)[-+^]?[=:]/.exec(word);
+        if (setting) {
+            const o = known.find(x => x.name === setting[1] || x.short === setting[1]);
+            const part = word.slice(setting[0].length);
+            const escaped = v => String(v).replace(/([\\ ])/g, "\\$1");
+            let values = [];
+            if (!o || typeof o.default === "boolean") {
+                values = [];
+            } else if (o.values) {
+                values = o.values;
+            } else if (o.property === "fontFamily") {
+                fontFamiliesNeeded();
+                values = fontFamilies;
+            } else if (part === "") {
+                const now = saved ? savedSettings.value(o.property) : vim[o.property];
+                values = now === "" || now === undefined ? [] : [now];
+            }
+            return completionsOf(at + setting[0].length, part, values.map(v => ({ name: escaped(v) })));
+        }
+        const names = known.map(o => ({ name: o.name, also: o.short, kind: "option" }));
+        for (const no of ["no", "inv"]) {
+            if (word.startsWith(no)) {
+                for (const o of known.filter(x => typeof x.default === "boolean"))
+                    names.push({ name: no + o.name, also: o.short ? no + o.short : "", kind: "option" });
+            }
+        }
+        return completionsOf(at, word, names.sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+    }
+
+    // The options for `part`, written from `start` in the command line, of
+    // `choices` ({ name, also, kind }, `also` another name it's written
+    // as: an option's short one): those whose names start with it, or
+    // else that have its characters in order, as the path field's do (`vws`
+    // is visualwhitespace), case ignored unless it has an uppercase letter;
+    // and what Tab fills in (see Completion), if that adds something.
+    function completionsOf(start, part, choices) {
+        const ignoreCase = part === part.toLowerCase();
+        const cased = t => ignoreCase ? t.toLowerCase() : t;
+        const p = cased(part);
+        const inOrder = t => {
+            let k = 0;
+            for (const ch of t) {
+                if (k < p.length && ch === p[k])
+                    k++;
+            }
+            return k === p.length;
+        };
+        let options = choices.filter(c => cased(c.name).startsWith(p) || c.also && cased(c.also).startsWith(p));
+        const fuzzy = !options.length;
+        if (fuzzy)
+            options = choices.filter(c => inOrder(cased(c.name)));
+        let shared = options.length ? options[0].name : "";
+        for (const o of options) {
+            let k = 0;
+            while (k < shared.length && k < o.name.length && shared[k] === o.name[k])
+                k++;
+            shared = shared.slice(0, k);
+        }
+        const fills = options.length === 1 || shared.length > part.length
+            && (fuzzy ? inOrder(cased(shared)) : cased(shared).startsWith(p));
+        const fill = fills ? options.length === 1 ? options[0].name : shared : "";
+        return { start: start, fill: fill === part ? "" : fill, options: options };
     }
 
     // :!command (see shellRequested), on the lines of `range` if not null,

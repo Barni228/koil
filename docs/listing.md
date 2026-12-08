@@ -216,34 +216,36 @@
   Shares).
 - **Completion** (Completion in Vim.qml, `listing::complete`, koil-core's
   `Koil::complete`): Tab while typing in the path field (`vim.completer`,
-  set only there) completes the dir being written, like a shell. koil-core
-  reads the path up to the cursor and gives the dirs its last part (after
-  its last `/`) can be the start of, or if none, those that have its
-  characters in order, as zsh's fuzzy matcher (Zim's `r:|?=**`: `myt`
-  gives `my_tools`), in the dir before it, read as `open` reads it: not
-  hidden ones unless the part starts with `.` or `:set hidden` is on, not
-  ignored ones with `gitignore`, new dirs in the diff too, `..` for `.`, and
+  set only there; the command line's is Command-line completion, where
+  `:e`'s path completes to files too: `files`, koil-core's
+  `Koil::complete_with_files`, which gives the files on disk without a `/`,
+  in order with the dirs) completes the dir being written, like a shell.
+  koil-core reads the path up to the cursor and gives the dirs its last part
+  (after its last `/`) can be the start of, or if none, those that have its
+  characters in order, as zsh's fuzzy matcher (Zim's `r:|?=**`: `myt` gives
+  `my_tools`), in the dir before it, read as `open` reads it: not hidden
+  ones unless the part starts with `.` or `:set hidden` is on, not ignored
+  ones with `gitignore`, new dirs in the diff too, `..` for `.`, and
   ignoring case unless the part has an uppercase letter (smart case, as
-  search does: `k` gives `Koil` too). Tab fills in the only one
-  (with its `/`, which steps over a `/` right after the cursor), or else the
-  longest start they share, if that's longer than the part and has its
-  characters in order (`fill`, `has_in_order`: `myt` fills in `my_t` of
-  `my_tests` and `my_tools`, but `ts` nothing, which would lose its `s`).
-  Otherwise vim shows them (`vim.completion`, drawn by `CompletionList` in
-  the window's overlay, a row per dir as its listing line, the names under
-  the part): Tab and Shift+Tab (`<S-Tab>`, which elsewhere only a
-  shortcut takes, see Shortcuts; also Down and Up, Ctrl-N and Ctrl-P,
-  which otherwise complete words, see Word completion) pick the next or previous one, Enter
-  takes it (so Enter opens the path only once they're closed), Esc closes
-  them but stays in insert mode, typing and
-  Backspace narrow them (vim types those itself, so the options follow at
-  once; a `/` shows that dir's), and other keys close them and then do what
-  they do (but a key with no token, like the Ctrl before N, leaves them).
-  Moving the cursor or the mode closes them (`onCursorChanged`, which the
-  completion's own edits get past by setting them after). Names are written
-  as they are, since koil opens a location that's a dir as written before
-  reading its quotes. A completion goes into the insert as Backspaces and
-  its text, so `.` and counts repeat it.
+  search does: `k` gives `Koil` too). Tab fills in the only one (with its
+  `/`, which steps over a `/` right after the cursor), or else the longest
+  start they share, if that's longer than the part and has its characters in
+  order (`fill`, `has_in_order`: `myt` fills in `my_t` of `my_tests` and
+  `my_tools`, but `ts` nothing, which would lose its `s`). Otherwise vim
+  shows them (`vim.completion`, drawn by `CompletionList` in the window's
+  overlay, a row per dir as its listing line, the names under the part): Tab
+  and Shift+Tab (`<S-Tab>`, which elsewhere only a shortcut takes, see
+  Shortcuts; also Down and Up, Ctrl-N and Ctrl-P, which otherwise complete
+  words, see Word completion) pick the next or previous one, Enter takes it
+  (so Enter opens the path only once they're closed), Esc closes them but
+  stays in insert mode, typing and Backspace narrow them (vim types those
+  itself, so the options follow at once; a `/` shows that dir's), and other
+  keys close them and then do what they do (but a key with no token, like
+  the Ctrl before N, leaves them). Moving the cursor or the mode closes them
+  (`onCursorChanged`, which the completion's own edits get past by setting
+  them after). Names are written as they are, since koil opens a location
+  that's a dir as written before reading its quotes. A completion goes into
+  the insert as Backspaces and its text, so `.` and counts repeat it.
 - **Drives** (Windows only, koil-core's `Koil::shows_drives`; read Drives
   in its CLAUDE.md): `-` in a drive's root (`listing::up`'s `..`) lists
   the drives, as koil-core opens them for `..` of a root, and for `/`,

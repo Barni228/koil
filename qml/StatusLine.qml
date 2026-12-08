@@ -43,6 +43,14 @@ Pane {
         return line.length;
     }
 
+    // Where the command line's character at `index` starts, as a rect in
+    // `item`'s coordinates, as high as the line: for the options Tab shows
+    // (see CompletionList).
+    function commandCell(index, item) {
+        const x = statusFont.advanceWidth(bar.vim.commandLine.slice(0, index));
+        return status.mapToItem(item, x, 0, statusFont.averageCharacterWidth, status.height);
+    }
+
     // Whether `text` fits in the status line.
     function fits(text) {
         statusMetrics.text = text;

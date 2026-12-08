@@ -2244,7 +2244,7 @@ fn shown_in(dir: &Path, path: &Path) -> String {
     }
 }
 
-/// What Tab completes in the path field (see [`complete`]).
+/// What Tab completes in the path field, or `:e`'s path (see [`complete`]).
 #[derive(Debug, Default, PartialEq, Eq, Serialize)]
 pub struct Completion {
     /// Where the part of the path being written starts (after its last
@@ -2257,10 +2257,11 @@ pub struct Completion {
     pub options: Vec<Choice>,
 }
 
-/// A dir the path can go on to, shown like its line in the listing.
+/// A dir the path can go on to, or a file it can be, shown like its line
+/// in the listing.
 #[derive(Debug, PartialEq, Eq, Serialize)]
 pub struct Choice {
-    /// With a `/` after it.
+    /// With a `/` after it, a dir's.
     pub name: String,
     pub icon: String,
     /// The icon's color in a dark and in a light theme.
@@ -2269,11 +2270,21 @@ pub struct Choice {
 
 /// The dirs the path field `line` can go on to from the cursor (`cursor`),
 /// as `Koil::complete` reads the path from its start up to there, with the
-/// settings the next update uses.
-pub fn complete(koil: &Koil, line: &str, cursor: usize, settings: &Settings) -> Completion {
+/// settings the next update uses; with `files`, the files it can be too
+/// (`Koil::complete_with_files`), for `:e`'s path, which opens either.
+pub fn complete(
+    koil: &Koil,
+    line: &str,
+    cursor: usize,
+    settings: &Settings,
+    files: bool,
+) -> Completion {
     let before = &line[..byte_index(line, cursor)];
     let path = before.trim_start();
-    let completion = koil.complete(path, settings);
+    let completion = match files {
+        true => koil.complete_with_files(path, settings),
+        false => koil.complete(path, settings),
+    };
     let options = completion.names.iter().map(|name| {
         let (icon, colors) = icon(name);
         Choice {

@@ -1884,12 +1884,17 @@ fn test_home_path() {
 /// `🍄/sub/` and the file `script`: where the options start, what it fills
 /// in, and the options.
 fn completed(line: &str) -> (usize, String, Vec<String>) {
+    completed_as(line, false)
+}
+
+/// As `completed`, with the files too if `files` (`:e`'s path).
+fn completed_as(line: &str, files: bool) -> (usize, String, Vec<String>) {
     let dirs = [
         "src", "src-old", "Abc", "aBd", "my_tests", "my_tools", "🍄/sub",
     ];
     let (_temp, koil) = koil_with(&dirs, &["script"]);
     let cursor = utf16_len(line);
-    let c = complete(&koil, line, cursor, &Settings::default());
+    let c = complete(&koil, line, cursor, &Settings::default(), files);
     for option in &c.options {
         assert!(option.icon.chars().all(is_private_use), "{}", option.icon);
     }
@@ -1937,14 +1942,29 @@ fn test_complete() {
 }
 
 #[test]
+fn test_complete_files() {
+    // the files too, without a `/`, for `:e`
+    assert_eq!(
+        completed_as("s", true),
+        (
+            0,
+            String::new(),
+            vec!["script".into(), "src/".into(), "src-old/".into()]
+        )
+    );
+    assert_eq!(completed_as("scr", true).1, "script");
+    assert_eq!(completed("scr").2, Vec::<String>::new());
+}
+
+#[test]
 fn test_complete_at_cursor() {
     let (_temp, koil) = koil();
     // only what's before the cursor
-    let c = complete(&koil, "di/x", 2, &Settings::default());
+    let c = complete(&koil, "di/x", 2, &Settings::default(), false);
     assert_eq!((c.start, c.fill.as_str()), (0, "dir/"));
     // and past the line's end, all of it (not a letter alone, which on
     // Windows is also a drive's)
-    let c = complete(&koil, "di", 5, &Settings::default());
+    let c = complete(&koil, "di", 5, &Settings::default(), false);
     assert_eq!(c.fill, "dir/");
 }
 

@@ -248,7 +248,7 @@ function sections(help) {
             tags: ["commands", "command", "ex", "w", "write", "quit", "wq", "x", "confirm", "conf", "noh",
                 "nohlsearch", "help", "h", "history", "e", "edit", "e!", "edit!", "reload", "favorite", "favorites",
                 "bookmark", "bookmarks", "norm", "normal", "norm!", "normal!", "-c", "startup", "sav", "saveas",
-                "sav!", "saveas!", "save as"],
+                "sav!", "saveas!", "save as", "cmdline-completion", "c_<tab>", "wildmenu"],
             rows: [
                 ["`:e path`", "Open a file, or list a dir or pattern, like `:e ~/src`, read as the path field "
                     + "reads it, from the open dir, or a share's (`:e smb://nas/media`: see `:h shares`). "
@@ -300,6 +300,10 @@ function sections(help) {
                     + "search (`/`) unfolds the section it goes to."],
                 ["`zR`  `zM`", "In the help: unfold every section, or fold them all."],
                 ["`↑`  `↓`", "In the command line: earlier and later commands (or searches)."],
+                ["`Tab`", "In the command line: complete a command's name, `:set`'s and `:settings`' options "
+                    + "and their values (`:set sort=<Tab>`), a `:h` topic, or `:e`'s file or folder, as far as "
+                    + "it can, then list them: `Tab` and `Shift-Tab` go through them, `Enter` takes one, `Esc` "
+                    + "closes them."],
                 ["`Ctrl-U`  `Ctrl-W`", "In the command line: delete to the start, or a word back."],
                 [isMac ? "`⌥←`  `⌥→`  `⌘←`  `⌘→`" : "`Ctrl+←`  `Ctrl+→`  `Home`  `End`",
                     "In the command line, as in a text field: a word back or on, and to the start or the end. "
