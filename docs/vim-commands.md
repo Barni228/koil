@@ -479,8 +479,18 @@
   (`vim.pathCompleter`, `Koil.complete` with `files`, koil-core's
   `Koil::complete_with_files`: see Completion), each with its icon, as
   in the listing; and after `:!` (`:_!`, a range's filter), the shell
-  command's word before the cursor, as a path too (`vim.shellCompleter`,
-  `Koil.completeShell`, `shell::complete`): `word_before` reads it as
+  command's word before the cursor (`vim.shellCompleter`,
+  `Koil.completeShell`, `shell::complete`): a command's name (the first
+  word, or after a `|`, `&`, `;` or `(`: `word_before`'s `first`, not
+  after `<` or `>`, whose word is a file) to the commands on the PATH
+  the command runs with (`commands_for`, `shell::search_path`: the one
+  read from the user's shell with the Shell environment setting, once
+  it has been, else Koil's), the files there that can run (an `x`; on
+  Windows, an extension `PATHEXT` has, which the name leaves out), each
+  once, matched as a path's part is (`listing::completion_of`,
+  `has_in_order`), asking only those that match whether they run; else,
+  or for a name that's a path (with a `/`, or starting with `.` or
+  `~`), a path too. `word_before` reads the word as
   the shell (`:set shell`'s `Kind`) would, after the last blank or
   operator (`|&;<>()`) out of quotes, without its quotes and escapes
   (`escapes`, as `expand` reads them, and `quote_after`, which it uses

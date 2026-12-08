@@ -7,9 +7,9 @@
 //! a path is quoted in it (see `Kind`). One runs at a time, on another
 //! thread, while Koil waits for it; `Running::stop` ends it.
 
-use std::collections::VecDeque;
+use std::collections::{BTreeMap, VecDeque};
 use std::env;
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -1280,14 +1280,16 @@ type Typed = (char, usize, Quote);
 
 /// The word at the end of `command` (as typed after `:!`, up to the
 /// cursor), as `kind`'s shell reads it: its characters, without the
-/// quotes and escapes around them (see `Typed`), and the quote still open
-/// at its end. A blank or an operator out of quotes (`|`, `&`, `;`, `<`,
-/// `>`, `(`, `)`) starts a new one, and `\%` is a `%`, as `expand` reads
-/// it.
-fn word_before(command: &str, kind: Kind) -> (Vec<Typed>, Quote) {
+/// quotes and escapes around them (see `Typed`), the quote still open at
+/// its end, and whether it's a command's name, the first word of the
+/// command line or after a `|`, `&`, `;` or `(`. A blank or an operator
+/// (those, `<`, `>` and `)`) out of quotes starts a new one, and `\%` is a
+/// `%`, as `expand` reads it.
+fn word_before(command: &str, kind: Kind) -> (Vec<Typed>, Quote, bool) {
     let chars: Vec<char> = command.chars().collect();
     let mut word = Vec::new();
     let mut quote = Quote::None;
+    let mut first = true;
     // where chars[i] is written, in UTF-16
     let mut at = 0;
     let mut i = 0;
@@ -1308,6 +1310,12 @@ fn word_before(command: &str, kind: Kind) -> (Vec<Typed>, Quote) {
         if after != quote {
             quote = after;
         } else if quote == Quote::None && (c.is_whitespace() || "|&;<>()".contains(c)) {
+            // a redirection's word is a file's
+            if "|&;(".contains(c) {
+                first = true;
+            } else if !word.is_empty() || "<>)".contains(c) {
+                first = false;
+            }
             word.clear();
         } else {
             word.push((c, at, quote));
@@ -1315,7 +1323,7 @@ fn word_before(command: &str, kind: Kind) -> (Vec<Typed>, Quote) {
         at += c.len_utf16();
         i += 1;
     }
-    (word, quote)
+    (word, quote, first)
 }
 
 /// `name` (one Tab completes to) written where `quote` is open in `kind`'s
@@ -1363,19 +1371,25 @@ fn typed(name: &str, kind: Kind, quote: Quote) -> String {
 
 /// What Tab completes at the end of `command` (as typed after `:!`, up to
 /// the cursor) for `kind`'s shell: the word being written there (see
-/// `word_before`), as `complete_path` completes it as a path (to dirs and
-/// files, from the open dir, where the command runs: see
-/// `listing::complete`), each written as the shell reads it (see `typed`)
-/// from where its part is written in `command` (in UTF-16), with the
-/// name as it is for the options to show (`label`).
+/// `word_before`), as a command's name the commands on `path` (a PATH, see
+/// `commands_for`), or else as `complete_path` completes it as a path (to
+/// dirs and files, from the open dir, where the command runs: see
+/// `listing::complete`), as is a command's that's a path (with a `/`, or
+/// starting with `.` or `~`); each written as the shell reads it (see
+/// `typed`) from where its part is written in `command` (in UTF-16), with
+/// the name as it is for the options to show (`label`).
 pub fn complete(
     command: &str,
     kind: Kind,
+    path: &OsStr,
     complete_path: impl FnOnce(&str) -> listing::Completion,
 ) -> listing::Completion {
-    let (word, open) = word_before(command, kind);
+    let (word, open, first) = word_before(command, kind);
     let text: String = word.iter().map(|&(c, _, _)| c).collect();
-    let path = complete_path(&text);
+    let path = match first && !text.starts_with(['.', '~']) && !text.contains(['/', '\\']) {
+        true => commands_for(&text, path),
+        false => complete_path(&text),
+    };
     // the character the part starts at (its start is in UTF-16)
     let mut units = 0;
     let first = word.iter().position(|&(c, _, _)| {
@@ -1402,6 +1416,89 @@ pub fn complete(
         start,
         fill,
         options,
+    }
+}
+
+/// The commands on `path` (a PATH's dirs) that `part` can be the start of
+/// (or that have its characters in order, if none is), as Tab completes a
+/// path (see `listing::complete`, smart case too): the files that can run
+/// (on Windows, by their extension, which `PATHEXT` has, and which their
+/// names leave out, as the shell does), each once, as the first dir with
+/// it has it.
+fn commands_for(part: &str, path: &OsStr) -> listing::Completion {
+    let mut found: BTreeMap<String, PathBuf> = BTreeMap::new();
+    for dir in env::split_paths(path) {
+        let Ok(entries) = std::fs::read_dir(&dir) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let name = entry.file_name();
+            if let Some(name) = name.to_str().and_then(command_name) {
+                found.entry(name).or_insert_with(|| entry.path());
+            }
+        }
+    }
+    let ignore_case = !part.chars().any(char::is_uppercase);
+    let starts = |name: &str| match ignore_case {
+        true => name.to_lowercase().starts_with(&part.to_lowercase()),
+        false => name.starts_with(part),
+    };
+    // Only those that match are asked whether they can run, a stat each.
+    let names_where = |matches: &dyn Fn(&str) -> bool| -> Vec<String> {
+        (found.iter())
+            .filter(|(name, file)| matches(name) && runs(file))
+            .map(|(name, _)| name.clone())
+            .collect()
+    };
+    let mut names = names_where(&starts);
+    if names.is_empty() {
+        names = names_where(&|name| listing::has_in_order(name, part));
+    }
+    listing::completion_of(&names, part, 0)
+}
+
+/// The command a file in PATH named `name` is: itself, but on Windows only
+/// one with an extension `PATHEXT` has, without it.
+fn command_name(name: &str) -> Option<String> {
+    if !cfg!(windows) {
+        return Some(name.to_string());
+    }
+    let extensions = env::var("PATHEXT").unwrap_or_else(|_| ".COM;.EXE;.BAT;.CMD".to_string());
+    let (stem, extension) = name.rsplit_once('.')?;
+    (extensions.split(';'))
+        .any(|e| {
+            e.strip_prefix('.')
+                .is_some_and(|e| e.eq_ignore_ascii_case(extension))
+        })
+        .then(|| stem.to_string())
+}
+
+/// Whether `file` (in PATH) is a file that can run: on Unix, one with an
+/// `x` (a link's, the file it links to).
+fn runs(file: &Path) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::metadata(file).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+    }
+    #[cfg(not(unix))]
+    {
+        file.is_file()
+    }
+}
+
+/// The PATH `:!` runs commands with (see `command`): with `read`, the one
+/// read from the user's shell (see `environment`), once it has been, else
+/// Koil's own.
+pub fn search_path(read: bool) -> OsString {
+    let vars = match ENVIRONMENT.get() {
+        Some(Environment::Read(vars)) if read => Some(vars),
+        _ => None,
+    };
+    let read_path = vars.and_then(|vars| vars.iter().find(|(name, _)| name == "PATH"));
+    match read_path {
+        Some((_, path)) => path.clone(),
+        None => env::var_os("PATH").unwrap_or_default(),
     }
 }
 

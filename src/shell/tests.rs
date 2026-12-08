@@ -576,7 +576,7 @@ fn test_between_marks() {
 /// What `word_before` reads at the end of `command` for `kind`: the
 /// word's text, and where each of its characters is written.
 fn word(command: &str, kind: Kind) -> (String, Vec<usize>) {
-    let (word, _) = word_before(command, kind);
+    let (word, _, _) = word_before(command, kind);
     let text = word.iter().map(|&(c, _, _)| c).collect();
     (text, word.iter().map(|&(_, at, _)| at).collect())
 }
@@ -604,6 +604,26 @@ fn test_word_before() {
     assert_eq!(word("cat a` b", Kind::PowerShell).0, "a b");
     // in UTF-16
     assert_eq!(word("cat 🍄/x", Kind::Sh), ("🍄/x".into(), vec![4, 6, 7]));
+}
+
+#[test]
+fn test_word_before_command() {
+    // a command's name: the first word, or after a `|`, `&`, `;` or `(`
+    let first = |command| word_before(command, Kind::Sh).2;
+    assert!(first(""));
+    assert!(first("ca"));
+    assert!(first("  ca"));
+    assert!(first("ls | gr"));
+    assert!(first("make && ./ru"));
+    assert!(first("cd a; l"));
+    assert!(first("(c"));
+    assert!(!first("(cd a"));
+    // not an argument, nor a redirection's file
+    assert!(!first("cat "));
+    assert!(!first("cat a"));
+    assert!(!first("ls > ou"));
+    assert!(!first("ls >ou"));
+    assert!(!first("'ls x' "));
 }
 
 #[test]
@@ -635,7 +655,7 @@ fn completed(
     names: &[&str],
 ) -> (String, usize, String, Vec<(String, String)>) {
     let mut asked = String::new();
-    let c = complete(command, kind, |word| {
+    let c = complete(command, kind, OsStr::new(""), |word| {
         asked = word.to_string();
         let choice = |name: &&str| listing::Choice {
             name: name.to_string(),
@@ -693,4 +713,58 @@ fn test_complete() {
         completed("type my", Kind::Cmd, 0, "my dir/", &["my dir/"]).2,
         "\"my dir/"
     );
+    // a command that's a path
+    assert_eq!(completed("./ru", Kind::Sh, 2, "", &["run"]).0, "./ru");
+}
+
+/// A temp dir with the dirs `a` and `b` for a PATH (`a:b`): `a` has
+/// `mytool` and `mytest`, which can run, and `notes`, which can't, and `b`
+/// has `mytool` too and `other`, which can run.
+#[cfg(unix)]
+fn path_dirs() -> (tempfile::TempDir, OsString) {
+    use std::os::unix::fs::PermissionsExt;
+    let temp = tempfile::tempdir().unwrap();
+    for (file, mode) in [
+        ("a/mytool", 0o755),
+        ("a/mytest", 0o755),
+        ("a/notes", 0o644),
+        ("b/mytool", 0o755),
+        ("b/other", 0o755),
+    ] {
+        let path = temp.path().join(file);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, "").unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(mode)).unwrap();
+    }
+    let path = env::join_paths([temp.path().join("a"), temp.path().join("b")]).unwrap();
+    (temp, path)
+}
+
+#[cfg(unix)]
+#[test]
+fn test_commands_for() {
+    let (_temp, path) = path_dirs();
+    let names = |part| -> Vec<String> {
+        let c = commands_for(part, &path);
+        c.options.into_iter().map(|o| o.name).collect()
+    };
+    // those that can run, each once
+    assert_eq!(names(""), ["mytest", "mytool", "other"]);
+    assert_eq!(names("myt"), ["mytest", "mytool"]);
+    assert_eq!(names("no"), Vec::<String>::new());
+    // smart case, and in order if none starts with it
+    assert_eq!(names("MY"), Vec::<String>::new());
+    assert_eq!(names("tl"), ["mytool"]);
+    assert_eq!(commands_for("mytes", &path).fill, "mytest");
+
+    // the first word, from where it's written, escaped as a path is
+    let c = complete("ls | myte", Kind::Sh, &path, |_| unreachable!());
+    assert_eq!((c.start, c.fill.as_str()), (5, "mytest"));
+    // but not an argument
+    let c = complete("myte", Kind::Sh, &path, |_| listing::Completion::default());
+    assert_eq!(c.fill, "mytest");
+    let c = complete("cat myte", Kind::Sh, &path, |_| {
+        listing::Completion::default()
+    });
+    assert_eq!(c.fill, "");
 }

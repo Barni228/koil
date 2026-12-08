@@ -161,9 +161,9 @@ QtObject {
     property var pathCompleter: null
     // And a shell command's word, after :! (see Command-line completion):
     // a function of the command up to the cursor that gives { start,
-    // fill, options } as `completer` does, a path's, each option written
-    // as the shell reads it (its `label` as it is). Null where there's
-    // none.
+    // fill, options } as `completer` does, a command's name or a path,
+    // each option written as the shell reads it (its `label` as it is).
+    // Null where there's none.
     property var shellCompleter: null
     // The options Tab shows once it can't fill in more, as { start,
     // options, index } (the picked one), or null. Moving the cursor (or
@@ -7388,8 +7388,8 @@ QtObject {
     // =, its values (sort's, theme's, the fonts) or what it is now, a
     // :help topic, :syntax's on and off, :e's and :sav's path, to a dir
     // or a file (`pathCompleter`, as the path field's to a dir), or a
-    // shell command's word after :!, as a path too, written as its shell
-    // reads it (`shellCompleter`). It fills in the only one, or
+    // shell command's word after :!, a command on its PATH or a path,
+    // written as its shell reads it (`shellCompleter`). It fills in the only one, or
     // what they all start with, and once that adds nothing it shows them
     // (`commandCompletion`, which a CompletionList draws over the status
     // line): Tab and Shift+Tab (Down and Up, Ctrl-N and Ctrl-P) pick the
@@ -7474,7 +7474,8 @@ QtObject {
         // A command, and after :confirm, the one it runs.
         for (i = blanks(i + range.length); ; i = blanks(i)) {
             const rest = before.slice(i), letters = /^[a-zA-Z]*/.exec(rest)[0];
-            // A shell command's word (:!, :_!, a range's filter), as a path.
+            // A shell command's word (:!, :_!, a range's filter): a
+            // command's name or a path.
             const bang = /^(?:_\s*)?!!?/.exec(rest);
             if (bang) {
                 if (!shellCompleter)

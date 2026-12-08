@@ -134,9 +134,16 @@ pub mod qobject {
 
         /// What Tab completes at the end of the shell command `command`
         /// (as typed after `:!`, up to the cursor) for `shell`, as
-        /// `listing::Completion` (see `shell::complete`).
+        /// `listing::Completion` (see `shell::complete`): a command's name
+        /// from the PATH it runs with, read from the user's shell with
+        /// `environment` (the setting), as `:!` runs it.
         #[qinvokable]
-        fn complete_shell(self: Pin<&mut Koil>, command: &QString, shell: &QString) -> QString;
+        fn complete_shell(
+            self: Pin<&mut Koil>,
+            command: &QString,
+            shell: &QString,
+            environment: bool,
+        ) -> QString;
 
         /// The warnings and errors in the listing `text`, whose icons hide
         /// `hidden` (JSON, as vim keeps it), as a list of `listing::Problem`.
@@ -985,9 +992,15 @@ impl qobject::Koil {
         to_json(&self.completion(line.to_string(), cursor, files))
     }
 
-    fn complete_shell(mut self: Pin<&mut Self>, command: &QString, shell: &QString) -> QString {
+    fn complete_shell(
+        mut self: Pin<&mut Self>,
+        command: &QString,
+        shell: &QString,
+        environment: bool,
+    ) -> QString {
         let kind = shell::Kind::of(&shell.to_string());
-        let completion = shell::complete(&command.to_string(), kind, |word| {
+        let path = shell::search_path(environment);
+        let completion = shell::complete(&command.to_string(), kind, &path, |word| {
             let cursor = listing::utf16_len(word);
             self.as_mut().completion(word.to_string(), cursor, true)
         });

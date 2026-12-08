@@ -246,7 +246,7 @@ fn is_drive(name: &str) -> bool {
 
 /// The icon of the entry `name` (with a `/` after a dir's), and its color
 /// in a dark and in a light theme.
-fn icon(name: &str) -> (char, [String; 2]) {
+pub(crate) fn icon(name: &str) -> (char, [String; 2]) {
     if is_drive(name) {
         return (DRIVE_ICON, [FILE_COLOR.into(), FILE_COLOR.into()]);
     }
@@ -2290,7 +2290,15 @@ pub fn complete(
         true => koil.complete_with_files(path, settings),
         false => koil.complete(path, settings),
     };
-    let options = completion.names.iter().map(|name| {
+    let start = utf16_len(indent(before)) + utf16_len(&path[..completion.start]);
+    completion_of(&completion.names, &completion.part, start)
+}
+
+/// Tab's completion of `part`, written from `start`, to `names` (each with
+/// its icon): the only one, or what they all start with, if that's more
+/// than `part` and has its characters in order (see `Completion::fill`).
+pub(crate) fn completion_of(names: &[String], part: &str, start: usize) -> Completion {
+    let options = names.iter().map(|name| {
         let (icon, colors) = icon(name);
         Choice {
             name: name.clone(),
@@ -2299,9 +2307,8 @@ pub fn complete(
             colors,
         }
     });
-    let shared = shared_start(&completion.names);
-    let part = &completion.part;
-    let fill = match completion.names.as_slice() {
+    let shared = shared_start(names);
+    let fill = match names {
         [name] => name.clone(),
         _ if shared.chars().count() > part.chars().count() && has_in_order(shared, part) => {
             shared.to_string()
@@ -2309,7 +2316,7 @@ pub fn complete(
         _ => String::new(),
     };
     Completion {
-        start: utf16_len(indent(before)) + utf16_len(&path[..completion.start]),
+        start,
         fill,
         options: options.collect(),
     }
@@ -2319,7 +2326,7 @@ pub fn complete(
 /// unless `part` has an uppercase letter, as `Koil::complete` matches a part
 /// no dir starts with: what all of the dirs `ts` gives start with
 /// (`my_t`, of `my_tests/` and `my_tools/`) mustn't fill in without its `s`.
-fn has_in_order(text: &str, part: &str) -> bool {
+pub(crate) fn has_in_order(text: &str, part: &str) -> bool {
     let ignore_case = !part.chars().any(char::is_uppercase);
     let as_matched = |s: &str| match ignore_case {
         true => s.to_lowercase(),
