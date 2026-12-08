@@ -1472,17 +1472,24 @@ function scriptRegExp(source, flags) {
     };
 }
 
-// What a search for pattern (vim's, the help's) looks for (see regExp). A
-// pattern that isn't a valid regular expression (e.g. while it's still
-// being typed) is searched for literally. Either way, one without an
+// What a search for pattern (vim's, the help's, a list's) looks for (see
+// regExp). One that starts with \V is the rest of it as it is, not a
+// regular expression, and one that starts with \v the rest of it as one,
+// which it is without: only there, and only that of vim's \v and \V
+// (anywhere else they're PCRE2's, a line break and any other character).
+// A pattern that isn't a valid regular expression (e.g. while it's still
+// being typed) is searched for literally too. Either way, one without an
 // uppercase letter ignores case (smart case), unless `ignoreCase` says
 // (:s's i and I). It has the `source` and `ignoreCase` it was made with
 // too, for a regExp of its own where a var property can't keep it (see
 // PickList's withMarks).
 function searchRegExp(pattern, ignoreCase, engine) {
+    const literal = pattern.startsWith("\\V");
+    if (literal || pattern.startsWith("\\v"))
+        pattern = pattern.slice(2);
     const ignores = regex => ignoreCase === undefined ? ignoresCase(pattern, regex) : ignoreCase;
-    let source = pattern, ignore = ignores(true), re = regExp(source, ignore, engine);
-    if (re.error) {
+    let source = pattern, ignore = ignores(true), re = literal ? null : regExp(source, ignore, engine);
+    if (!re || re.error) {
         source = escapeRegExp(pattern);
         ignore = ignores(false);
         re = regExp(source, ignore, engine);

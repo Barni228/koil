@@ -1687,6 +1687,33 @@ TestCase {
         verify(!Txt.ignoresCase("\\S", false));
     }
 
+    // \V at a pattern's start searches for the rest as it is, and \v for
+    // the rest as a regex, as it is without, for / and :s alike, with
+    // smart case of the rest. Only there: vim's own regexes aren't read.
+    function test_searchVeryMagic() {
+        load("a.b axb A.B a.b");
+        keys("/\\Va.b<CR>");
+        compare(vim.cursor, 8);
+        keys("/\\va.b<CR>");
+        compare(vim.cursor, 12);
+        keys("n");
+        compare(vim.cursor, 0);
+        keys("n");
+        compare(vim.cursor, 4);
+        keys("/\\VA.B<CR>");
+        compare(vim.cursor, 8);
+        keys("n");
+        compare(vim.cursor, 8);
+        keys(":s/\\V./-/g<CR>");
+        compare(render(), "a-b axb A-B a-b");
+        compare(Txt.searchRegExp("\\V(a").source, "\\(a");
+        compare(Txt.searchRegExp("\\Vab").ignoreCase, true);
+        compare(Txt.searchRegExp("\\Va\\B").ignoreCase, false);
+        compare(Txt.searchRegExp("\\va(").source, "a\\(");
+        compare(Txt.searchRegExp("\\va|b").source, "a|b");
+        compare(Txt.searchRegExp("a\\Vb").source, "a\\Vb");
+    }
+
     // A search reads its pattern with the u flag where it can, as the find
     // bar does: . is a whole emoji, and \u{…} is a code point. One that
     // isn't valid with it (\-) is read without it.
@@ -8110,11 +8137,21 @@ TestCase {
         // Half typed, as it is.
         confirm.picks.setFilter("\\vx(");
         compare(shown(), [3]);
-        // \v alone is no search yet.
+        // \v alone is no search yet, nor \V.
         confirm.picks.setFilter("\\v");
         compare(confirm.picks.shown, null);
         compare(shown(), [0, 1, 2, 3]);
         compare(confirm.withMarks("a.log"), "");
+        confirm.picks.setFilter("\\V");
+        compare(confirm.picks.shown, null);
+        // \V: all the rest as it is, spaces too.
+        confirm.picks.setFilter("\\Va.log");
+        compare(shown(), [0]);
+        confirm.picks.setFilter("\\Va_log -> b");
+        compare(shown(), [1]);
+        confirm.picks.setFilter("\\Vx(1)");
+        compare(shown(), [3]);
+        compare(confirm.withMarks("ax(1)"), "a" + mark("x(1)"));
         // What matched is underlined.
         confirm.picks.setFilter("\\vb\\.rs|log");
         compare(confirm.withMarks("alog -> b.rs"), "a" + mark("log") + " -&gt; " + mark("b.rs"));

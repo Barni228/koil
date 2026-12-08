@@ -387,6 +387,9 @@ function sections(help) {
                 ["`(?i)`  `\\p{L}`  `\\1`  `a++`", "Ignore case from there on, any letter (`\\x{1F600}` "
                     + "is a character by its number), what the first group took, and an `a+` that gives "
                     + "nothing back."],
+                ["`\\V`  `\\v`", "At the start, as vim's: search for the rest as it is, not as a regex "
+                    + "(`/\\V1.5*2`), or as a regex, which it is anyway (the regexes stay these). Anywhere "
+                    + "else they're a line break, and any other character."],
                 ["`n`  `N`", "Next or previous match."],
                 ["`gn`  `gN`", "Select the match the cursor is on, or else the next (or previous) one. After an "
                     + "operator, act on it: `cgn` changes it, and `.` then changes the next one (see `:h gn`)."],
@@ -914,7 +917,8 @@ function sections(help) {
                 ["`/`", "Search: only the lines with every word typed show, as you type, like the changes "
                     + "to a file by its name. A word can also be in an apply's heading (its dir). Case counts "
                     + "only with an uppercase letter. One that starts with `\\v` is a regex, all of the rest, "
-                    + "spaces too (see `:h regex`), like `\\v\\.(rs|toml)$`. `Enter` keeps it (`↑` `↓` move "
+                    + "spaces too (see `:h regex`), like `\\v\\.(rs|toml)$`, and one that starts with `\\V` "
+                    + "is all of the rest as it is. `Enter` keeps it (`↑` `↓` move "
                     + "meanwhile), `Esc` puts the last one back, and `Esc` in the list shows all of it again. "
                     + "Picked lines stay picked, shown or not."],
                 ["`y`  `Y`", "Apply the picked ones (`Y`: the highlighted one); the rest stays. In `Space u`: "

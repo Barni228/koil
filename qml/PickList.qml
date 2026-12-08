@@ -59,8 +59,9 @@ QtObject {
     // dir can be one word and its name another), whatever the case, unless
     // a letter of it is uppercase (smart case). One that starts with \v is
     // a regex (PCRE2's, as vim's search: see Txt.searchRegExp), all of
-    // what's after it, spaces too: only the lines it matches (or their
-    // group's heading) show. It's shown as it's typed;
+    // what's after it, spaces too, and one that starts with \V all of that
+    // as it is: only the lines it matches (or their group's heading)
+    // show. It's shown as it's typed;
     // Enter keeps it, and the keys are the list's again, on the lines left
     // (Space on a heading picks those of its lines that show, and a all
     // that show), and Esc puts back what was searched for before. Esc in
@@ -325,12 +326,14 @@ QtObject {
     // Finds the lines that have `filter` (see `shown`), and what the
     // groups have of them.
     function updateShown() {
-        // After \v, a regex: one test, of all of it. While it's typed, it
-        // may be none yet (`\va(`): then it's searched for as it is.
-        const regex = filter.startsWith("\\v") ? filter.slice(2) : null;
+        // After \v, a regex, and after \V, what's typed as it is: one test,
+        // of all of it (see Txt.searchRegExp, which reads the \v or \V).
+        // While it's typed, a regex may be none yet (`\va(`): then it's
+        // searched for as it is.
+        const regex = filter.startsWith("\\v") || filter.startsWith("\\V") ? filter : null;
         const words = regex !== null ? [] : filter.split(/\s+/).filter(word => word !== "")
             .map(word => Txt.escapeRegExp(word));
-        if ((regex !== null ? regex === "" : !words.length) || !items.length) {
+        if ((regex !== null ? regex.length === 2 : !words.length) || !items.length) {
             shown = null;
             shownItems = groupItems;
             markSource = "";

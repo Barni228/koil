@@ -108,7 +108,8 @@
   smart case, the words as they are, not a regex, as paths have `.`
   and `[`, and registers hold code), as it's typed, so what was done
   with a file is found by its name. One that starts with `\v` is a
-  regex, all the rest of it, spaces too, as the text's `/` is
+  regex, all the rest of it, spaces too, and one that starts with `\V`
+  is all the rest as it is, as the text's `/` reads them
   (`Txt.searchRegExp` with `regexEngine`, the dialog's `system`: PCRE2's,
   see Regular expressions; smart case, and searched for as it is while
   it's no regex yet, as `\va(` is): the lines it matches show, or all

@@ -354,7 +354,14 @@
   and `test_regexEngine` has a stand-in, for the reading of the numbers.
   A look behind can be of a few lengths (`(?<=ab|c)`), but not of any
   (`(?<=a+)`), unlike the path field's (koil-core's `fancy-regex`, see The
-  path field), whose regexes are otherwise written the same. Smart case
+  path field), whose regexes are otherwise written the same. Of vim's
+  own, there's only `\v` and `\V` at a pattern's start
+  (`Txt.searchRegExp`, so for every search but the find bar's, which has
+  a regex button, and the path field's): `\V` searches for the rest as
+  it is, as vim's very nomagic does, and `\v` for the rest as a regex,
+  as vim's very magic is close to PCRE2's. Anywhere else they're
+  PCRE2's: a line break, and any character but a line break (`/\V` alone went to
+  the next character, before it was read as vim's). Smart case
   (`Txt.ignoresCase`) doesn't count the letters of an escape (`\S`,
   `\p{Lu}`, `\k<Name>`), a group's name or a verb.
 - **Substitute** (`:s`, Substitute in Vim.qml): vim's, with `/`'s patterns
