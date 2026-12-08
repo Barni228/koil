@@ -1,7 +1,8 @@
 # Shell commands
 
 - **Shell commands** (shell.rs, `runShell` in main.qml, vim's
-  `shellRequested`): `:!cmd` runs `cmd` in the shell (`:set shell`, a vim
+  `shellRequested`; Tab completes a path in one, see Command-line
+  completion): `:!cmd` runs `cmd` in the shell (`:set shell`, a vim
   setting the Settings window saves; empty for `System.defaultShell`:
   `$SHELL`, or `%ComSpec%` on Windows, as vim's) in the dir koil has open
   (`Koil.currentDir`, also while a file is, as vim's cwd), with nothing on

@@ -81,7 +81,7 @@ Item {
         id: longest
 
         font: list.theme.font
-        text: list.options.reduce((a, o) => o.name.length > a.length ? o.name : a, "")
+        text: list.options.reduce((a, o) => (o.label || o.name).length > a.length ? o.label || o.name : a, "")
     }
 
     Panel {
@@ -129,7 +129,8 @@ Item {
                     x: list.nameX - list.inset
                     y: list.editor.textBaseline - baselineOffset
                     width: row.width - x - list.inset
-                    text: row.modelData.name
+                    // A shell's path as it is, not as it's written.
+                    text: row.modelData.label || row.modelData.name
                     font: list.theme.font
                     color: list.statusLine && row.modelData.kind ? list.theme.commandColor(row.modelData.kind)
                         : list.plain || !row.modelData.name.endsWith("/") ? list.theme.text : list.theme.directory

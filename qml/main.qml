@@ -3500,8 +3500,9 @@ ApplicationWindow {
         // Tab while typing in the path field completes the dir being
         // written (see Koil.complete).
         completer: root.listing && root.activeView === pathView ? (line, cursor) => JSON.parse(koil.complete(line, cursor, false)) : null
-        // And :e's path, files too, from anywhere.
+        // And :e's path, files too, from anywhere, and :!'s, in its shell.
         pathCompleter: (line, cursor) => JSON.parse(koil.complete(line, cursor, true))
+        shellCompleter: command => JSON.parse(koil.completeShell(command, vim.shell || root.systemShell))
         // Ctrl-N and Ctrl-P complete words from the other buffers too, after
         // this one's (see Word completion): the path field or the editor,
         // whichever vim isn't in, then the scratchpad if it isn't shown, or

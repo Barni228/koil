@@ -22,7 +22,7 @@ use crate::link;
 use crate::listing::{self, Hidden, Notes};
 use crate::recent::{self, Recent};
 use crate::sizes::{Measure, SizeOf, Sizes};
-use crate::{remote, web, work};
+use crate::{remote, shell, web, work};
 
 /// Koil itself (koil-core): the dir or pattern that's open, the changes
 /// written in its listings so far, and applying and undoing them. Takes and
@@ -131,6 +131,12 @@ pub mod qobject {
         /// path).
         #[qinvokable]
         fn complete(self: Pin<&mut Koil>, line: &QString, cursor: i32, files: bool) -> QString;
+
+        /// What Tab completes at the end of the shell command `command`
+        /// (as typed after `:!`, up to the cursor) for `shell`, as
+        /// `listing::Completion` (see `shell::complete`).
+        #[qinvokable]
+        fn complete_shell(self: Pin<&mut Koil>, command: &QString, shell: &QString) -> QString;
 
         /// The warnings and errors in the listing `text`, whose icons hide
         /// `hidden` (JSON, as vim keeps it), as a list of `listing::Problem`.
@@ -974,20 +980,38 @@ impl qobject::Koil {
         ))
     }
 
-    fn complete(mut self: Pin<&mut Self>, line: &QString, cursor: i32, files: bool) -> QString {
-        let (line, settings) = (line.to_string(), self.settings());
+    fn complete(self: Pin<&mut Self>, line: &QString, cursor: i32, files: bool) -> QString {
         let cursor = usize::try_from(cursor).unwrap_or(0);
+        to_json(&self.completion(line.to_string(), cursor, files))
+    }
+
+    fn complete_shell(mut self: Pin<&mut Self>, command: &QString, shell: &QString) -> QString {
+        let kind = shell::Kind::of(&shell.to_string());
+        let completion = shell::complete(&command.to_string(), kind, |word| {
+            let cursor = listing::utf16_len(word);
+            self.as_mut().completion(word.to_string(), cursor, true)
+        });
+        to_json(&completion)
+    }
+
+    /// What Tab completes in the path `line` at `cursor` (see
+    /// `listing::complete`), on the work's thread if it's on a share.
+    fn completion(
+        mut self: Pin<&mut Self>,
+        line: String,
+        cursor: usize,
+        files: bool,
+    ) -> listing::Completion {
+        let settings = self.settings();
         if !self.reads_remote(&[line.trim()]) {
-            return to_json(&listing::complete(
-                &self.koil, &line, cursor, &settings, files,
-            ));
+            return listing::complete(&self.koil, &line, cursor, &settings, files);
         }
         // On a clone, which it changes nothing of.
         let koil = self.koil.clone();
         let completion = self.as_mut().in_work("Reading", true, move || {
             listing::complete(&koil, &line, cursor, &settings, files)
         });
-        to_json(&completion.unwrap_or_default())
+        completion.unwrap_or_default()
     }
 
     fn check(&self, text: &QString, hidden: &QString) -> QString {

@@ -572,3 +572,125 @@ fn test_between_marks() {
     assert_eq!(between_marks(format!("noise{MARK}A=1\0").as_bytes()), None);
     assert_eq!(between_marks(b"noise"), None);
 }
+
+/// What `word_before` reads at the end of `command` for `kind`: the
+/// word's text, and where each of its characters is written.
+fn word(command: &str, kind: Kind) -> (String, Vec<usize>) {
+    let (word, _) = word_before(command, kind);
+    let text = word.iter().map(|&(c, _, _)| c).collect();
+    (text, word.iter().map(|&(_, at, _)| at).collect())
+}
+
+#[test]
+fn test_word_before() {
+    // after the last blank or operator out of quotes
+    assert_eq!(word("cat src/ma", Kind::Sh).0, "src/ma");
+    assert_eq!(word("ls | grep a>ou", Kind::Sh).0, "ou");
+    assert_eq!(word("cat ", Kind::Sh).0, "");
+    // without its quotes and escapes, each where it's written
+    assert_eq!(
+        word(r"cat my\ d", Kind::Sh),
+        ("my d".into(), vec![4, 5, 6, 8])
+    );
+    assert_eq!(
+        word("cat 'my d", Kind::Sh),
+        ("my d".into(), vec![5, 6, 7, 8])
+    );
+    assert_eq!(word(r#"cat "my dir"/s"#, Kind::Sh).0, "my dir/s");
+    assert_eq!(word(r"cat 50\%", Kind::Sh).0, "50%");
+    // as each shell reads them
+    assert_eq!(word("type a^ b", Kind::Cmd).0, "a b");
+    assert_eq!(word("type 'a b", Kind::Cmd).0, "b");
+    assert_eq!(word("cat a` b", Kind::PowerShell).0, "a b");
+    // in UTF-16
+    assert_eq!(word("cat 🍄/x", Kind::Sh), ("🍄/x".into(), vec![4, 6, 7]));
+}
+
+#[test]
+fn test_typed() {
+    let sh = |name| typed(name, Kind::Sh, Quote::None);
+    assert_eq!(sh("src/"), "src/");
+    assert_eq!(sh("my dir/"), r"my\ dir/");
+    assert_eq!(sh("it's (1)"), r"it\'s\ \(1\)");
+    assert_eq!(sh("50%"), r"50\%");
+    assert_eq!(sh("~/"), "~/");
+    assert_eq!(typed("it's/", Kind::Sh, Quote::Single), r"it'\''s/");
+    assert_eq!(typed(r#"$a "b""#, Kind::Sh, Quote::Double), r#"\$a \"b\""#);
+    // cmd.exe can't escape a blank: it opens a quote
+    assert_eq!(typed("my dir/", Kind::Cmd, Quote::None), "\"my dir/");
+    assert_eq!(typed("my dir/", Kind::Cmd, Quote::Double), "my dir/");
+    assert_eq!(typed("my dir/", Kind::PowerShell, Quote::None), "my` dir/");
+    assert_eq!(typed("it's", Kind::PowerShell, Quote::Single), "it''s");
+}
+
+/// What `complete` gives at the end of `command` for `kind`, where the
+/// path completes to `names` from `start` in the word, filling in `fill`
+/// (as `listing::complete` would): the word it was asked about, where the
+/// options start, what Tab fills in, and the options' names and labels.
+fn completed(
+    command: &str,
+    kind: Kind,
+    start: usize,
+    fill: &str,
+    names: &[&str],
+) -> (String, usize, String, Vec<(String, String)>) {
+    let mut asked = String::new();
+    let c = complete(command, kind, |word| {
+        asked = word.to_string();
+        let choice = |name: &&str| listing::Choice {
+            name: name.to_string(),
+            label: String::new(),
+            icon: String::new(),
+            colors: Default::default(),
+        };
+        listing::Completion {
+            start,
+            fill: fill.to_string(),
+            options: names.iter().map(choice).collect(),
+        }
+    });
+    let options = c.options.into_iter().map(|o| (o.name, o.label)).collect();
+    (asked, c.start, c.fill, options)
+}
+
+#[test]
+fn test_complete() {
+    let option = |name: &str, label: &str| (name.to_string(), label.to_string());
+    // the word, as a path, from where its part is written, escaped there
+    assert_eq!(
+        completed(r"cat src/my\ d", Kind::Sh, 4, "my dir/", &["my dir/"]),
+        (
+            "src/my d".into(),
+            8,
+            r"my\ dir/".into(),
+            vec![option(r"my\ dir/", "my dir/")]
+        )
+    );
+    // in quotes, as they're read
+    assert_eq!(
+        completed("cat 'my d", Kind::Sh, 0, "my dir/", &["my dir/"]),
+        (
+            "my d".into(),
+            5,
+            "my dir/".into(),
+            vec![option("my dir/", "my dir/")]
+        )
+    );
+    // past the word's end: a dir's, with nothing written in it yet
+    assert_eq!(
+        completed("cat src/", Kind::Sh, 4, "", &["a b", "c"]),
+        (
+            "src/".into(),
+            8,
+            String::new(),
+            vec![option(r"a\ b", "a b"), option("c", "c")]
+        )
+    );
+    // and a new word
+    assert_eq!(completed("cat ", Kind::Sh, 0, "", &["x"]).1, 4);
+    // cmd.exe opens a quote for a blank
+    assert_eq!(
+        completed("type my", Kind::Cmd, 0, "my dir/", &["my dir/"]).2,
+        "\"my dir/"
+    );
+}

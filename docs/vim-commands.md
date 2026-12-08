@@ -478,7 +478,20 @@
   path, as the path field's Tab completes it but to files too
   (`vim.pathCompleter`, `Koil.complete` with `files`, koil-core's
   `Koil::complete_with_files`: see Completion), each with its icon, as
-  in the listing. As the path field's Tab
+  in the listing; and after `:!` (`:_!`, a range's filter), the shell
+  command's word before the cursor, as a path too (`vim.shellCompleter`,
+  `Koil.completeShell`, `shell::complete`): `word_before` reads it as
+  the shell (`:set shell`'s `Kind`) would, after the last blank or
+  operator (`|&;<>()`) out of quotes, without its quotes and escapes
+  (`escapes`, as `expand` reads them, and `quote_after`, which it uses
+  too), each
+  character where it's written, so the path read from the open dir
+  (where the command runs) puts each name back from where its part
+  starts, written as the shell reads it there (`typed`: `\` before what
+  sh must have escaped, `` ` `` for PowerShell, cmd.exe a `"` it opens,
+  as `^` can't escape a blank; in quotes, what they need; `%` as `\%`,
+  which `expand` reads as one; `~/` as it is), and the options show it
+  as it is (`label`). As the path field's Tab
   does (see Completion, `completionsOf`: those that start with it, or
   else have its characters in order, smart case), it fills in the only
   one, or the longest start they share, and once that adds nothing it
@@ -495,7 +508,7 @@
   Editing the line otherwise, or moving its cursor, closes them
   (`onCommandLineChanged`, `onCommandCursorChanged`: completing sets them
   after its edit). Where it completes nothing (a search, a `:s` or
-  `:g`'s pattern, a shell command), Tab is typed, as before.
+  `:g`'s pattern), Tab is typed, as before.
 - **Find bar**: moving to a match moves vim's cursor to its start
   (`vim.jumpTo`, which leaves visual mode and breaks an insert); it doesn't
   select it. Its regex option (`useRegex`) is on at first, so Find's seed

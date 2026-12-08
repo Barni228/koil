@@ -1240,17 +1240,169 @@ pub fn expand(
             }
             continue;
         }
-        // PowerShell's '' in single quotes (cmd's "" in double ones) goes
-        // out and back in, which comes to the same.
-        quote = match (kind, quote, c) {
-            (Kind::Sh | Kind::PowerShell, Quote::None, '\'') => Quote::Single,
-            (Kind::Sh | Kind::PowerShell, Quote::Single, '\'') => Quote::None,
-            (_, Quote::None, '"') => Quote::Double,
-            (_, Quote::Double, '"') => Quote::None,
-            (_, quote, _) => quote,
-        };
+        quote = quote_after(c, kind, quote);
     }
     Ok(line)
+}
+
+/// Whether `c` escapes the character after it in `kind`'s command line,
+/// where `quote` is open, as `expand` reads it (the one after it is
+/// `next`).
+fn escapes(c: char, next: Option<char>, kind: Kind, quote: Quote) -> bool {
+    match (kind, quote) {
+        (Kind::Sh, Quote::None) => c == '\\',
+        // in double quotes, a `\` before anything else is itself
+        (Kind::Sh, Quote::Double) => c == '\\' && next.is_some_and(|n| r#"\"$`"#.contains(n)),
+        (Kind::Cmd, Quote::None) => c == '^',
+        (Kind::PowerShell, Quote::None | Quote::Double) => c == '`',
+        _ => false,
+    }
+}
+
+/// The quote that's open after `c`, where `quote` was, in `kind`'s
+/// command line.
+fn quote_after(c: char, kind: Kind, quote: Quote) -> Quote {
+    // PowerShell's '' in single quotes (cmd's "" in double ones) goes out
+    // and back in, which comes to the same.
+    match (kind, quote, c) {
+        (Kind::Sh | Kind::PowerShell, Quote::None, '\'') => Quote::Single,
+        (Kind::Sh | Kind::PowerShell, Quote::Single, '\'') => Quote::None,
+        (_, Quote::None, '"') => Quote::Double,
+        (_, Quote::Double, '"') => Quote::None,
+        (_, quote, _) => quote,
+    }
+}
+
+/// A character of the word being written (see `word_before`): itself,
+/// where it's written in the command (in UTF-16; an escaped one, at its
+/// escape) and the quote it's in.
+type Typed = (char, usize, Quote);
+
+/// The word at the end of `command` (as typed after `:!`, up to the
+/// cursor), as `kind`'s shell reads it: its characters, without the
+/// quotes and escapes around them (see `Typed`), and the quote still open
+/// at its end. A blank or an operator out of quotes (`|`, `&`, `;`, `<`,
+/// `>`, `(`, `)`) starts a new one, and `\%` is a `%`, as `expand` reads
+/// it.
+fn word_before(command: &str, kind: Kind) -> (Vec<Typed>, Quote) {
+    let chars: Vec<char> = command.chars().collect();
+    let mut word = Vec::new();
+    let mut quote = Quote::None;
+    // where chars[i] is written, in UTF-16
+    let mut at = 0;
+    let mut i = 0;
+    while i < chars.len() {
+        let c = chars[i];
+        let next = chars.get(i + 1).copied();
+        if c == '\\' && next == Some('%') || escapes(c, next, kind, quote) {
+            // a lone escape at the end escapes what's typed next
+            if let Some(next) = next {
+                word.push((next, at, quote));
+                at += next.len_utf16();
+            }
+            at += 1;
+            i += 2;
+            continue;
+        }
+        let after = quote_after(c, kind, quote);
+        if after != quote {
+            quote = after;
+        } else if quote == Quote::None && (c.is_whitespace() || "|&;<>()".contains(c)) {
+            word.clear();
+        } else {
+            word.push((c, at, quote));
+        }
+        at += c.len_utf16();
+        i += 1;
+    }
+    (word, quote)
+}
+
+/// `name` (one Tab completes to) written where `quote` is open in `kind`'s
+/// command line, so the shell reads it as it is: escaped as it must be
+/// there, or for cmd.exe, which can't escape a blank, in a double quote it
+/// opens (and leaves open, as what's typed next goes in it too); and each
+/// `%` as `\%`, which `expand` reads as a `%`. The home dir's `~/` stays,
+/// for the shell to expand.
+fn typed(name: &str, kind: Kind, quote: Quote) -> String {
+    let plain = |c: char| {
+        let plain = match kind {
+            Kind::Sh => "_-./:+,@",
+            Kind::Cmd => r"_-.\/:+@~#",
+            Kind::PowerShell => r"_-.\/:+~",
+        };
+        c.is_alphanumeric() || c == '%' || plain.contains(c)
+    };
+    if name == "~/" {
+        return name.to_string();
+    }
+    let mut typed = String::new();
+    let mut quote = quote;
+    if kind == Kind::Cmd && quote == Quote::None && !name.chars().all(plain) {
+        typed.push('"');
+        quote = Quote::Double;
+    }
+    for c in name.chars() {
+        match (kind, quote, c) {
+            (_, _, '%') => typed.push('\\'),
+            (Kind::Sh, Quote::None, c) if !plain(c) => typed.push('\\'),
+            (Kind::Sh, Quote::Double, c) if r#"\"$`"#.contains(c) => typed.push('\\'),
+            (Kind::Sh, Quote::Single, '\'') => {
+                typed.push_str(r"'\''");
+                continue;
+            }
+            (Kind::PowerShell, Quote::None, c) if !plain(c) => typed.push('`'),
+            (Kind::PowerShell, Quote::Double, c) if "`\"$".contains(c) => typed.push('`'),
+            (Kind::PowerShell, Quote::Single, '\'') => typed.push('\''),
+            _ => {}
+        }
+        typed.push(c);
+    }
+    typed
+}
+
+/// What Tab completes at the end of `command` (as typed after `:!`, up to
+/// the cursor) for `kind`'s shell: the word being written there (see
+/// `word_before`), as `complete_path` completes it as a path (to dirs and
+/// files, from the open dir, where the command runs: see
+/// `listing::complete`), each written as the shell reads it (see `typed`)
+/// from where its part is written in `command` (in UTF-16), with the
+/// name as it is for the options to show (`label`).
+pub fn complete(
+    command: &str,
+    kind: Kind,
+    complete_path: impl FnOnce(&str) -> listing::Completion,
+) -> listing::Completion {
+    let (word, open) = word_before(command, kind);
+    let text: String = word.iter().map(|&(c, _, _)| c).collect();
+    let path = complete_path(&text);
+    // the character the part starts at (its start is in UTF-16)
+    let mut units = 0;
+    let first = word.iter().position(|&(c, _, _)| {
+        let here = units >= path.start;
+        units += c.len_utf16();
+        here
+    });
+    let (start, quote) = match first.map(|k| word[k]) {
+        Some((_, at, quote)) => (at, quote),
+        None => (listing::utf16_len(command), open),
+    };
+    let options = (path.options.into_iter())
+        .map(|choice| listing::Choice {
+            name: typed(&choice.name, kind, quote),
+            label: choice.name,
+            ..choice
+        })
+        .collect();
+    let fill = match path.fill.is_empty() {
+        true => String::new(),
+        false => typed(&path.fill, kind, quote),
+    };
+    listing::Completion {
+        start,
+        fill,
+        options,
+    }
 }
 
 /// vim's file name modifiers (`:p:h`) at `chars[*i..]`, which `i` goes

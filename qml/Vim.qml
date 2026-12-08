@@ -159,6 +159,12 @@ QtObject {
     // options are files too (names without a `/`). Null where there's
     // none.
     property var pathCompleter: null
+    // And a shell command's word, after :! (see Command-line completion):
+    // a function of the command up to the cursor that gives { start,
+    // fill, options } as `completer` does, a path's, each option written
+    // as the shell reads it (its `label` as it is). Null where there's
+    // none.
+    property var shellCompleter: null
     // The options Tab shows once it can't fill in more, as { start,
     // options, index } (the picked one), or null. Moving the cursor (or
     // leaving insert mode) closes them. Ctrl-N and Ctrl-P's words too,
@@ -7380,16 +7386,17 @@ QtObject {
     // the path field does (see Completion): a command's name, :set's and
     // :settings' options (with their no and inv) and after an option's
     // =, its values (sort's, theme's, the fonts) or what it is now, a
-    // :help topic, :syntax's on and off, or :e's and :sav's path, to a
-    // dir or a file (`pathCompleter`, as the path field's to a dir). It fills in the only one, or
+    // :help topic, :syntax's on and off, :e's and :sav's path, to a dir
+    // or a file (`pathCompleter`, as the path field's to a dir), or a
+    // shell command's word after :!, as a path too, written as its shell
+    // reads it (`shellCompleter`). It fills in the only one, or
     // what they all start with, and once that adds nothing it shows them
     // (`commandCompletion`, which a CompletionList draws over the status
     // line): Tab and Shift+Tab (Down and Up, Ctrl-N and Ctrl-P) pick the
     // next or previous one, Enter takes it, Esc closes them, typing and
     // Backspace narrow them (and follow on to the next word's, as a `/`
     // in the path field does), and other keys close them and then do what
-    // they do. Elsewhere (a search, a pattern, a shell command) Tab is
-    // typed, as before.
+    // they do. Elsewhere (a search, a pattern) Tab is typed, as before.
 
     // A key while the command line's options show (see commandLineKey).
     // Returns whether it took the key.
@@ -7467,6 +7474,14 @@ QtObject {
         // A command, and after :confirm, the one it runs.
         for (i = blanks(i + range.length); ; i = blanks(i)) {
             const rest = before.slice(i), letters = /^[a-zA-Z]*/.exec(rest)[0];
+            // A shell command's word (:!, :_!, a range's filter), as a path.
+            const bang = /^(?:_\s*)?!!?/.exec(rest);
+            if (bang) {
+                if (!shellCompleter)
+                    return null;
+                const at = i + bang[0].length, r = shellCompleter(before.slice(at));
+                return { start: at + r.start, fill: r.fill, options: r.options };
+            }
             if (letters === rest)
                 return completionsOf(i, letters, commandNames().map(n => ({ name: n, kind: "command" })));
             const name = letters + (rest[letters.length] === "!" ? "!" : "");

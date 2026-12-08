@@ -1843,6 +1843,15 @@ TestCase {
         keys("<Esc>:e! s<Tab>");
         compare(names(), ["script", "src/"]);
         vim.pathCompleter = null;
+        // :!'s word, as shellCompleter (Koil's) gives it, written as the
+        // shell reads it, from after the !.
+        vim.shellCompleter = command => ({ start: command.length - 1, fill: "my\\ dir/",
+            options: [{ name: "my\\ dir/", label: "my dir/", icon: "x" }] });
+        keys("<Esc><Esc>:!cat m<Tab>");
+        compare(vim.commandLine, ":!cat my\\ dir/");
+        keys("<Esc>:%!sort m<Tab>");
+        compare(vim.commandLine, ":%!sort my\\ dir/");
+        vim.shellCompleter = null;
         keys("<Esc><Esc>/a<Tab>");
         compare(vim.commandLine, "/a\t");
         keys("<Esc>:s/a<Tab>");

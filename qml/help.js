@@ -301,8 +301,8 @@ function sections(help) {
                 ["`zR`  `zM`", "In the help: unfold every section, or fold them all."],
                 ["`↑`  `↓`", "In the command line: earlier and later commands (or searches)."],
                 ["`Tab`", "In the command line: complete a command's name, `:set`'s and `:settings`' options "
-                    + "and their values (`:set sort=<Tab>`), a `:h` topic, or `:e`'s file or folder, as far as "
-                    + "it can, then list them: `Tab` and `Shift-Tab` go through them, `Enter` takes one, `Esc` "
+                    + "and their values (`:set sort=<Tab>`), a `:h` topic, or a file or folder after `:e` or in a "
+                    + "`:!` command (escaped for the shell), as far as it can, then list them: `Tab` and `Shift-Tab` go through them, `Enter` takes one, `Esc` "
                     + "closes them."],
                 ["`Ctrl-U`  `Ctrl-W`", "In the command line: delete to the start, or a word back."],
                 [isMac ? "`⌥←`  `⌥→`  `⌘←`  `⌘→`" : "`Ctrl+←`  `Ctrl+→`  `Home`  `End`",

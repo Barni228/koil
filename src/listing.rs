@@ -834,7 +834,7 @@ fn is_private_use(c: char) -> bool {
     matches!(c, '\u{e000}'..='\u{f8ff}' | '\u{f0000}'..='\u{ffffd}' | '\u{100000}'..='\u{10fffd}')
 }
 
-fn utf16_len(s: &str) -> usize {
+pub(crate) fn utf16_len(s: &str) -> usize {
     s.chars().map(char::len_utf16).sum()
 }
 
@@ -2263,6 +2263,11 @@ pub struct Completion {
 pub struct Choice {
     /// With a `/` after it, a dir's.
     pub name: String,
+    /// What the options show for it, if not `name`: the name as it is,
+    /// where `name` is written as a shell reads it (see
+    /// `shell::complete`).
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub label: String,
     pub icon: String,
     /// The icon's color in a dark and in a light theme.
     pub colors: [String; 2],
@@ -2289,6 +2294,7 @@ pub fn complete(
         let (icon, colors) = icon(name);
         Choice {
             name: name.clone(),
+            label: String::new(),
             icon: icon.to_string(),
             colors,
         }
