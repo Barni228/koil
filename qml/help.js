@@ -148,7 +148,7 @@ function sections(help) {
                 "number", "nu", "relativenumber", "rnu", "syntax", "syn", "wrap", "visualwhitespace", "vws", "whitespace",
                 "sidescrolloff", "siso", "hidden", "hid",
                 "gitignore", "ignore", "regex", "re", "sort", "sortreverse", "sr", "dirsfirst", "df", "autosave", "as",
-                "colors"],
+                "colors", "theme", "shellenv"],
             intro: "`:set` alone lists the options that aren't at their default. Several can be set at "
                 + "once: `:set nu rnu fs=18`. They last until the window closes; `:settings` saves them (see `:h settings`).",
             rows: [
@@ -183,7 +183,13 @@ function sections(help) {
                 ["`autosave`  `as`", "Save a file a second after each change made out of insert mode, and before "
                     + "it's left (where Koil would ask), the window closes or loses the keys to another app "
                     + "or Koil window, or a shell command runs. Not the "
-                    + "listing, which applying saves, nor the scratchpad. Default: the one in Settings (off)."]
+                    + "listing, which applying saves, nor the scratchpad. Default: the one in Settings (off)."],
+                ["`theme`", "`system` (the system's), `light` or `dark`, in every window, as it's Koil's, until Koil "
+                    + "quits or it's set again. Default: the one in Settings (`system`)."],
+                ["`confirm`", "When applying asks first: `always`, `deleting` (when it would delete something) "
+                    + "or `never`. Default: the one in Settings (`always`)."],
+                ...(isMac && !web ? [["`shellenv`", "Shell commands (`:!`) get the environment your shell has in "
+                    + "a terminal, `.zshrc`'s too. Default: the one in Settings (off)."]] : [])
             ],
             note: "An entry with changes is shown even if it's hidden or ignored."
         },
@@ -220,27 +226,22 @@ function sections(help) {
                 ["`:set gfn`  `:set gfn?`", "Show it: `guifont=Monaco`."],
                 ["`:set gfn&`  `:set gfn=`", "Back to the font in Settings."]
             ],
-            note: "Zoom and `:set` last until the window closes. Settings (`" + cmdKey + ",`) holds what Koil "
-                + "starts with and `&` goes back to, which `:settings` sets too."
+            note: "Zoom and `:set` last until the window closes (`theme` until Koil quits). Settings (`" + cmdKey
+                + ",`) holds what Koil starts with and `&` goes back to, which `:settings` sets too."
         },
         {
             title: "Saved settings (:settings)",
-            tags: ["settings", ":settings", "sett", ":sett", "saved", "theme", "startdir", "shellenv"],
+            tags: ["settings", ":settings", "sett", ":sett", "saved", "startdir"],
             intro: "`:settings` takes what `:set` does, but for the settings Koil saves and starts with (those "
                 + "Settings shows), and uses them now too: `:settings fs=15 nowrap theme=dark`. `fs?` shows "
                 + "the saved one, and `&` goes back to Koil's own default. Alone, it opens Settings (`Space ,`). "
                 + "Only `:set` has `sidescrolloff`, `hidden`, `gitignore`, `regex`, `sort` and `sortreverse`, "
                 + "which aren't saved.",
             rows: [
-                ["`fontsize`  `guifont` …", "The other options, as `:set` takes them (see `:h set`)."],
-                ["`theme`", "`system` (the system's), `light` or `dark`. Default `system`."],
-                ["`confirm`", "When applying asks first: `always`, `deleting` (when it would delete something) "
-                    + "or `never`. Default `always`."],
+                ["`fontsize`  `theme` …", "The other options, as `:set` takes them (see `:h set`)."],
                 ["`startdir`", "The folder Koil lists when it's opened without one, written as in the path field "
                     + "(a pattern works too), from the next start: `:settings startdir=~/src`. Empty (the "
-                    + "default) for your home folder."],
-                ...(isMac ? [["`shellenv`", "Shell commands (`:!`) get the environment your shell has in a "
-                    + "terminal, `.zshrc`'s too. Default off."]] : [])
+                    + "default) for your home folder."]
             ]
         },
         {

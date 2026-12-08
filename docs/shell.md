@@ -94,7 +94,7 @@
   too) and no `-l`, which would run `path_helper` again and put
   `/usr/bin` first. If it can't be read, or the Settings window's Shell
   environment (`shellEnvironment`, off at first, the last row, macOS
-  only; `Request::environment`) is off, which doesn't run the user's shell
+  only; `:set shellenv` for a while; `Request::environment`) is off, which doesn't run the user's shell
   at all, those in `LOGIN_SHELLS` get `-l`, as before. Its note then names
   the files that login shell reads (`environmentNote`, by the shell's
   name: zsh's `.zprofile`, not `.zshrc`), and says to turn it on if a

@@ -19,27 +19,38 @@
 - **Settings**: `settings` (a QtCore `Settings` in main.qml) holds the saved
   values. The ones in use are vim's (`fontSize`, `fontFamily`, `number`,
   `relativeNumber`, `syntax`, `wrap`, `visualWhitespace`, `shell`,
-  `dirsFirst`, `autoSave`, which `:set`
-  changes, as View > Word Wrap does `wrap`: `root.vimSettings`),
-  `root.colorScheme`, `root.confirmChanges` and `root.shellEnvironment`
-  (see Shell commands), bound to the saved ones at startup. The Settings
+  `dirsFirst`, `autoSave`, `colorScheme`, `confirmChanges` and
+  `shellEnvironment`, which `:set` changes, as View > Word Wrap does
+  `wrap`: `root.vimSettings`; main.qml's `colorScheme`, `confirmChanges`
+  and `shellEnvironment` are bound to vim's), bound to the saved ones at
+  startup. So the theme, when applying asks and the shell environment
+  (see Shell commands) can be changed for a while, as the font is
+  (`:set theme=dark`, `confirm=never`, `shellenv`, which is only in
+  macOS's app: `vim.hasShellEnvironment`). The Settings
   window
   shows the saved ones and changes both (`changeSetting`), in every window
   (see New windows). The zoom and `:set`
   change only the ones in use, until Koil quits, so the Settings window
   doesn't show them. Their defaults (Cmd+0, `:set fs&`) are the saved values
   (vim's `default*` properties are bound to `settings`), not Koil's defaults.
+  The theme is the app's (Qt's `styleHints.colorScheme`, see below), not a
+  window's, so a window's change of it is every window's
+  (`takeColorScheme`, through `System.callWindows`; one that already has
+  it stops the calls), and a window that opens takes the one in use
+  (`shareColorScheme`) rather than the saved one: `:set theme` lasts
+  until Koil quits, not until its window closes. Until then
+  (`hasColorScheme`), its own changes aren't shared: its `Settings` reads
+  the saved one as it's made, which would undo another window's.
   Koil's own options (`:set hidden`, `gitignore`, `regex`, `sort`,
   `sortreverse`) aren't saved, and start off (sorted by name). `:settings`
   takes `:set`'s arguments for the saved ones, as the window changes them
   (`vim.savedSettings`, main.qml's `savedOptions`): vim's that are saved,
-  and the window's others as options of its own (`theme`, `confirm`,
-  `startdir`, and `shellenv` on macOS, as the window has it), but the
+  and Start in as an option of its own (`startdir`), but the
   shortcuts. `fs?` shows the saved value and `fs+=2` adds to it, not to the
   one in use, and `&` is Koil's own default (the window's `defaults()`), as
   its reset buttons are. An option it doesn't save is an error that says
   `:set` has it, rather than a change that's quietly lost at quitting, and
-  a setting of its own is one to `:set`, which says `:settings` has it.
+  `:set startdir` is one that says `:settings` has it.
   Alone, it opens the window (Space ,). Start in
   (`startDir`, empty for the home dir) is only read at
   startup, with no path on the command line, so the Settings window writes

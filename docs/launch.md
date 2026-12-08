@@ -254,7 +254,8 @@
   changes, file, scratchpad (and that file), registers (the clipboard's
   `session` is the Vim's, so lines pasted from another window are new
   entries), `:set` options, zoom and histories, which last until it
-  closes (what these docs say lasts "until Koil quits" lasts that long).
+  closes (what these docs say lasts "until Koil quits" lasts that long),
+  but for `:set theme`, as the theme is the app's (see Settings).
   The undo history is shared through its file, as between Koils. But
   it's one process, with one Dock icon, and the saved settings are the
   same in all: a change in one (Settings, `:settings`, the shortcuts) is

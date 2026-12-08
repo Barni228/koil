@@ -142,7 +142,8 @@ until you apply, and your edits stay while you go through other dirs.
   no keys. Built-in shortcuts can't be changed or taken; the lock button
   shows them under yours.
 - **Settings** (`Cmd+,` or `Space ,`): rest the pointer on a setting's
-  name to see what it does. `:settings` sets them as `:set` sets options,
+  name to see what it does. `:set` changes one for now, like
+  `:set theme=dark confirm=never`; `:settings` sets them as `:set` does,
   but saved for the next start: `:settings fs=15 nowrap theme=dark`.
 
 ## Install

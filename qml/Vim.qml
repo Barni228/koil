@@ -101,7 +101,7 @@ QtObject {
     // ones in use (see setOptions), or null where there are none: an
     // object with saves(property), whether it saves that one of `options`;
     // moreOptions(), its settings that aren't vim's options, as `options`'
-    // entries are (:settings theme=dark); value(property), the saved one;
+    // entries are (:settings startdir=~/src); value(property), the saved one;
     // change(property, value), which saves it and uses it now; and
     // defaultOf(property), Koil's own default, which & goes back to.
     property var savedSettings: null
@@ -125,6 +125,21 @@ QtObject {
     // Settings, which defaultAutoSave is.
     property bool autoSave: false
     property bool defaultAutoSave: false
+    // Koil's :set theme, confirm and shellenv, the settings saved for the
+    // look ("system", "light" or "dark"), when applying asks first
+    // ("always", "deleting" or "never", see main.qml's asksFirst) and
+    // whether :! gets the environment read from the user's shell, with
+    // their defaults, the saved ones. main.qml uses them; the theme is the
+    // app's, so every window has the one set last (see its
+    // takeColorScheme). shellenv is only where that environment is read
+    // (`hasShellEnvironment`: macOS's app).
+    property string colorScheme: "system"
+    property string defaultColorScheme: "system"
+    property string confirmChanges: "always"
+    property string defaultConfirmChanges: "always"
+    property bool shellEnvironment: false
+    property bool defaultShellEnvironment: false
+    property bool hasShellEnvironment: false
     readonly property var sorts: ["name", "natural", "extension", "size", "disk", "modified", "created", "accessed"]
     // Keys that run one of Koil's commands in normal mode instead of what
     // they do in vim, as { keys: name }, like { "-": "parent" }: " " is
@@ -8477,10 +8492,11 @@ QtObject {
     // (gvim has guifont); its short name is vim's for fsync, which Koil
     // hasn't. guifont is only the family (gvim's also takes a size, like
     // Menlo:h14), and shell only the program (vim's can have arguments).
-    // hidden, gitignore, regex, sort, sortreverse, dirsfirst, autosave and
-    // visualwhitespace are Koil's (vim's hidden is about buffers; its sr,
-    // shiftround, Koil hasn't; autosave saves as vim's autowrite and
-    // autowriteall do, and after edits), and
+    // hidden, gitignore, regex, sort, sortreverse, dirsfirst, autosave,
+    // visualwhitespace, theme, confirm and shellenv are Koil's (vim's hidden
+    // is about buffers; its sr, shiftround, Koil hasn't; autosave saves as
+    // vim's autowrite and autowriteall do, and after edits; vim's confirm
+    // asks rather than failing, as Koil's :confirm does), and
     // syntax is on or off (vim's is the language, which :syntax off turns
     // off). wrap wraps at a word's start, as vim's does with linebreak on.
     readonly property var options: [
@@ -8500,8 +8516,12 @@ QtObject {
         { name: "sort", property: "sort", default: "name", values: sorts },
         { name: "sortreverse", short: "sr", property: "sortReverse", default: false },
         { name: "dirsfirst", short: "df", property: "dirsFirst", default: defaultDirsFirst },
-        { name: "autosave", short: "as", property: "autoSave", default: defaultAutoSave }
-    ]
+        { name: "autosave", short: "as", property: "autoSave", default: defaultAutoSave },
+        { name: "theme", property: "colorScheme", default: defaultColorScheme, values: ["system", "light", "dark"] },
+        { name: "confirm", property: "confirmChanges", default: defaultConfirmChanges,
+            values: ["always", "deleting", "never"] }
+    ].concat(hasShellEnvironment ? [{ name: "shellenv", property: "shellEnvironment", default: defaultShellEnvironment }]
+        : [])
 
     // An option as :set shows it, at `value`: "  nu", "nonu", "  fs=16" or
     // "  gfn=Fira Code". An empty one is its `blank`, if it has one (the
@@ -8531,7 +8551,7 @@ QtObject {
     // :settings: the same for the saved settings (see savedSettings), which
     // it uses now too, where & is Koil's own default; an option it doesn't
     // save (:set hidden) is an error there, as a setting that's no option
-    // (:settings theme) is here.
+    // (:settings startdir) is here.
     function setOptions(args, saved) {
         const words = args.match(/(?:\\.|\S)+/g) || [];
         const shown = [], known = optionsFor(saved);

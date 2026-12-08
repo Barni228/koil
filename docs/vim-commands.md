@@ -467,7 +467,7 @@
   does nothing here, `keys` not in `commandKeys`, as `commandKey` would
   fail; and `substitute`, `global`, `vglobal`); after `:set` and
   `:settings`, an option's name (`optionsFor`, so `:set` doesn't offer
-  `theme` nor `:settings` `hidden`), matched by its short name too
+  `startdir` nor `:settings` `hidden`), matched by its short name too
   (`fs` is `fontsize`), with `no` and `inv` before one that's on or off,
   and after its `=`, one of its `values`, a font (`fontFamilies`,
   loaded first), or else, with nothing written, what it is now (saved,

@@ -307,11 +307,10 @@ TestCase {
         property var saved: ({})
 
         function saves(property) {
-            return ["fontSize", "number", "wrap", "shell"].includes(property);
+            return ["fontSize", "number", "wrap", "shell", "colorScheme"].includes(property);
         }
         function moreOptions() {
-            return [{ name: "theme", property: "colorScheme", default: "system", values: ["system", "light", "dark"] },
-                { name: "startdir", property: "startDir", default: "", blank: "~" }];
+            return [{ name: "startdir", property: "startDir", default: "", blank: "~" }];
         }
         function value(property) {
             return saved[property];
@@ -1743,6 +1742,39 @@ TestCase {
         verify(!vim.autoSave);
     }
 
+    // The settings that aren't vim's options are :set's too, for the
+    // window alone, with the saved ones as their defaults: theme, confirm,
+    // and shellenv where there's a shell environment to read.
+    function test_setSettingsInUse() {
+        load("a");
+        keys(":set theme=dark confirm=deleting<CR>");
+        compare([vim.colorScheme, vim.confirmChanges], ["dark", "deleting"]);
+        keys(":set<CR>");
+        compare(vim.message, "  theme=dark   confirm=deleting");
+        keys(":set confirm=sometimes<CR>");
+        compare(vim.message, "E474: Invalid argument: confirm=sometimes (always, deleting, never)");
+        compare(vim.confirmChanges, "deleting");
+        vim.defaultColorScheme = "light";
+        keys(":set theme& confirm=<CR>");
+        compare([vim.colorScheme, vim.confirmChanges], ["light", "always"]);
+        vim.defaultColorScheme = "system";
+        keys(":set theme&<CR>");
+        compare(vim.colorScheme, "system");
+        keys(":set theme=<Tab>");
+        compare(vim.commandCompletion.options.map(o => o.name), ["system", "light", "dark"]);
+        keys("<Esc><Esc>");
+        keys(":set shellenv<CR>");
+        compare(vim.message, "E518: Unknown option: shellenv");
+        verify(!vim.shellEnvironment);
+        vim.hasShellEnvironment = true;
+        keys(":set shellenv<CR>:set shellenv?<CR>");
+        verify(vim.shellEnvironment);
+        compare(vim.message, "  shellenv");
+        keys(":set invshellenv<CR>");
+        verify(!vim.shellEnvironment);
+        vim.hasShellEnvironment = false;
+    }
+
     // :settings sets the saved settings as :set sets the ones in use, and
     // uses them now: from what's saved, & to Koil's own defaults, with the
     // settings that aren't vim's options; those it doesn't save are
@@ -1758,6 +1790,7 @@ TestCase {
         compare(vim.fontSize, 17);
         verify(savedStore.saved.number && vim.number);
         compare(savedStore.saved.colorScheme, "dark");
+        compare(vim.colorScheme, "dark");
         keys(":sett fs? theme sh?<CR>");
         compare(vim.message, "  fontsize=17   theme=dark   shell=/bin/zsh");
         keys(":sett nu! wrap<CR>");
@@ -1775,8 +1808,10 @@ TestCase {
         compare([vim.fontSize, savedStore.saved.fontSize, savedStore.saved.wrap], [30, 13, true]);
         keys(":sett hidden<CR>");
         compare(vim.message, "E518: Unknown setting: hidden (not saved: :set hidden)");
-        keys(":set theme=dark<CR>");
-        compare(vim.message, "E518: Unknown option: theme=dark (a setting: :settings theme=dark)");
+        keys(":set startdir=~<CR>");
+        compare(vim.message, "E518: Unknown option: startdir=~ (a setting: :settings startdir=~)");
+        keys(":set theme=light<CR>");
+        compare([vim.colorScheme, savedStore.saved.colorScheme], ["light", "system"]);
         keys(":sett theme=blue<CR>");
         compare(vim.message, "E474: Invalid argument: theme=blue (system, light, dark)");
         keys(":sett bogus<CR>");
@@ -1788,6 +1823,7 @@ TestCase {
         vim.systemShell = "";
         vim.fontSize = vim.defaultFontSize;
         vim.number = vim.defaultNumber;
+        vim.colorScheme = vim.defaultColorScheme;
     }
 
     // Tab in a : command completes a command's name, :set's options (by

@@ -215,15 +215,19 @@ ApplicationWindow {
     // them loads every font, which takes a moment, so it waits until
     // they're needed (loadFontFamilies).
     property var fontFamilies: []
-    // "system", "light" or "dark".
-    property string colorScheme: settings.colorScheme
+    // "system", "light" or "dark": vim's :set theme, the app's, which
+    // every window has (see takeColorScheme).
+    readonly property string colorScheme: vim.colorScheme
     // When applying asks first (see asksFirst): "always", "deleting" or
-    // "never". The other settings in use are vim's, and shellEnvironment.
-    property string confirmChanges: settings.confirmChanges
+    // "never", vim's :set confirm. The settings in use are all vim's.
+    readonly property string confirmChanges: vim.confirmChanges
     // Whether :! runs commands in the environment read from the user's
     // shell, on macOS (see shell.rs's `environment`), which is read once,
-    // as Koil starts or the setting is turned on.
-    property bool shellEnvironment: settings.shellEnvironment
+    // as Koil starts or it's turned on: vim's :set shellenv.
+    readonly property bool shellEnvironment: vim.shellEnvironment
+    // Whether the window has the theme in use (see shareColorScheme), once
+    // it's open.
+    property bool hasColorScheme: false
     // Whether a file is saved a moment after each edit, and as it's left
     // (see autoSaveFile): vim's :set autosave.
     readonly property bool autoSave: vim.autoSave
@@ -239,7 +243,7 @@ ApplicationWindow {
     }
     // The settings vim keeps, which :set changes (see changeSetting).
     readonly property var vimSettings: ["fontSize", "fontFamily", "number", "relativeNumber", "syntax", "wrap",
-        "visualWhitespace", "shell", "dirsFirst", "autoSave"]
+        "visualWhitespace", "shell", "dirsFirst", "autoSave", "colorScheme", "confirmChanges", "shellEnvironment"]
     // The shell :! runs commands in when the shell setting is empty: $SHELL,
     // or cmd.exe on Windows.
     readonly property string systemShell: system.defaultShell()
@@ -3063,12 +3067,36 @@ ApplicationWindow {
         Application.styleHints.colorScheme = colorScheme === "light" ? Qt.ColorScheme.Light : colorScheme === "dark" ? Qt.ColorScheme.Dark : Qt.ColorScheme.Unknown;
     }
 
-    onColorSchemeChanged: applyColorScheme()
+    // The theme is the app's, so every window takes it (see
+    // takeColorScheme). Not while the window opens, as its Settings reads
+    // the saved one, which would undo another window's :set theme.
+    onColorSchemeChanged: {
+        if (!hasColorScheme)
+            return;
+        applyColorScheme();
+        system.callWindows(root, "takeColorScheme", colorScheme);
+    }
+
+    // Has this window's :set theme be `scheme`, another window's: the theme
+    // is the app's, so it's the one set last, in any window (a :set, the
+    // saved one changed), until Koil quits, not until the window closes as
+    // other options; one that's the same changes nothing, which ends the
+    // calls.
+    function takeColorScheme(scheme) {
+        vim.colorScheme = scheme;
+    }
+
+    // Has the window that calls it (see callWindows) take the theme in use
+    // (see takeColorScheme): one that opens, which starts with the saved
+    // one. `unused` is callWindows' argument, without which it wouldn't
+    // find the function.
+    function shareColorScheme(unused) {
+        system.callWindows(root, "takeColorScheme", colorScheme);
+    }
 
     // Saves a setting and uses it now, in every window: one of
-    // vimSettings, colorScheme, confirmChanges, shellEnvironment or
-    // showOwnShortcuts; or startDir, which only the next start uses, or
-    // shortcuts (as JSON, see saveShortcuts). The other
+    // vimSettings or showOwnShortcuts; or startDir, which only the next
+    // start uses, or shortcuts (as JSON, see saveShortcuts). The other
     // windows are told (see takeSetting), as each has its own Settings,
     // which reads the saved ones only as it starts.
     function changeSetting(name, value) {
@@ -3101,17 +3129,8 @@ ApplicationWindow {
         function saves(property) {
             return root.vimSettings.includes(property);
         }
-        // The shell environment only on macOS, as in the Settings window.
         function moreOptions() {
-            const d = settingsWindow.defaults();
-            return [
-                { name: "theme", property: "colorScheme", default: d.colorScheme,
-                    values: settingsWindow.colorSchemes.map(c => c.value) },
-                { name: "confirm", property: "confirmChanges", default: d.confirmChanges,
-                    values: settingsWindow.confirmModes.map(c => c.value) },
-                { name: "startdir", property: "startDir", default: d.startDir, blank: "~" }
-            ].concat(root.macApp ? [{ name: "shellenv", property: "shellEnvironment", default: d.shellEnvironment }]
-                : []);
+            return [{ name: "startdir", property: "startDir", default: settingsWindow.defaults().startDir, blank: "~" }];
         }
         function value(property) {
             return settings[property];
@@ -3543,6 +3562,14 @@ ApplicationWindow {
         shell: settings.shell
         defaultShell: settings.shell
         systemShell: root.systemShell
+        colorScheme: settings.colorScheme
+        defaultColorScheme: settings.colorScheme
+        confirmChanges: settings.confirmChanges
+        defaultConfirmChanges: settings.confirmChanges
+        shellEnvironment: settings.shellEnvironment
+        defaultShellEnvironment: settings.shellEnvironment
+        // The shell environment only on macOS, as in the Settings window.
+        hasShellEnvironment: root.macApp
         // In the path field, Shift+Enter updates like Enter but stays
         // there; in the listing it's vim's Enter.
         commandKeys: root.listing ? Object.assign({
@@ -4144,7 +4171,10 @@ ApplicationWindow {
         else
             root.menuBar = windowMenuBar.createObject(root);
 
+        // The theme in use, which another window may have :set.
+        system.callWindows(root, "shareColorScheme", "");
         applyColorScheme();
+        hasColorScheme = true;
         if (shellEnvironment)
             system.loadShellEnvironment();
         // Before any text is looked through (see Txt.lineIndex).

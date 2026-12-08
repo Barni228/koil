@@ -90,7 +90,8 @@
   same line; the listing's cursor even while vim is in the path field) and
   the view as it was; so does undoing an apply. If an action fails, those
   that didn't run stay pending too. The "Ask before applying" setting
-  (`confirmChanges`: always, when deleting, never; `asksFirst`) can skip
+  (`confirmChanges`, `:set confirm` for a while: always, when deleting,
+  never; `asksFirst`) can skip
   the confirmation (but not `Space a`'s or File > Apply Changes…'s: `ask`),
   applying every line (`deletes` says which delete), and Enter's create's
   too. `:confirm q` and `ZZ` always ask, and their question is whether to
