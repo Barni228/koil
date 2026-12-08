@@ -56,19 +56,62 @@ if (!chromePath) {
   fail("no Chrome found: set CHROME");
   process.exit();
 }
-const profile = mkdtempSync(join(tmpdir(), "koil-smoke-"));
-// CI's Linux has no sandbox for it.
-const chrome = spawn(chromePath, ["--headless=new", `--user-data-dir=${profile}`,
-  "--no-first-run", "--no-default-browser-check", "--enable-unsafe-swiftshader",
-  "--use-angle=swiftshader", "--window-size=1100,700", "--remote-debugging-port=0",
-  ...(process.env.CI ? ["--no-sandbox"] : []), "about:blank"], { stdio: "ignore" });
+// A warning on the run's page in GitHub Actions, as qml-tests.sh gives
+// for a test that passed only when run again.
+function warn(why) {
+  if (process.env.GITHUB_ACTIONS)
+    console.log(`::warning::web-smoke: ${why.replace(/%/g, "%25").replace(/\n/g, "%0A")}`);
+  else
+    console.error(`web-smoke: ${why}`);
+}
 
-// Chrome writes the port it took to the profile.
-let port;
-for (let i = 0; i < 100 && !port; i++) {
-  await sleep(100);
+// Starts headless Chrome with the profile dir `profile`, and waits for the
+// port its DevTools took, which it says on stderr and writes to the
+// profile: { chrome, port }, where port is undefined if it didn't in a
+// minute (a CI runner once took over the 10 s it had) or it ended, and
+// `why` says what happened then, with what it wrote.
+async function startChrome(profile) {
+  // CI's Linux has no sandbox for it.
+  const chrome = spawn(chromePath, ["--headless=new", `--user-data-dir=${profile}`,
+    "--no-first-run", "--no-default-browser-check", "--enable-unsafe-swiftshader",
+    "--use-angle=swiftshader", "--window-size=1100,700", "--remote-debugging-port=0",
+    ...(process.env.CI ? ["--no-sandbox"] : []), "about:blank"], { stdio: ["ignore", "ignore", "pipe"] });
+  // Read as it comes (a full pipe would stop it), the end kept.
+  let output = "", ended = null;
+  chrome.stderr.on("data", data => output = (output + data).slice(-4000));
+  chrome.on("exit", (code, signal) => ended = signal ? `it was killed (${signal})` : `it exited (${code})`);
+  chrome.on("error", error => ended = `it couldn't run (${error.message})`);
   const file = join(profile, "DevToolsActivePort");
-  if (existsSync(file)) port = readFileSync(file, "utf8").split("\n")[0];
+  let port;
+  for (let waited = 0; waited < 60000 && !port && !ended; waited += 100) {
+    await sleep(100);
+    port = /DevTools listening on ws:\/\/[^/]*:(\d+)\//.exec(output)?.[1]
+      || (existsSync(file) ? readFileSync(file, "utf8").split("\n")[0] : undefined);
+  }
+  const why = `${ended ?? "it gave no DevTools port in a minute"}${output.trim() ? `, after writing:\n${output.trim()}` : ""}`;
+  return { chrome, port, why };
+}
+
+// Twice, if it didn't start, each in a profile of its own.
+let chrome, port, profile;
+for (let attempt = 1; attempt <= 2 && !port; attempt++) {
+  if (chrome) {
+    chrome.kill();
+    rmSync(profile, { recursive: true, force: true });
+  }
+  profile = mkdtempSync(join(tmpdir(), "koil-smoke-"));
+  const started = await startChrome(profile);
+  ({ chrome, port } = started);
+  if (!port && attempt === 1)
+    warn(`Chrome didn't start, so it's started again: ${started.why}`);
+  else if (!port)
+    fail(`Chrome didn't start: ${started.why}`);
+}
+if (!port) {
+  chrome.kill();
+  server.close();
+  rmSync(profile, { recursive: true, force: true });
+  process.exit();
 }
 const devtools = path => `http://127.0.0.1:${port}/json/${path}`;
 const problems = [];

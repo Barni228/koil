@@ -79,8 +79,11 @@
   WebAssembly (single-threaded, the only one cxx-qt supports) into
   `koil.wasm`, which `web/index.html` loads with Qt's `qtloader.js`.
   `scripts/build-web.sh` builds it (CLAUDE.md's Build and test), and
-  `scripts/web-smoke.mjs` checks it in headless Chrome. What's odd about
-  the build, and why:
+  `scripts/web-smoke.mjs` checks it in headless Chrome (started again,
+  once, in a new profile, if it gives no DevTools port in a minute or
+  ends, a warning on the run's page then, and what it wrote says why it
+  didn't: a CI runner's once gave none in the 10 s it had, which failed
+  the run with no reason). What's odd about the build, and why:
   - cxx-qt builds for the web only through CMake (`web/CMakeLists.txt`,
     with cxx-qt-cmake and Corrosion, which runs cargo): cargo alone can't
     link Qt's wasm. CMake links a static library, and Koil is a binary,
