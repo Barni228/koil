@@ -2,6 +2,8 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 
+import "text.js" as Txt
+
 // A list to pick from, without a look: its lines, which of them are
 // picked, the row the cursor is on and the rows v selected, the groups the
 // lines are in, what's searched for, and the keys that do all that (see
@@ -55,7 +57,10 @@ QtObject {
     // / types a search (on a ListSearch): only the lines that have each of
     // its words show (in their text, or their group's heading, so a path's
     // dir can be one word and its name another), whatever the case, unless
-    // a letter of it is uppercase (smart case). It's shown as it's typed;
+    // a letter of it is uppercase (smart case). One that starts with \v is
+    // a regex (PCRE2's, as vim's search: see Txt.searchRegExp), all of
+    // what's after it, spaces too: only the lines it matches (or their
+    // group's heading) show. It's shown as it's typed;
     // Enter keeps it, and the keys are the list's again, on the lines left
     // (Space on a heading picks those of its lines that show, and a all
     // that show), and Esc puts back what was searched for before. Esc in
@@ -73,11 +78,15 @@ QtObject {
     readonly property int shownCount: shown ? shown.filter(s => s).length : items.length
     // How many picked lines the search hides.
     readonly property int hiddenPicked: shown ? picked.filter((p, i) => p && !shown[i]).length : 0
-    // The search's words, as one regex's source and flags, for what
-    // matched in a row's text (see withMarks), or "": strings, as a var
-    // property may not keep a RegExp as one.
+    // The search's words, as one regex's source, or its regex, with
+    // whether it ignores case, for what matched in a row's text (see
+    // withMarks), or "": a string, as a var property may not keep a
+    // regex as one.
     property string markSource: ""
-    property string markFlags: ""
+    property bool markIgnoreCase: false
+    // What runs a regex searched for (see Txt.regExp): System, or none, as
+    // in the tests.
+    property var regexEngine: null
     // How many lines of a closed group still show, under its heading,
     // before the row for the others.
     property int preview: 3
@@ -316,24 +325,38 @@ QtObject {
     // Finds the lines that have `filter` (see `shown`), and what the
     // groups have of them.
     function updateShown() {
-        const words = filter.split(/\s+/).filter(word => word !== "")
-            .map(word => word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
-        // Smart case, as vim's search.
-        const flags = filter === filter.toLowerCase() ? "i" : "";
-        if (!words.length || !items.length) {
+        // After \v, a regex: one test, of all of it. While it's typed, it
+        // may be none yet (`\va(`): then it's searched for as it is.
+        const regex = filter.startsWith("\\v") ? filter.slice(2) : null;
+        const words = regex !== null ? [] : filter.split(/\s+/).filter(word => word !== "")
+            .map(word => Txt.escapeRegExp(word));
+        if ((regex !== null ? regex === "" : !words.length) || !items.length) {
             shown = null;
             shownItems = groupItems;
             markSource = "";
+            return;
+        }
+        let has;
+        if (regex !== null) {
+            const re = Txt.searchRegExp(regex, undefined, regexEngine);
+            has = [text => re.first(text, 0) !== null];
+            markSource = re.source;
+            markIgnoreCase = re.ignoreCase;
         } else {
-            const has = words.map(word => new RegExp(word, flags));
-            const inHeading = groups.map(group => has.map(re => re.test(group.text)));
-            shown = items.map(item => has.every((re, w) => (groups.length && inHeading[item.group][w]) || re.test(item.text)));
-            shownItems = groupItems.map(lines => lines.filter(i => shown[i]));
+            // Smart case, as vim's search.
+            const flags = filter === filter.toLowerCase() ? "i" : "";
+            has = words.map(word => {
+                const re = new RegExp(word, flags);
+                return text => re.test(text);
+            });
             // The longest first, so a word that starts another doesn't
             // take its place.
-            markFlags = "g" + flags;
             markSource = words.slice().sort((a, b) => b.length - a.length).join("|");
+            markIgnoreCase = flags !== "";
         }
+        const inHeading = groups.map(group => has.map(test => test(group.text)));
+        shown = items.map(item => has.every((test, w) => (groups.length && inHeading[item.group][w]) || test(item.text)));
+        shownItems = groupItems.map(lines => lines.filter(i => shown[i]));
     }
 
     // Searches for `text`: shows only the lines that have it, with the
@@ -392,14 +415,16 @@ QtObject {
     function withMarks(text, color) {
         if (markSource === "" || text === "")
             return "";
-        const re = new RegExp(markSource, markFlags);
         const escaped = part => part.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
             .replace(/ (?= )/g, "&nbsp;");
         let styled = "", at = 0;
-        for (let m = re.exec(text); m !== null && m[0] !== ""; m = re.exec(text)) {
+        // A match of nothing (`\va*`) has nothing to underline.
+        for (const m of Txt.regExp(markSource, markIgnoreCase, regexEngine).all(text)) {
+            if (m.end === m.index)
+                continue;
             styled += escaped(text.slice(at, m.index)) + "<u><font color=\"" + color + "\">" + escaped(m[0])
                 + "</font></u>";
-            at = m.index + m[0].length;
+            at = m.end;
         }
         return at ? styled + escaped(text.slice(at)) : "";
     }

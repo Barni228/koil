@@ -8074,6 +8074,59 @@ TestCase {
         verify(!confirm.opened);
     }
 
+    // A list's search that starts with \v is a regex, all of the rest,
+    // spaces too, with smart case: the lines it matches show, or all of a
+    // group whose heading it matches. Half typed, it's searched for as it
+    // is, and a match of nothing shows the line, but underlines nothing.
+    function test_confirmSearchRegex() {
+        const line = (text, group) => ({ text: text, needs: [], group: group, picked: false });
+        const lines = [line("TRASH a.log", 0), line("MOVE a_log -> b.rs", 0), line("CREATE Cargo.toml", 1),
+            line("TRASH x(1)", 1)];
+        const groups = [{ key: "1", text: "now  ~/src" }, { key: "2", text: "1 day ago  ~/docs" }];
+        const shown = () => confirm.picks.rows.filter(at => at.item !== undefined).map(at => at.item);
+        const mark = text => "<u><font color=\"" + confirm.markColor + "\">" + text + "</font></u>";
+        confirm.ask("Undo?", lines, () => {}, null, null, { groups: groups });
+        tryCompare(confirm, "opened", true);
+        // Words: a . is a dot.
+        confirm.picks.setFilter("a.log");
+        compare(shown(), [0]);
+        // A regex: a . is any character, and a space is one.
+        confirm.picks.setFilter("\\va.log");
+        compare(shown(), [0, 1]);
+        confirm.picks.setFilter("\\v\\.(rs|toml)$");
+        compare(shown(), [1, 2]);
+        confirm.picks.setFilter("\\vmove a");
+        compare(shown(), [1]);
+        confirm.picks.setFilter("\\vlog b");
+        compare(shown(), []);
+        // Smart case, not counting an escape's letters.
+        confirm.picks.setFilter("\\v\\S\\.log");
+        compare(shown(), [0]);
+        confirm.picks.setFilter("\\v\\.LOG");
+        compare(shown(), []);
+        // A heading it matches shows all of its group.
+        confirm.picks.setFilter("\\v^\\d+ day");
+        compare(shown(), [2, 3]);
+        // Half typed, as it is.
+        confirm.picks.setFilter("\\vx(");
+        compare(shown(), [3]);
+        // \v alone is no search yet.
+        confirm.picks.setFilter("\\v");
+        compare(confirm.picks.shown, null);
+        compare(shown(), [0, 1, 2, 3]);
+        compare(confirm.withMarks("a.log"), "");
+        // What matched is underlined.
+        confirm.picks.setFilter("\\vb\\.rs|log");
+        compare(confirm.withMarks("alog -> b.rs"), "a" + mark("log") + " -&gt; " + mark("b.rs"));
+        confirm.picks.setFilter("\\va*");
+        compare(shown(), [0, 1, 2, 3]);
+        compare(confirm.withMarks("bob"), "");
+        compare(confirm.withMarks("baab"), "b" + mark("aa") + "b");
+        confirm.picks.setFilter("");
+        keyClick(Qt.Key_Escape);
+        tryCompare(confirm, "opened", false);
+    }
+
     // Searching a list in groups: a group shows the lines that have it,
     // or all of them if its heading does, and one with none isn't shown.
     // Its heading's box, Space on it and what's after it are of those.

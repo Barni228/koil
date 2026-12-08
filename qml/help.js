@@ -913,9 +913,10 @@ function sections(help) {
                 ["`a`", "Pick all, or none (searching, of the lines shown)."],
                 ["`/`", "Search: only the lines with every word typed show, as you type, like the changes "
                     + "to a file by its name. A word can also be in an apply's heading (its dir). Case counts "
-                    + "only with an uppercase letter. `Enter` keeps it (`↑` `↓` move meanwhile), `Esc` puts "
-                    + "the last one back, and `Esc` in the list shows all of it again. Picked lines stay "
-                    + "picked, shown or not."],
+                    + "only with an uppercase letter. One that starts with `\\v` is a regex, all of the rest, "
+                    + "spaces too (see `:h regex`), like `\\v\\.(rs|toml)$`. `Enter` keeps it (`↑` `↓` move "
+                    + "meanwhile), `Esc` puts the last one back, and `Esc` in the list shows all of it again. "
+                    + "Picked lines stay picked, shown or not."],
                 ["`y`  `Y`", "Apply the picked ones (`Y`: the highlighted one); the rest stays. In `Space u`: "
                     + "undo them."],
                 ["`d`  `D`", "Discard the picked ones (`D`: the highlighted one). In `Space u`: delete them "

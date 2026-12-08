@@ -56,7 +56,8 @@ import QtQuick.Layouts
 ModalBox {
     id: dialog
 
-    // The clipboard, for Copy (main.qml's System); none in the tests.
+    // The clipboard, for Copy, and the regexes the list's search runs
+    // (main.qml's System); none in the tests.
     property var system: null
     // macOS's keys (see main.qml's isMac).
     property bool isMac: Qt.platform.os === "osx"
@@ -81,6 +82,7 @@ ModalBox {
     // each.
     readonly property PickList picks: PickList {
         isMac: dialog.isMac
+        regexEngine: dialog.system
         property real keptY: 0
 
         pickBlocked: dialog.extra !== null

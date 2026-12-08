@@ -310,7 +310,8 @@
   `def`s and shifted (flat, by 4 or 8 either way) comes back as it was,
   but for docstrings' examples, which are text.
 - **Regular expressions** (`Txt.regExp`, `regexMatches` in native.cpp): the
-  search, `:s`, the find bar and the help's search look for PCRE2's,
+  search, `:s`, the find bar, the help's search and a list's after `\v`
+  (see Lists to pick from) look for PCRE2's,
   through Qt's `QRegularExpression`, not QML's `RegExp`: Qt's JavaScript
   has no look behind (`(?<!a)b` is "Invalid regular expression"), no
   `(?i)`, `a++`, `(?>a)` nor `\p{L}`, and nothing stops a pattern that
@@ -340,7 +341,7 @@
   each line with a group, as a `:%s` asks at every key of its preview,
   181 ms (123): 200,000 calls into PCRE2 take 88 of them. After a match of nothing the next is looked for a whole character
   on (`afterMatch`), and `:s` without `g` asks for the first on each line
-  (`perLine`, an `l` in the flags). `engine` is `System`, which `Vim` and `HelpPanel` take as
+  (`perLine`, an `l` in the flags). `engine` is `System`, which `Vim`, `HelpPanel` and `PickList` take as
   `regexEngine`; the tests have none, so there it's QML's `RegExp` behind
   the same three functions (`scriptRegExp`), one QML never compiles to
   machine code (`interpretedRegExp`, as the stand-in's): compiled, on

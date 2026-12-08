@@ -1476,11 +1476,20 @@ function scriptRegExp(source, flags) {
 // pattern that isn't a valid regular expression (e.g. while it's still
 // being typed) is searched for literally. Either way, one without an
 // uppercase letter ignores case (smart case), unless `ignoreCase` says
-// (:s's i and I).
+// (:s's i and I). It has the `source` and `ignoreCase` it was made with
+// too, for a regExp of its own where a var property can't keep it (see
+// PickList's withMarks).
 function searchRegExp(pattern, ignoreCase, engine) {
     const ignores = regex => ignoreCase === undefined ? ignoresCase(pattern, regex) : ignoreCase;
-    const re = regExp(pattern, ignores(true), engine);
-    return re.error ? regExp(escapeRegExp(pattern), ignores(false), engine) : re;
+    let source = pattern, ignore = ignores(true), re = regExp(source, ignore, engine);
+    if (re.error) {
+        source = escapeRegExp(pattern);
+        ignore = ignores(false);
+        re = regExp(source, ignore, engine);
+    }
+    re.source = source;
+    re.ignoreCase = ignore;
+    return re;
 }
 
 // ---- Code ------------------------------------------------------------------

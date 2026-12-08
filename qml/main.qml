@@ -4032,6 +4032,7 @@ ApplicationWindow {
         id: shortcutsWindow
 
         isMac: root.isMac
+        regexEngine: system
         app: root
         theme: theme
         document: doc

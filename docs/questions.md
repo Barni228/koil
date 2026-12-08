@@ -106,10 +106,20 @@
   lines with every word typed show (`shown`, `updateShown`: in their
   text or their group's heading, so the undo history's dir counts,
   smart case, the words as they are, not a regex, as paths have `.`
-  and `[`), as it's typed, so what was done with a file is found by its
-  name. What matched is underlined, in `markColor` (`withMarks`: styled
-  text, only where it matched; its regex is kept as its source, as a
-  `var` property may not keep a `RegExp`). It's a view only: picked
+  and `[`, and registers hold code), as it's typed, so what was done
+  with a file is found by its name. One that starts with `\v` is a
+  regex, all the rest of it, spaces too, as the text's `/` is
+  (`Txt.searchRegExp` with `regexEngine`, the dialog's `system`: PCRE2's,
+  see Regular expressions; smart case, and searched for as it is while
+  it's no regex yet, as `\va(` is): the lines it matches show, or all
+  of a group whose heading it matches. A regex only when asked for, as
+  vim's `\v` asks for more of one: words find most of what's looked
+  for, never fail half typed, and can be in any order, the heading's
+  and the line's. What matched is underlined, in `markColor`
+  (`withMarks`: styled text, only where it matched, nothing for a match
+  of nothing; its regex is kept as its source and whether it ignores
+  case, the words' as one regex, as a `var` property may not keep a
+  regex, and made again with `Txt.regExp`). It's a view only: picked
   lines stay picked, shown or not (the search's line says how many
   aren't shown, not the count by the buttons, whose width the box
   takes), and a group has only its lines that show (`shownItems`, in

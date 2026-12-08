@@ -42,6 +42,9 @@ Window {
     readonly property real zoom: theme.zoom
     // macOS's keys (see main.qml's isMac).
     property bool isMac: Qt.platform.os === "osx"
+    // What runs a regex the export list's search has (main.qml's System);
+    // none in the tests.
+    property var regexEngine: null
     // Whether this window has the keys, which its shortcuts are only for.
     // A Shortcut takes its window as active while any of the main
     // window's has the keys (Settings, or the main one): Esc there closed
@@ -73,6 +76,7 @@ Window {
     property bool exporting: false
     readonly property PickList exportPicks: PickList {
         isMac: win.isMac
+        regexEngine: win.regexEngine
         pageRows: Math.max(1, Math.floor(exportList.height / (30 * win.zoom)))
         onReplaced: win.showExportRow()
         onRowChanged: win.showExportRow()
