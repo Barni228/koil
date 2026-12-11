@@ -95,7 +95,8 @@
   over it, and no cursor then, and gives the pointer's presses
   (`commandLineClick`: a press puts the cursor there, Shift or a drag
   selects; `commandLineWord` for a double click), finding the place by
-  the widths of the line's starts (`commandPositionAt`); its `MouseArea`
+  the row and the widths of its starts (`commandPositionAt`, see Long
+  command lines); its `MouseArea`
   never takes the keys, which stay the editor's. Registers follow vim's (`setRegister`): `"0` only yanks,
   deletes and changes go in `"1` (shifting to `"9`) or `"-`, and `".`,
   `":`, `"/` and `"%` (`fileName`: the file, or the listing's location)

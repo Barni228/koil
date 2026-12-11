@@ -292,6 +292,16 @@ TestCase {
         text: vim.progress || vim.positionLabel()
     }
 
+    // The command line as the app shows it (see test_commandLineRows).
+    StatusLine {
+        id: statusLine
+
+        y: 250
+        width: 300
+        vim: vim
+        theme: theme
+    }
+
     Vim {
         id: vim
 
@@ -3262,6 +3272,65 @@ TestCase {
         compare(editor.text, "Q b\na b");
         keys("j@q");
         compare(editor.text, "Q b\nQ b");
+    }
+
+    // A command line too long for the status line wraps: as many
+    // characters a row as fit, never half of one, with room for the cursor
+    // past its end; its last row on the status line, the others above it,
+    // and the pointer finds places on each.
+    function test_commandLineRows() {
+        load("abc");
+        const rows = () => statusLine.commandRows;
+        keys(":abc");
+        compare(rows(), [0]);
+        keys("<Esc>:" + "ab ".repeat(40));
+        const line = vim.commandLine, padded = line + " ", n = rows().length;
+        verify(n > 1, n);
+        for (let r = 0; r < n; r++) {
+            const start = rows()[r], end = r + 1 < n ? rows()[r + 1] : padded.length;
+            verify(statusLine.fits(padded.slice(start, end)), r);
+            if (r + 1 < n)
+                verify(!statusLine.fits(padded.slice(start, end + 1)), r);
+        }
+        // the cursor's on the last row, on the status line, the line's
+        // start above it, and Tab's options go above all of it
+        const h = statusLine.rowHeight;
+        compare(statusLine.commandCellAt(1).y, 0);
+        compare(statusLine.commandCellAt(rows()[1]).y, h);
+        compare(statusLine.commandCellAt(vim.commandCursor).y, (n - 1) * h);
+        const cell = statusLine.commandCell(vim.commandCursor, statusLine);
+        compare(cell.y + cell.height, statusLine.topPadding + h);
+        compare(cell.height, n * h);
+        // a row's start, its last character (the place after it is the
+        // next row's), the line's end, and above the rows
+        compare(statusLine.commandPositionAt(0, 1.5 * h), rows()[1]);
+        compare(statusLine.commandPositionAt(10000, 0.5 * h), rows()[1] - 1);
+        compare(statusLine.commandPositionAt(10000, (n - 0.5) * h), line.length);
+        compare(statusLine.commandPositionAt(0, -50), 1);
+        // narrower, or a bigger font, makes more rows
+        statusLine.width = 200;
+        verify(rows().length > n, rows().length);
+        statusLine.width = 300;
+        compare(rows().length, n);
+        const size = vim.fontSize;
+        vim.fontSize = 2 * size;
+        verify(rows().length > n, rows().length);
+        vim.fontSize = size;
+        compare(rows().length, n);
+        // a character in two halves isn't split
+        keys("<Esc>:");
+        clipboard.text = mushroom.repeat(80);
+        keys("<D-v>");
+        verify(rows().length > 1, rows().length);
+        for (const start of rows().slice(1))
+            compare((start - 1) % 2, 0);
+        // each row in its parts' colors
+        keys("<Esc>:substitute/a/b/");
+        const color = theme.commandColor("command");
+        compare(statusLine.commandLineHtml(0, 4), ":<font color=\"" + color + "\">sub</font>");
+        compare(statusLine.commandLineHtml(4, 11), "<font color=\"" + color + "\">stitute</font>");
+        keys("<Esc>");
+        compare(rows(), []);
     }
 
     // The parts of the command line that are colored, as "text:kind".

@@ -463,10 +463,32 @@
   alone (its range too), a shell command's `%` and `<cfile>` with
   their modifiers (in the dirs' color, as a path) and `\%` and
   `\<cfile>`, `:set`'s options and `:e`'s
-  path. It's styled text (`<font color>`), where spaces are `&nbsp;`, as
-  styled text runs spaces together; the cursor block is measured on the
-  plain text, which is as wide in a font of one width. A new command goes
-  in `exCommands`, which both `runEx` and the colors read.
+  path. It's styled text (`<font color>`), a row at a time (see Long
+  command lines: a part can go on to the next row), where spaces are
+  `&nbsp;`, as styled text runs spaces together; the cursor block is
+  measured on the plain text, which is as wide in a font of one width.
+  A new command goes in `exCommands`, which both `runEx` and the colors
+  read.
+- **Long command lines** (`wrapCommandLine` in StatusLine.qml): a command
+  line too long for the status line wraps, as vim's does, rather than
+  losing its end, where the cursor would be out of sight: as many
+  characters a row as fit (measured as the cursor is, by `FontMetrics`,
+  never half a character, at least one), its last row on the status line
+  and the others above it, over the editor's last lines, on the status
+  line's color. They're drawn over the editor, not with it moved up:
+  the footer's height stays one row, so the editor isn't laid out again
+  at every row the command gains, and its view doesn't jump. The rows
+  are wrapped with a blank after the line, where the cursor goes past
+  its end, so it never needs a row of its own and moving it doesn't
+  rewrap them. A row is its own `Text`, in its parts' colors
+  (`commandLineHtml(from, to)`), with its share of the selection; the
+  cursor, a press (`commandPositionAt`, on the row nearest, its last
+  character at most but on the last row, as the place after it is the
+  next row's first) and Tab's options (`commandCell`) find their places
+  by the row and the widths of its start. The rows follow the width
+  and the font: `commandRows` is a binding given `statusFont.font`
+  (see SortMenu's `widest`), and the widths are calls bindings make
+  again as the rows change.
 - **Command-line completion** (Command-line completion in Vim.qml,
   `commandLineCompletions`): Tab in a `:` command completes the word
   before the cursor, reading the line as `commandLineParts` does: a
@@ -517,7 +539,8 @@
   `statusLine`, a name a row in its part's color, or a path's with its
   icon, a dir's in the dirs' color, its names lined up
   with the word, `StatusLine.commandCell`, and over the status line, as
-  there's no room under it): Tab and Shift+Tab, Down and Up, Ctrl-N and
+  there's no room under it, and above all of a command line that wraps,
+  so they hide none of it): Tab and Shift+Tab, Down and Up, Ctrl-N and
   Ctrl-P go through them, Enter takes one (then another runs the
   command), Esc closes them and leaves the line open, typing and
   Backspace narrow them and go on to the next word's (a blank after
