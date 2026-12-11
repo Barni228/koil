@@ -32,9 +32,13 @@ ApplicationWindow {
     // field (see Editor.problems).
     property var problems: []
     property var pathProblems: []
-    // The editor vim edits: the listing's (or the file's), or the path
-    // field (see activate).
+    // The editor vim edits: the listing's (or the file's), the path field,
+    // or the command-line window (see activate).
     property Editor activeView: editorView
+    // The command-line window's kind (":", "/" or "?"), and the editor it
+    // was opened from, which it goes back to (see openCommandWindow).
+    property string commandWindowKind: ":"
+    property Editor commandWindowFrom: null
     // The colors of the icons the listings have shown, and of a pending
     // entry's, and the lines of the pending ones and of files that can be
     // run (see Editor.iconColors), and in the scratchpad, of the entries
@@ -686,7 +690,8 @@ ApplicationWindow {
     // view, unless it's sorted another way: everything moved, and the view
     // stays instead (scrolling only to show the cursor). Then the entries
     // that were marked stay marked (see Vim.markTexts), wherever they go.
-    // Vim stays in the path field if it was there.
+    // Vim stays in the path field or the command-line window if it was
+    // there.
     function showListing(moved, from, keep) {
         // The listing shown was edited: something done there (the text is
         // still its own, and Koil has just read it, or it's left).
@@ -712,7 +717,9 @@ ApplicationWindow {
         if (r.path !== location && visitAt >= 0)
             setVisit(visitAt, { spot: listing ? listingSpot() : fileSpot });
         location = r.path;
-        const inPath = listing && activeView === pathView;
+        // Back in the path field or the command-line window after (a :set
+        // there shows the listing again).
+        const back = listing && activeView === pathView || activeView === commandView ? activeView : null;
         activate(editorView);
         if (listing && !moved) {
             vim.replaceText(r.text, r.hidden);
@@ -745,8 +752,8 @@ ApplicationWindow {
         checkListing();
         updatePendingLines();
         updatePathSyntax(true);
-        if (inPath)
-            activate(pathView);
+        if (back)
+            activate(back);
         koil.watch();
         if (warning)
             vim.showMessage(warning);
@@ -976,12 +983,14 @@ ApplicationWindow {
     // user's edits, as edits undo doesn't take back. Not while a file is
     // open (showListing comes back to it), nor while the listing can't
     // change under the user: a dialog, a macro, typing in the path field,
-    // or Koil waiting for an apply, or for a share (see Koil.waiting).
+    // the command-line window, or Koil waiting for an apply, or for a
+    // share (see Koil.waiting).
     function syncListing() {
         if (!diskChanged || !listing)
             return;
         // Not under :help either, as merging can switch to the listing.
-        if (boxOpen || askingConflicts || vim.running || activeView === pathView && vim.inserting || koil.waiting) {
+        if (boxOpen || askingConflicts || vim.running || activeView === pathView && vim.inserting
+                || activeView === commandView || koil.waiting) {
             syncTimer.start();
             return;
         }
@@ -1185,9 +1194,9 @@ ApplicationWindow {
             Qt.callLater(keepHelpKeys);
     }
 
-    // Makes vim edit `view`: the listing's editor or the path field. It
-    // keeps the other one's cursor and undo history for when it's back (see
-    // Buffers in Vim.qml).
+    // Makes vim edit `view`: the listing's editor, the path field or the
+    // command-line window. It keeps the one left's cursor and undo history
+    // for when it's back (see Buffers in Vim.qml).
     function activate(view) {
         if (view === activeView)
             return;
@@ -1195,6 +1204,38 @@ ApplicationWindow {
         activeView = view; // which vim's editor follows
         vim.enterBuffer(view.saved);
         view.textArea.forceActiveFocus();
+    }
+
+    // q: (q/, q?) or Ctrl-F (see Vim.commandWindowRequested): the
+    // command-line window of `kind`, with `text` (the history, then the
+    // line typed) and the cursor at `cursor`, over the editor's last lines.
+    // It shows while vim edits it, so whatever has vim edit another editor
+    // (a click on it) closes it.
+    function openCommandWindow(kind, text, cursor) {
+        commandWindowFrom = activeView;
+        commandWindowKind = kind;
+        commandView.flickable.contentY = 0;
+        commandView.setText(text);
+        commandView.saved = { cursor: cursor };
+        activate(commandView);
+        // Once it's laid out: the line typed in view, at its bottom.
+        Qt.callLater(commandView.ensureCursorVisible);
+    }
+
+    // Enter, Ctrl-C or :q there (see Vim.commandWindowDone): back in the
+    // editor it was opened from, where vim runs `line`, or puts it in the
+    // command line.
+    function closeCommandWindow(line, how) {
+        leaveCommandWindow();
+        vim.endCommandWindow(commandWindowKind, line, how);
+    }
+
+    // Vim back in the editor the command-line window was opened from, if
+    // it's in the window (or the listing's, if that's gone: the path field
+    // with a file opened).
+    function leaveCommandWindow() {
+        if (activeView === commandView)
+            activate(commandWindowFrom && commandWindowFrom.visible ? commandWindowFrom : editorView);
     }
 
     // Enter in the path field: opens the path (or reads the listing again,
@@ -1955,8 +1996,9 @@ ApplicationWindow {
         if (!fileChange)
             return;
         const busy = boxOpen || vim.running || vim.inserting || vim.isVisual || vim.commandLine !== "";
-        // Not while Koil waits (see Koil.waiting): it may ask.
-        if (koil.waiting || busy && !(now && (fileChange === "gone" || !modified))) {
+        // Not while Koil waits (see Koil.waiting): it may ask. Nor in the
+        // command-line window, whose text it would replace (vim's).
+        if (koil.waiting || activeView === commandView || busy && !(now && (fileChange === "gone" || !modified))) {
             fileTimer.start();
             return;
         }
@@ -3569,6 +3611,7 @@ ApplicationWindow {
         editor: root.activeView.textArea
         flickable: root.activeView.flickable
         singleLine: root.activeView === pathView
+        commandWindow: root.activeView === commandView ? root.commandWindowKind : ""
         // Tab while typing in the path field completes the dir being
         // written (see Koil.complete).
         completer: root.listing && root.activeView === pathView ? (line, cursor) => JSON.parse(koil.complete(line, cursor, false)) : null
@@ -3629,8 +3672,9 @@ ApplicationWindow {
         // "!, what the last shell command wrote.
         lastOutput: () => JSON.parse(system.lastOutput())
         // In the path field, Shift+Enter updates like Enter but stays
-        // there; in the listing it's vim's Enter.
-        commandKeys: root.listing ? Object.assign({
+        // there; in the listing it's vim's Enter. None in the command-line
+        // window, whose Enter is its own.
+        commandKeys: root.activeView === commandView ? ({}) : root.listing ? Object.assign({
             "  ": "apply",
             " a": "applyAsking",
             " u": "undoApply",
@@ -3749,6 +3793,8 @@ ApplicationWindow {
                 vim.showError("E149: Sorry, no help for " + topic);
         }
         onRegistersRequested: names => root.showRegisters(names)
+        onCommandWindowRequested: (kind, text, cursor) => root.openCommandWindow(kind, text, cursor)
+        onCommandWindowDone: (line, how) => root.closeCommandWindow(line, how)
     }
 
     // Behind the path field and the space under it, as behind the text.
@@ -3926,6 +3972,60 @@ ApplicationWindow {
             editor: root.activeView.textArea
             vim: vim
             theme: theme
+        }
+    }
+
+    // The command-line window (see openCommandWindow): the history, a
+    // command (or search) a line, in an editor of its own over the
+    // editor's last lines, as many as vim's cmdwinheight (7), under a line
+    // that says what it is and its keys. Shown while vim edits it.
+    Rectangle {
+        visible: root.activeView === commandView
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        height: Math.min(parent.height / 2, commandHeader.height + 7 * commandView.lineHeight
+            + commandView.paddingTop + commandView.paddingBottom)
+        color: (editorView.textArea.background as Rectangle).color
+
+        // Its edge, over the editor.
+        Rectangle {
+            width: parent.width
+            height: Math.max(1, Math.round(theme.zoom))
+            color: theme.panelBorder
+        }
+
+        CodeLabel {
+            id: commandHeader
+
+            x: 8 * theme.zoom
+            width: parent.width - 2 * x
+            topPadding: 5 * theme.zoom
+            bottomPadding: 3 * theme.zoom
+            theme: theme
+            markup: (root.commandWindowKind === ":" ? qsTr("Command history") : qsTr("Search history"))
+                + qsTr(": `Enter` runs the line, `Ctrl-C` edits it in the command line, `:q` closes")
+            font.pixelSize: Math.round(12 * theme.zoom)
+            color: theme.dim
+            wrapMode: Text.Wrap
+        }
+
+        Editor {
+            id: commandView
+
+            anchors.top: commandHeader.bottom
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.bottom: parent.bottom
+            commandWindow: true
+            commandKind: root.commandWindowKind
+            vim: vim
+            findBar: findBar
+            theme: theme
+            system: system
+            copyElsewhere: () => infoBox.copySelection()
+            onActivated: root.activate(commandView)
+            onKeyReleased: root.keyReleased()
         }
     }
 
@@ -4364,6 +4464,8 @@ ApplicationWindow {
     // keys (`-c 'set sort=size'`, `-c 'norm G'`) apply to it, and Koil
     // needn't have an option for each.
     function shown(line, commands) {
+        // For what's shown, not the command-line window.
+        leaveCommandWindow();
         countVisits = true;
         goToLine(line ?? -1);
         vim.runCommands(commands || [], "-c");

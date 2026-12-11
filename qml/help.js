@@ -317,7 +317,28 @@ function sections(help) {
                 [isMac ? "`⌘A`  `⌘C`  `⌘X`  `⌘V`" : "`Ctrl+A`  `Ctrl+C`  `Ctrl+X`  `Ctrl+V`",
                     "In the command line: select all of it, copy or cut what's selected, and paste the "
                     + "clipboard, as one line."],
-                ["`@:`", "Run the last command again."]
+                ["`@:`", "Run the last command again."],
+                ["`q:`  `Ctrl-F`", "Edit earlier commands as text, with every key, then run one (see `:h q:`)."]
+            ]
+        },
+        {
+            title: "The command-line window",
+            tags: ["q:", "q/", "q?", "cmdwin", "command-line-window", "cmdline-window", "c_ctrl-f", "c_<c-f>"],
+            intro: "Earlier commands, or searches, as lines of text, to edit with every key and run, "
+                + "as in vim.",
+            rows: [
+                ["`q:`  `q/`  `q?`", "Open the window over the bottom of the editor: the commands typed before "
+                    + "(or the searches), a line each, the newest last, then an empty line for a new one, "
+                    + "with the cursor on it."],
+                ["`Ctrl-F`", "In the command line: the same, with what's typed as the last line, the cursor "
+                    + "where it was."],
+                ["`Enter`", "In the window, in normal mode or while typing: close it and run the line the "
+                    + "cursor is on, where it was opened from. It goes in the history, as one typed."],
+                ["`Ctrl-C`", "Close it and take the line to the command line, to go on there"
+                    + (isWindows ? " (with nothing selected, or it copies)." : ".")],
+                ["`:q`", "Close it, running nothing. Edits to other lines don't change the history. "
+                    + "Commands that would leave the window, like `:w`, `:e` or `:!`, aren't done there "
+                    + "(vim's E11), and clicking elsewhere closes it."]
             ]
         },
         {
@@ -760,10 +781,12 @@ function sections(help) {
             tags: ["ctrl", "control", "ctrl-a", "ctrl-x", "ctrl-e", "ctrl-y", "ctrl-d", "ctrl-u", "ctrl-f",
                 "ctrl-b", "ctrl-r", "ctrl-c", "ctrl-n", "ctrl-p", "ctrl-w", "ctrl-o"],
             intro: isMac ? "The `Ctrl` key, not `⌘`."
-                : "On Windows, `Ctrl+F` is Find, and `Ctrl+V` pastes while typing or in the command line.",
+                : "On Windows, `Ctrl+F` is Find (but in the command line), and `Ctrl+V` pastes while typing or "
+                    + "in the command line.",
             rows: [
                 ["`Ctrl-D`  `Ctrl-U`", "Down or up half a page."],
-                ["`Ctrl-F`  `Ctrl-B`", "Down or up a page."],
+                ["`Ctrl-F`  `Ctrl-B`", "Down or up a page. `Ctrl-F` in the command line opens the "
+                    + "command-line window (see `:h q:`)."],
                 ["`Ctrl-E`  `Ctrl-Y`", "Scroll a line down or up (a row, while lines wrap)."],
                 ["`Ctrl-R`", "Redo."],
                 ["`Ctrl-A`  `Ctrl-X`", "Add to or subtract from the number at or after the cursor."],

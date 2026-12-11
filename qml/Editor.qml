@@ -43,6 +43,12 @@ Item {
     // to color (a pattern's), as { start, length, kind } (see listing::Span).
     property bool pathField: false
     property var pathSyntax: []
+    // Whether this is the command-line window (see Command-line window):
+    // each line a command line of `commandKind` (":", "/" or "?"),
+    // colored as the command line colors it, with the kind in place of
+    // its number.
+    property bool commandWindow: false
+    property string commandKind: ":"
     // The file the text is, if any (not in the scratchpad), whose name says
     // which comments it can have. Text that isn't the listing or the path
     // field gets colors that suit any file (see syntax.rs).
@@ -206,6 +212,11 @@ Item {
     }
 
     function colorText() {
+        // Only these colors, which follow each edit (see onTextChanged).
+        if (commandWindow) {
+            system.setSpanColors(editor.textDocument, commandSpans());
+            return;
+        }
         if (pathField) {
             const spans = [];
             for (const s of pathSyntax)
@@ -230,6 +241,17 @@ Item {
         applyPendingLines();
     }
 
+    // The command-line window's colors: each line's parts (see
+    // Vim.commandLineParts) as setSpanColors takes them.
+    function commandSpans() {
+        const spans = [], lines = (editor.latest?.text ?? "").split("\n");
+        for (let i = 0; i < lines.length; i++) {
+            for (const p of vim.commandLineParts(commandKind + lines[i]))
+                spans.push(String(i), String(p.start - 1), String(p.end - p.start), String(theme.commandColor(p.kind)));
+        }
+        return spans;
+    }
+
     // Colors the text as the listing or as a file, as it is (see
     // listingColors).
     function colorAsShown() {
@@ -237,7 +259,7 @@ Item {
     }
 
     function applyPendingLines() {
-        if (pathField)
+        if (pathField || commandWindow)
             return;
         if (listingColors)
             formatOnly(() => system.setEntryLines(editor.textDocument, pendingLines.map(String), executableLines.map(String)));
@@ -318,7 +340,7 @@ Item {
     // What the colors are made of: when any changes, they're given again.
     // The theme's colors too, not only `dark`: this can run on a new theme
     // before they follow it, which left the dirs in the other theme's blue.
-    readonly property var colorInputs: [listingColors, iconColors, pendingIconColor, pathSyntax, filePath, theme.dark, theme.directory, theme.patternColors, vim.syntax]
+    readonly property var colorInputs: [listingColors, iconColors, pendingIconColor, pathSyntax, filePath, theme.dark, theme.directory, theme.patternColors, vim.syntax, commandKind]
     onColorInputsChanged: applyColors()
     onPendingLinesChanged: applyPendingLines()
     onExecutableLinesChanged: applyPendingLines()
@@ -1108,6 +1130,10 @@ Item {
                 view.fitWidth();
                 if (!view.quiet && changed)
                     view.edited();
+                // Once the edit is done: the highlighter colors the lines
+                // it changes as they were.
+                if (view.commandWindow && changed)
+                    Qt.callLater(view.applyColors);
                 revision++;
             }
             // Not while the text is replaced (setText), whose cursor Qt
@@ -1208,6 +1234,11 @@ Item {
                 // Keys for an editor vim doesn't edit (which it should, see
                 // onActiveFocusChanged) go nowhere.
                 event.accepted = !view.active || view.vim.handleKey(event);
+            }
+            // The few keys vim takes before the menus' shortcuts (see
+            // Vim.takesShortcut): then they come to onPressed.
+            Keys.onShortcutOverride: event => {
+                event.accepted = view.active && view.vim.takesShortcut(event);
             }
             Keys.onReleased: event => {
                 if (event.key === Qt.Key_Control) {
@@ -1927,12 +1958,16 @@ Item {
             Rectangle {
                 id: gutter
 
-                readonly property bool shown: !view.pathField && (view.vim.number || view.vim.relativeNumber)
+                readonly property bool shown: !view.pathField && (view.commandWindow || view.vim.number || view.vim.relativeNumber)
                 property int digits: 3
-                // Room for the numbers and two spaces after them.
-                readonly property real columnWidth: shown ? (digits + 2) * digitMetrics.advanceWidth : 0
+                // How many columns a label has: a number's digits, or the
+                // command-line window's kind.
+                readonly property int labelWidth: view.commandWindow ? 1 : digits
+                // Room for the labels and two spaces after them, or one
+                // after the kind.
+                readonly property real columnWidth: shown ? (labelWidth + (view.commandWindow ? 1 : 2)) * digitMetrics.advanceWidth : 0
                 property var rows: []
-                readonly property var inputs: [shown, view.vim.number, view.vim.relativeNumber, view.cursorPos, view.lineHeight, view.layout, view.viewport]
+                readonly property var inputs: [shown, view.vim.number, view.vim.relativeNumber, view.cursorPos, view.lineHeight, view.layout, view.viewport, view.commandKind]
 
                 function refresh() {
                     if (!shown) {
@@ -1949,8 +1984,9 @@ Item {
                         list.push({
                             y: view.wrapping ? view.cellAt(Txt.lineToPos(t, i + 1)).y : view.textTop + i * view.lineHeight,
                             current: i === current,
-                            left: own && view.vim.relativeNumber,
-                            label: String(view.vim.relativeNumber && !own ? Math.abs(i - current) : i + 1)
+                            left: own && view.vim.relativeNumber && !view.commandWindow,
+                            label: view.commandWindow ? view.commandKind
+                                : String(view.vim.relativeNumber && !own ? Math.abs(i - current) : i + 1)
                         });
                     }
                     rows = list;
@@ -1984,7 +2020,7 @@ Item {
 
                         x: editor.leftPadding - gutter.columnWidth
                         y: modelData.y + view.textBaseline - baselineOffset
-                        width: gutter.digits * digitMetrics.advanceWidth
+                        width: gutter.labelWidth * digitMetrics.advanceWidth
                         horizontalAlignment: modelData.left ? Text.AlignLeft : Text.AlignRight
                         text: modelData.label
                         font: editor.font

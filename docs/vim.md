@@ -1,7 +1,8 @@
 # Vim
 
-- **Buffers** (Vim.qml): vim edits one editor at a time, the listing or the
-  path field. `leaveBuffer` ends insert or visual mode and the command line,
+- **Buffers** (Vim.qml): vim edits one editor at a time, the listing, the
+  path field or the command-line window (see Command-line window).
+  `leaveBuffer` ends insert or visual mode and the command line,
   and returns the buffer's state (cursor, `wantCol`, undo and redo stacks,
   `hidden`, `lastVisual`); `enterBuffer` takes it back once `editor` and
   `flickable` point at that buffer (`null`, or anything missing, starts

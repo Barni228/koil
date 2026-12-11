@@ -215,6 +215,26 @@ TestCase {
         Keys.onPressed: event => {
             event.accepted = vim.handleKey(event);
         }
+        // As Editor's (see test_commandWindowFind).
+        Keys.onShortcutOverride: event => {
+            event.accepted = vim.takesShortcut(event);
+        }
+    }
+
+    // Windows' Find, on the key keys() sends for <C-f> (see
+    // test_commandWindowFind): only there, as other tests page down with it.
+    Shortcut {
+        id: findShortcut
+
+        enabled: false
+        sequence: tc.isMac ? "Meta+F" : "Ctrl+F"
+    }
+
+    SignalSpy {
+        id: finds
+
+        target: findShortcut
+        signalName: "activated"
     }
 
     // Another buffer (as Koil's path field is), see switchTo.
@@ -290,6 +310,26 @@ TestCase {
     Label {
         y: 220
         text: vim.progress || vim.positionLabel()
+    }
+
+    // The command-line window as main.qml shows it (see test_commandWindow):
+    // in `other`, vim back in the editor after.
+    property var windowFrom: null
+
+    Connections {
+        target: vim
+
+        function onCommandWindowRequested(kind, text, cursor) {
+            other.text = text;
+            tc.windowFrom = tc.switchTo(other, { cursor: cursor });
+            vim.commandWindow = kind;
+        }
+        function onCommandWindowDone(line, how) {
+            const kind = vim.commandWindow;
+            vim.commandWindow = "";
+            tc.switchTo(editor, tc.windowFrom);
+            vim.endCommandWindow(kind, line, how);
+        }
     }
 
     // The command line as the app shows it (see test_commandLineRows).
@@ -495,6 +535,8 @@ TestCase {
         vim.previewMargin = defaultPreviewMargin;
         if (vim.editor !== editor)
             switchTo(editor, null);
+        vim.commandWindow = "";
+        findShortcut.enabled = false;
         vim.flickable = null;
         vim.wrap = false;
         (wrapView.contentItem as Flickable).contentY = 0;
@@ -3272,6 +3314,103 @@ TestCase {
         compare(editor.text, "Q b\na b");
         keys("j@q");
         compare(editor.text, "Q b\nQ b");
+    }
+
+    // q: (q/, q?) and Ctrl-F show the history in the command-line window
+    // (`other`), where vim edits it: Enter runs the line the cursor is on,
+    // in normal mode or while typing, Ctrl-C takes it to the command line,
+    // :q closes it, and what would leave its buffer is refused.
+    function test_commandWindow() {
+        load("one two\nthree");
+        vim.history = { ":": [], "/": [], "<": [] };
+        writes.clear();
+        quits.clear();
+        shells.clear();
+        editCommands.clear();
+        keys(":s/one/1/<CR>:s/two/2/<CR>");
+        compare(editor.text, "1 2\nthree");
+        // the history, then an empty line, with the cursor on it
+        keys("q:");
+        compare(vim.editor, other);
+        compare(vim.commandWindow, ":");
+        compare(other.text, "s/one/1/\ns/two/2/\n");
+        compare(vim.cursor, other.text.length);
+        // the line the cursor is on runs, in the editor, as one typed
+        keys("kk<CR>");
+        compare(vim.editor, editor);
+        compare(vim.commandWindow, "");
+        compare(vim.message, "E486: Pattern not found: one");
+        compare(vim.history[":"], ["s/two/2/", "s/one/1/"]);
+        // edited first: the edit isn't the history's
+        keys("jq:kk0f/lcwthree<Esc>f2r3<CR>");
+        compare(editor.text, "1 2\n3");
+        compare(vim.history[":"], ["s/two/2/", "s/one/1/", "s/three/3/"]);
+        // while typing too
+        keys("q:Anoh<CR>");
+        compare(vim.editor, editor);
+        compare(vim.mode, "normal");
+        compare(vim.history[":"].slice(-1), ["noh"]);
+        // Ctrl-C: the line to the command line
+        keys("q:kk<C-c>");
+        compare(vim.editor, editor);
+        compare(vim.commandLine, ":s/three/3/");
+        compare(vim.commandCursor, vim.commandLine.length);
+        // Ctrl-F: what's typed, last, with the cursor where it was
+        keys("<BS><BS><BS><Left><C-f>");
+        compare(vim.editor, other);
+        compare(vim.commandLine, "");
+        const t = other.text;
+        compare(t.slice(t.lastIndexOf("\n") + 1), "s/three");
+        compare(vim.cursor, t.length - 1);
+        // refused there: what leaves it, ZZ, and q: again
+        for (const k of [":w<CR>", ":!ls<CR>", ":e foo<CR>", ":qa<CR>", ":apply<CR>", "ZZ", "q:"]) {
+            vim.message = "";
+            keys(k);
+            compare(vim.message, vim.commandWindowRefused, k);
+            compare(vim.editor, other, k);
+        }
+        compare([writes.count, quits.count, shells.count, editCommands.count], [0, 0, 0, 0]);
+        // but an edit is fine, and ZQ closes it
+        keys(":s/three/four/<CR>");
+        compare(other.text.slice(other.text.lastIndexOf("\n") + 1), "s/four");
+        keys("ZQ");
+        compare(vim.editor, editor);
+        compare(editor.text, "1 2\n3");
+        // and :q
+        keys("q::q<CR>");
+        compare(vim.editor, editor);
+        compare(vim.commandLine, "");
+        // q/: the searches, one run in the editor
+        keys("ugg/three<CR>/2<CR>");
+        compare(vim.cursor, 2);
+        keys("q/");
+        compare(vim.commandWindow, "/");
+        compare(other.text.split("\n").slice(-3), ["three", "2", ""]);
+        keys("kk<CR>");
+        compare(vim.editor, editor);
+        compare(vim.cursor, 4);
+        // not in visual mode, where q is no command
+        keys("vq:");
+        compare(vim.editor, editor);
+        keys("<Esc>");
+    }
+
+    // Where Ctrl+F is Find (Windows, Linux), it's Ctrl-F in the command
+    // line all the same, which opens the command-line window, as the
+    // editor takes it before the shortcut; elsewhere it's still Find.
+    function test_commandWindowFind() {
+        load("one");
+        vim.history = { ":": ["noh"], "/": [], "<": [] };
+        findShortcut.enabled = true;
+        finds.clear();
+        keys("<C-f>");
+        compare(finds.count, 1);
+        keys(":set<C-f>");
+        compare(finds.count, 1);
+        compare(vim.editor, other);
+        compare(other.text, "noh\nset");
+        keys(":q<CR>");
+        compare(vim.editor, editor);
     }
 
     // A command line too long for the status line wraps: as many
@@ -7405,12 +7544,12 @@ TestCase {
         tryCompare(help, "opened", true);
         compare(unfolded(), [ctrl]);
         // A row's keys aren't links, its text's `:h block` (and `:h
-        // complete`) is.
+        // complete` and `:h q:`) is.
         let link;
         tryVerify(() => (link = helpLinks(help.contentItem).find(l => l.topic === "block")) !== undefined);
         // Once its rows are laid out, which is where the link is.
         tryVerify(() => help.span(ctrl).bottom - help.span(ctrl).top > 100);
-        verify(helpLinks(help.contentItem).every(l => l.topic === "block" || l.topic === "complete"));
+        verify(helpLinks(help.contentItem).every(l => ["block", "complete", "q:"].includes(l.topic)));
         // Scrolled to, if it's below what the help shows: a click only
         // reaches what does, and how far down the link is goes by the
         // font (offscreen's put it under the window's edge).

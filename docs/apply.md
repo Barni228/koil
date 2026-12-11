@@ -244,7 +244,8 @@
   the last sync took (a pattern's walk can be slow); not while a file is
   open (`showListing` syncs when the listing is back), nor while a dialog
   is open or questions are being asked, a macro runs, the user types
-  in the path field, or Koil waits (see Waiting; it polls until then). A
+  in the path field or the command-line window is open, or Koil waits
+  (see Waiting; it polls until then). A
   share's dirs are watched another way on macOS (see Shares). `listing::sync` parses the
   buffer as the user has it (errors and all), gives it to `Koil::sync`,
   and turns its entry edits into text edits (`merge`): a line changes or

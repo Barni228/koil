@@ -125,9 +125,10 @@
   shell's COM interfaces, which `build.rs` adds only on Windows.
 - `qml/main.qml`: the window: settings, menus (`MacMenuBar.qml`, and
   `WindowMenuBar.qml` elsewhere, which run its functions), dialogs, the
-  status line (`StatusLine.qml`), the path field and its option buttons, and Koil's listing (`showListing`,
+  status line (`StatusLine.qml`), the path field and its option buttons,
+  the command-line window (`openCommandWindow`), and Koil's listing (`showListing`,
   `updateListing`, `applyChanges`, `undoApply`), a file (`loadFile`) or
-  the scratchpad (`openScratch`), and which of the two editors vim edits (`activate`). It wires the pieces
+  the scratchpad (`openScratch`), and which of the editors vim edits (`activate`). It wires the pieces
   together; no editing logic lives here.
 - `qml/Editor.qml`: the `TextArea` in a `ScrollView`, and everything drawn
   with it: cursors, selections (see Multiple selections), the marked
@@ -140,8 +141,8 @@
   held (`link`, see Links), the long lines Qt doesn't draw (`longText`,
   see Long lines), the `HoverBox` and the
   `CompletionList`, each in a part a row while lines wrap (`rowSpans`, see
-  Wrapping). Both the listing (or
-  file) and the path field are one (`pathField`).
+  Wrapping). The listing (or file), the path field (`pathField`) and
+  the command-line window (`commandWindow`) are each one.
 - `qml/CodeLabel.qml`: text with `code` in backquotes, each in the
   editor's font on a shade, as the help shows them, for `Tip` and the
   Settings window's notes (see Theme); `qml/HelpLink.qml`, a `:h topic`

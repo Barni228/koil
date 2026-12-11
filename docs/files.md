@@ -110,7 +110,9 @@
   brings them back, as Koil never drops them unasked). A file gone from
   disk is modified (`unedited` null), as its text is nowhere else. It
   waits while the user is halfway through something (insert or visual
-  mode, the command line, a box, a run: `fileTimer` polls), but not after
+  mode, the command line, a box, a run: `fileTimer` polls), and while
+  the command-line window is open (whose text vim would replace), but
+  not after
   a shell command (`afterShell`, through `endWait`'s `done`), so a macro
   that ran `!echo hi >> %` goes on with what it wrote, and one `u` takes
   that back; unsaved changes are asked about once it's done.

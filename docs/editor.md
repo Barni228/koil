@@ -291,6 +291,8 @@
   text scrolled under it. The styles hard-code `leftPadding` (7 on macOS,
   `padding + 4` in Fusion), so the editor keeps the style's value and adds the
   gutter width (the digits and two spaces) to it. Only visible lines get a row.
+  The command-line window's gutter has its kind (`:`, `/`) on each line in
+  place of a number, and one space (see Command-line window).
 - **Whitespace in the selection** (`whitespace` in Editor.qml,
   `whitespaceIn`): in visual mode (and while `:` left it, `visualShown`),
   the selection's spaces show as `·` and its tabs as `→` at their start,

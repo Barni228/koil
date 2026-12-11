@@ -171,6 +171,11 @@ QtObject {
     // becomes a space, and Enter while typing leaves insert mode, then does
     // what it does in normal mode.
     property bool singleLine: false
+    // The kind (":", "/" or "?") of the command-line window while vim edits
+    // it (Koil's, see Command-line window), else "": each line of it a
+    // command line of that kind, where Enter runs the one the cursor is
+    // on, and what would leave the buffer is refused, as in vim (E11).
+    property string commandWindow: ""
     // Where Tab while typing completes (Koil's path field, see Completion):
     // a function of the text and the cursor that gives { start, fill,
     // options } (see listing::Completion), each option { name, icon,
@@ -317,6 +322,16 @@ QtObject {
     // u (or Cmd+Z) with no change left to undo: Koil offers to undo its last
     // apply.
     signal nothingToUndo()
+    // q:, q/ or q?, or Ctrl-F in the command line: Koil opens the
+    // command-line window of that kind with `text` in it (the history, an
+    // entry a line, then the line typed), the cursor at `cursor`, and has
+    // vim edit it, with commandWindow set (see openCommandWindow).
+    signal commandWindowRequested(string kind, string text, int cursor)
+    // In the command-line window: Enter on `line` ("run"), Ctrl-C on it
+    // ("edit", for the command line) or :q ("close", `line` ""). Koil
+    // closes it, back in the buffer it was opened from, and calls
+    // endCommandWindow.
+    signal commandWindowDone(string line, string how)
 
     // macOS's keys (see main.qml's isMac).
     property bool isMac: Qt.platform.os === "osx"
@@ -695,7 +710,11 @@ QtObject {
             // Also through the "+ register, so hidden text stays hidden
             // when pasted here.
             const s = editor.selectionStart, e = editor.selectionEnd;
-            if (event.matches(StandardKey.Copy) || event.matches(StandardKey.Cut)) {
+            // With nothing selected, Ctrl-C (Copy on Windows) is the
+            // command-line window's (see commandWindowKey), as it's the
+            // command line's.
+            const windowKey = commandWindow !== "" && tok === "<C-c>" && e === s;
+            if ((event.matches(StandardKey.Copy) || event.matches(StandardKey.Cut)) && !windowKey) {
                 if (e > s) {
                     setRegister("+", bufferText().slice(s, e), false, true, hiddenIn(hidden, s, e));
                     if (event.matches(StandardKey.Cut)) {
@@ -720,7 +739,9 @@ QtObject {
             // Ctrl+V (Paste there) starts visual block mode.
             const addKey = mode === "normal" && ["<C-a>", "<C-x>"].includes(tok);
             const blockKey = tok === "<C-v>";
-            if (event.matches(StandardKey.Copy)) {
+            // But Ctrl-C in normal mode in the command-line window (see
+            // above).
+            if (event.matches(StandardKey.Copy) && !(commandWindow !== "" && tok === "<C-c>" && !isVisual)) {
                 if (isVisual)
                     execute({ reg: "+", count: 0, action: "y" });
                 return true;
@@ -823,6 +844,8 @@ QtObject {
             return true;
         if (mode === "insert" && completer && (completion ? !completion.words : tok === "<Tab>")
                 && completionKey(tok))
+            return true;
+        if (commandWindow && commandWindowKey(tok))
             return true;
         if (singleLine && inserting && (tok === "<CR>" || tok === "<S-CR>")) {
             leaveInsert();
@@ -1363,6 +1386,73 @@ QtObject {
         commandLine = commandLine.slice(0, from) + text + commandLine.slice(to);
     }
 
+    // ---- The command-line window -------------------------------------------
+    // Vim's: q: (q/, q?), or Ctrl-F in the command line, shows the history
+    // of that kind in a window of its own, an entry a line, oldest first,
+    // with the line typed last (empty for q:) and the cursor where it was
+    // in it, which vim edits as any buffer (Koil's, see
+    // commandWindowRequested). There Enter runs the line the cursor is on,
+    // Ctrl-C takes it to the command line, and :q closes it, each back in
+    // the buffer it was opened from. What would leave the window's buffer
+    // (:w, :e, :!, Koil's keys) is refused, as in vim.
+
+    readonly property string commandWindowRefused: "E11: Invalid in command-line window; <CR> executes, CTRL-C quits"
+
+    // Asks Koil for the window of `kind`, with `line` last and the cursor
+    // at its `column`. Not from the window itself.
+    function openCommandWindow(kind, line, column) {
+        if (commandWindow) {
+            showError(commandWindowRefused);
+            return;
+        }
+        const text = historyList(kind).concat([line]).join("\n");
+        outside(() => commandWindowRequested(kind, text, text.length - line.length + column));
+    }
+
+    // Whether vim takes the key `event` before a shortcut of the window
+    // would (its editor accepts the ShortcutOverride): Ctrl-F in the
+    // command line, which is Find on Windows and Linux, where Find has no
+    // use, so it opens the command-line window there too.
+    function takesShortcut(event) {
+        return commandLine !== "" && tokenFor(event) === "<C-f>";
+    }
+
+    // A key of the window's own (see commandWindow): Enter runs the line
+    // the cursor is on and Ctrl-C takes it to the command line, while
+    // typing or in normal mode with no keys before them (3 Enter is still
+    // 3 lines down). Whether it was one.
+    function commandWindowKey(tok) {
+        const typing = mode === "insert";
+        if (tok !== "<CR>" && tok !== "<C-c>" || !(typing || mode === "normal" && keys.length === 0))
+            return false;
+        if (typing)
+            leaveInsert();
+        const t = bufferText();
+        const line = t.slice(Txt.lineStart(t, cursor), Txt.lineEnd(t, cursor));
+        outside(() => commandWindowDone(line, tok === "<CR>" ? "run" : "edit"));
+        return true;
+    }
+
+    // :q (or ZQ) in the window: it closes, and nothing runs.
+    function closeCommandWindow() {
+        outside(() => commandWindowDone("", "close"));
+    }
+
+    // What the window of `kind` was left for (see commandWindowDone), once
+    // Koil has closed it, in the buffer it was opened from: `line` runs, as
+    // Enter in the command line would run it (added to the history), or
+    // goes in the command line, or nothing happens.
+    function endCommandWindow(kind, line, how) {
+        if (how === "run") {
+            batched(() => {
+                addToHistory(kind + line);
+                runCommandLine(kind + line);
+            });
+        } else if (how === "edit") {
+            openCommandLine(kind, line);
+        }
+    }
+
     // ---- The command line as a text field ----------------------------------
     // The keys every text field has work in the command line too, beside
     // vim's (see commandLineKey): the arrows move by a word with Option
@@ -1546,6 +1636,14 @@ QtObject {
             commandAnchor = -1;
         if (commandCompletion && commandCompletionKey(tok))
             return true;
+        // The line in the command-line window, but a surround's tag.
+        if (tok === "<C-f>" && commandLine[0] !== "<") {
+            const kind = commandLine[0], line = commandLine.slice(1), column = commandCursor - 1;
+            commandLine = "";
+            historyIndex = -1;
+            openCommandWindow(kind, line, column);
+            return true;
+        }
         if (tok === "<Up>" || tok === "<Down>") {
             browseHistory(tok === "<Up>" ? -1 : 1);
             return true;
@@ -1871,12 +1969,14 @@ QtObject {
             cmd.ch = ch;
         } else if (w.name === "q" || w.name === "@") {
             // The register to record into, or to run. A plain "q" stops a
-            // recording (see feed).
+            // recording (see feed). In normal mode, q: q/ and q? open the
+            // command-line window.
             if (w.name === "q" && recording)
                 return bad;
             if (w.next >= keys.length)
                 return more;
-            if (!(w.name === "q" ? /^[0-9a-zA-Z"]$/ : /^[0-9a-zA-Z"+*:@-]$/).test(keys[w.next]))
+            const names = w.name === "@" ? /^[0-9a-zA-Z"+*:@-]$/ : visual ? /^[0-9a-zA-Z"]$/ : /^[0-9a-zA-Z":\/?]$/;
+            if (!names.test(keys[w.next]))
                 return bad;
             cmd.ch = keys[w.next];
         }
@@ -2405,10 +2505,17 @@ QtObject {
             openCommandLine(cmd.action);
             break;
         case "ZZ":
-            outside(() => writeRequested(true, true));
+            if (commandWindow)
+                showError(commandWindowRefused);
+            else
+                outside(() => writeRequested(true, true));
             break;
         case "ZQ":
-            outside(() => quitRequested(true, false, false));
+            // :q! there closes the command-line window.
+            if (commandWindow)
+                closeCommandWindow();
+            else
+                outside(() => quitRequested(true, false, false));
             break;
         case "zz":
         case "zt":
@@ -2469,7 +2576,10 @@ QtObject {
             addToNumber(cmd.action === "<C-a>" ? count : -count);
             break;
         case "q":
-            startRecording(cmd.ch);
+            if (":/?".includes(cmd.ch))
+                openCommandWindow(cmd.ch, "", 0);
+            else
+                startRecording(cmd.ch);
             break;
         case "@":
             runMacro(cmd.ch, count);
@@ -7098,6 +7208,16 @@ QtObject {
             return;
         }
         const c = r.rest.trim();
+        // In the command-line window, :q closes it, and what would leave
+        // its buffer is refused (see commandWindowRefuses).
+        if (commandWindow && r.first === undefined && /^q(?:uit)?!?$/.test(c)) {
+            closeCommandWindow();
+            return;
+        }
+        if (commandWindow && commandWindowRefuses(c)) {
+            showError(commandWindowRefused);
+            return;
+        }
         // A range alone goes to its last line.
         if (r.first !== undefined && c === "") {
             const t = bufferText();
@@ -7157,6 +7277,18 @@ QtObject {
             showError("E492: Not an editor command: " + c);
     }
 
+    // Whether the Ex command `c` (without its range) leaves the buffer, which
+    // the command-line window refuses, as vim does: a shell command, the
+    // scratchpad (:_, :_put), and the exCommands that say so, and Koil's
+    // keys. Not :h nor :reg, whose boxes give the keys back.
+    function commandWindowRefuses(c) {
+        if (/^(_\s*)?!/.test(c) || /^_\s*(pu|put)?(?:\s|$)/.test(c))
+            return true;
+        const m = /^([a-zA-Z]+!?)(?:\s|$)/.exec(c);
+        const ex = m && exCommands().find(x => x.names.test(m[1]));
+        return !!ex && (ex.leaves === true || ex.keys !== undefined);
+    }
+
     // The Ex commands runEx knows but :s, :g and ! (see substituteParts,
     // globalParts and shellCommand), which take what follows them without
     // a blank between: the `names` a command's name (with a ! after it, for
@@ -7165,15 +7297,17 @@ QtObject {
     // whether :confirm runs it and the range (see exRange). The command
     // line colors their names (see commandLineParts), and Tab completes
     // them to their `full` names, but for those of Koil's `keys` that do
-    // nothing here (see commandNames).
+    // nothing here (see commandNames). Those that `leaves` the buffer, and
+    // Koil's keys, are refused in the command-line window.
     function exCommands() {
         return [
-            { names: /^w(?:rite)?$/, full: ["write"], run: () => outside(() => writeRequested(false, false)) },
-            { names: /^(?:wq!?|x!?|xit|exit)$/, full: ["wq", "xit", "exit"],
+            { names: /^w(?:rite)?$/, full: ["write"], leaves: true, run: () => outside(() => writeRequested(false, false)) },
+            { names: /^(?:wq!?|x!?|xit|exit)$/, full: ["wq", "xit", "exit"], leaves: true,
                 run: () => outside(() => writeRequested(true, false)) },
-            { names: /^q(?:a|uit|all)?$/, full: ["quit", "qall"],
+            { names: /^q(?:a|uit|all)?$/, full: ["quit", "qall"], leaves: true,
                 run: (arg, name, confirm) => outside(() => quitRequested(false, !!confirm, name.startsWith("qa"))) },
-            { names: /^q(?:a|uit|all)?!$/, run: (arg, name) => outside(() => quitRequested(true, false, name.startsWith("qa"))) },
+            { names: /^q(?:a|uit|all)?!$/, leaves: true,
+                run: (arg, name) => outside(() => quitRequested(true, false, name.startsWith("qa"))) },
             { names: /^noh(?:l|lsearch)?$/, full: ["nohlsearch"], run: () => {
                 highlightPattern = "";
                 highlightsCleared();
@@ -7183,12 +7317,12 @@ QtObject {
             { names: /^set?$/, full: ["set"], takesArg: true, run: arg => setOptions(arg) },
             { names: /^sy(?:n|nt|nta|ntax)?$/, full: ["syntax"], takesArg: true, run: arg => syntaxCommand(arg) },
             { names: /^h(?:elp)?$/, full: ["help"], takesArg: true, run: arg => outside(() => helpRequested(arg)) },
-            { names: /^e(?:d|di|dit)?!?$/, full: ["edit"], takesArg: true,
+            { names: /^e(?:d|di|dit)?!?$/, full: ["edit"], takesArg: true, leaves: true,
                 run: (arg, name) => outside(() => editRequested(arg, name.endsWith("!"))) },
-            { names: /^sav(?:e|ea|eas)?!?$/, full: ["saveas"], takesArg: true,
+            { names: /^sav(?:e|ea|eas)?!?$/, full: ["saveas"], takesArg: true, leaves: true,
                 run: (arg, name) => arg ? outside(() => saveAsRequested(arg, name.endsWith("!")))
                     : showError("E471: Argument required") },
-            { names: /^emptyt(?:r|ra|ras|rash)?$/, full: ["emptytrash"],
+            { names: /^emptyt(?:r|ra|ras|rash)?$/, full: ["emptytrash"], leaves: true,
                 run: () => outside(() => emptyTrashRequested()) },
             { names: /^(?:reg(?:i|is|ist|iste|ister|isters)?|di(?:s|sp|spl|spla|splay)?)$/,
                 full: ["registers", "display"], takesArg: true, run: arg => showRegisters(arg) },

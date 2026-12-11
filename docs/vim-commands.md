@@ -489,6 +489,47 @@
   and the font: `commandRows` is a binding given `statusFont.font`
   (see SortMenu's `widest`), and the widths are calls bindings make
   again as the rows change.
+- **Command-line window** (`commandWindow` in Vim.qml, `openCommandWindow`
+  in main.qml, `Editor.commandWindow`): vim's cmdwin. `q:`, `q/` and `q?`
+  in normal mode (`q` takes `:`, `/` and `?` there, not in visual mode,
+  where they stay no register), and Ctrl-F in the command line, have
+  vim emit `commandWindowRequested` with the history of that kind (`/`
+  and `?` share one), an entry a line, oldest first, the line typed last
+  (empty for `q:`) and the cursor where it was in it. main.qml puts that
+  in `commandView`, a third `Editor` beside the listing's and the path
+  field (see Buffers), and has vim edit it (`activate`); `vim.commandWindow`
+  is its kind while vim does, and `commandKeys` are none there. It's
+  over the editor's last lines, above the status line, under a line
+  that says what it is and its keys (a `CodeLabel`), seven lines tall
+  (vim's `cmdwinheight`) or half the window, and shown only while vim
+  edits it: whatever has vim edit another editor (a click on the
+  listing, a file opening, `-c`'s commands, see `shown`) closes it, as
+  vim won't leave a cmdwin open behind. Its lines are colored as the
+  command line colors them (`commandSpans`, through `setSpanColors`, again
+  after each edit, once it's done: the highlighter colors the lines it
+  changes with their old spans), and its gutter has the kind in place of
+  line numbers. Enter (`commandWindowKey`, in normal mode with no keys
+  before it, so `3<CR>` still moves, or while typing) runs the line the
+  cursor is on, Ctrl-C takes it to the command line (on Windows, where
+  Ctrl+C is Copy, with nothing selected, as in the command line), and
+  `:q` (`:q!`, `ZQ`) closes it: vim emits `commandWindowDone`, main.qml
+  goes back to the editor it was opened from (`leaveCommandWindow`, the
+  listing's if that's hidden) and calls `endCommandWindow`, which runs
+  the line there as Enter in the command line would, history and all,
+  or opens the command line with it. That's done within the key, as the
+  path field's Tab is (`outside`), so a macro goes on in that editor.
+  The window's edits are its own: the history changes only by what runs.
+  What would leave its buffer is refused with vim's E11 (`runEx`'s
+  `commandWindowRefuses`: a shell command, `:_`, the `exCommands` that
+  `leaves`, as `:w`, `:e`, `:qa`, and Koil's keys, `:apply`), and `ZZ`,
+  `q:` and Ctrl-F there; `:s`, `:g`, `:normal`, `:set`, `:h` and `:reg`
+  aren't. Nothing from outside replaces vim's text while it's open: the
+  listing's sync and a file's reload wait (`syncListing`, `checkFile`),
+  and showing the listing again (a `:set sort` there) comes back to it,
+  as it does to the path field. On Windows and Linux, Ctrl+F is Find,
+  but not in the command line, where Find has no use: there the editor
+  takes it before the menu's shortcut (`Keys.onShortcutOverride`, as
+  `Vim.takesShortcut` says), so Ctrl-F opens the window everywhere.
 - **Command-line completion** (Command-line completion in Vim.qml,
   `commandLineCompletions`): Tab in a `:` command completes the word
   before the cursor, reading the line as `commandLineParts` does: a
@@ -574,8 +615,8 @@
   field still has them (`onPreviewingChanged`). A Replace there can leave
   the editor's text as it was (the preview showed it already), so
   main.qml checks `modified` again as the substitution changes. On
-  Windows, Ctrl+F is Find, not
-  vim's page down. Each field keeps a history (`Field.remember`: the newest
+  Windows, Ctrl+F is Find, not vim's page down (but in the command line,
+  see Command-line window). Each field keeps a history (`Field.remember`: the newest
   100, until Koil quits) of what it had when it was used (a match moved to,
   a replace, the bar closed, or a query replaced by Find's seed), and Up
   and Down put those back (`browse`) as the path history does, apart from
