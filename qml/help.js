@@ -148,7 +148,7 @@ function sections(help) {
                 "number", "nu", "relativenumber", "rnu", "syntax", "syn", "wrap", "visualwhitespace", "vws", "whitespace",
                 "sidescrolloff", "siso", "hidden", "hid",
                 "gitignore", "ignore", "regex", "re", "sort", "sortreverse", "sr", "dirsfirst", "df", "autosave", "as",
-                "colors", "theme", "shellenv"],
+                "colors", "theme", "shellenv", "guipty"],
             intro: "`:set` alone lists the options that aren't at their default. Several can be set at "
                 + "once: `:set nu rnu fs=18`. They last until the window closes; `:settings` saves them (see `:h settings`).",
             rows: [
@@ -189,7 +189,10 @@ function sections(help) {
                 ["`confirm`", "When applying asks first: `always`, `deleting` (when it would delete something) "
                     + "or `never`. Default: the one in Settings (`always`)."],
                 ...(isMac && !web ? [["`shellenv`", "Shell commands (`:!`) get the environment your shell has in "
-                    + "a terminal, `.zshrc`'s too. Default: the one in Settings (off)."]] : [])
+                    + "a terminal, `.zshrc`'s too. Default: the one in Settings (off)."]] : []),
+                ...(!isWindows && !web ? [["`guipty`", "Shell commands (`:!`) write to a terminal of Koil's, "
+                    + "in color and with their progress bars; off, to a pipe, where most write neither. "
+                    + "Default: the one in Settings (on)."]] : [])
             ],
             note: "An entry with changes is shown even if it's hidden or ignored."
         },
@@ -337,11 +340,14 @@ function sections(help) {
         {
             title: "Shell commands",
             tags: ["!", "g!", "g!!", ":!", ":!!", ":_!", "_!", "shell", "sh", "filter", "%", "%:p", "%:h", "%:t",
-                "%:r", "%:e", "<cfile>", "cfile", "terminal", "run"],
+                "%:r", "%:e", "<cfile>", "cfile", "terminal", "run", "pty"],
             intro: "`:!cmd` runs `cmd` in the shell (`:set shell`, or Settings), in the dir that's open, like "
                 + "`:!git status`. What it writes shows in the status line, or in a box like this one if it's "
                 + "longer (`:_!cmd`: in the scratchpad). One that takes a while shows what it writes in the "
-                + "box as it comes, like its progress. `Esc` stops it.",
+                + "box as it comes, like its progress. `Esc` stops it."
+                + (isWindows || web ? "" : " It writes to a terminal as big as the box (`:set guipty`), in color "
+                    + "and with its progress bars, as in a terminal app; one that takes over the screen, like "
+                    + "`vim` or `htop`, is stopped."),
             rows: [
                 ["`!`", "Types `:! %` with the cursor before the `%`, for a command on the entry on the "
                     + "line, like `git add` then `Enter` (in a file, on the file; in the scratchpad, on the "
@@ -372,7 +378,9 @@ function sections(help) {
                     + "the listing, or `<cfile>`, it's on their entries."],
                 ["`:!!`", "Run the last command again."]
             ],
-            note: "A command can't read what you type: one that asks (`rm -i`) gets no answer."
+            note: "A command can't read what you type: one that asks (`rm -i`) gets no answer, and one "
+                + "that asks for a password (`sudo`) fails." + (isWindows || web ? ""
+                    : " Its pager is `cat`, so `git log` and `man` write all of it.")
         },
         {
             title: "Search",

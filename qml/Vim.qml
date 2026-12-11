@@ -140,6 +140,13 @@ QtObject {
     property bool shellEnvironment: false
     property bool defaultShellEnvironment: false
     property bool hasShellEnvironment: false
+    // Whether :! commands write to a terminal of Koil's (main.qml's
+    // shellTerminal), vim's :set guipty, with its default, the saved one;
+    // only where Koil has one (`hasShellTerminal`: not on Windows, nor in
+    // the browser).
+    property bool shellTerminal: true
+    property bool defaultShellTerminal: true
+    property bool hasShellTerminal: false
     readonly property var sorts: ["name", "natural", "extension", "size", "disk", "modified", "created", "accessed"]
     // Keys that run one of Koil's commands in normal mode instead of what
     // they do in vim, as { keys: name }, like { "-": "parent" }: " " is
@@ -8521,7 +8528,7 @@ QtObject {
         { name: "confirm", property: "confirmChanges", default: defaultConfirmChanges,
             values: ["always", "deleting", "never"] }
     ].concat(hasShellEnvironment ? [{ name: "shellenv", property: "shellEnvironment", default: defaultShellEnvironment }]
-        : [])
+        : [], hasShellTerminal ? [{ name: "guipty", property: "shellTerminal", default: defaultShellTerminal }] : [])
 
     // An option as :set shows it, at `value`: "  nu", "nonu", "  fs=16" or
     // "  gfn=Fira Code". An empty one is its `blank`, if it has one (the

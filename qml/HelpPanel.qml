@@ -412,11 +412,8 @@ ModalBox {
     property bool pulse: false
     // How many of its first lines aren't shown (see shell::Ran::cut).
     property int outputCut: 0
-    // The lines shown that ended, by their lengths, where they end in the
-    // text (before the line being written), and that line.
+    // The lines shown, by their lengths.
     property var outputLengths: []
-    property int outputEnd: 0
-    property string outputLine: ""
     // Whether the view stays at the text's end as more is written: until
     // it's scrolled off the end, and again once it's scrolled back there
     // (see scrolled).
@@ -438,6 +435,18 @@ ModalBox {
     // main.qml's System, which colors the output (see colorOutput); none in
     // the tests.
     property var system: null
+
+    // How many columns and rows of its font the output has room for, at
+    // its tallest: the size of the terminal its command writes to (see
+    // shell::Request's columns and rows), so what fits there fits here.
+    // Less the box's padding, the frame's, the header's and footer's
+    // rows, and the scroll bar.
+    function outputSize() {
+        const columns = (width - 2 * padding - 2 * 8 * zoom - 2 * codePadding - 16 * zoom)
+            / outputMetrics.advanceWidth("x");
+        const rows = (maxHeight - 2 * padding - 2 * 8 * zoom - 100 * zoom) / outputMetrics.height;
+        return { columns: Math.max(20, Math.floor(columns)), rows: Math.max(5, Math.floor(rows)) };
+    }
 
     // The colors the output's spans name (see shell::Span), as
     // System.setOutputColors takes them: the terminal's 16, then the
@@ -490,8 +499,6 @@ ModalBox {
         outputTook = -1;
         outputCut = 0;
         outputLengths = [];
-        outputEnd = 0;
-        outputLine = "";
         outputText.clear();
         colorOutput(0, 0, []);
         showBox(title, [], -1, -1);
@@ -523,23 +530,23 @@ ModalBox {
     }
 
     // What the command wrote since (a shell::Output): the first lines go,
-    // those that ended since are put after the others, and the line being
-    // written after them, in place of what it was (also when only its
-    // colors changed). The view stays at the end if it was there, else on
+    // and `lines` take the place of those after the ones that stay
+    // (`kept`): the line being written (a progress bar, also when only its
+    // colors changed), the rows the cursor went back up to, and the new
+    // ones after them. The view stays at the end if it was there, else on
     // the lines it shows.
     function addOutput(out) {
         if (!running)
             return;
         const t = outputText;
         const all = out.reset || out.drop > 0 && out.drop >= outputLengths.length;
-        const colors = out.colors ?? [];
-        const changed = out.lines.length || out.line !== outputLine || colors.length;
-        colorOutput(all ? 0 : out.drop, !changed ? -1 : all ? 0 : outputLengths.length - out.drop, colors);
+        const left = all ? 0 : outputLengths.length - out.drop;
+        const kept = Math.min(out.kept, left);
+        const changed = kept < left || out.lines.length > 0;
+        colorOutput(all ? 0 : out.drop, changed ? kept : -1, out.colors ?? []);
         if (all) {
             t.clear();
             outputLengths = [];
-            outputEnd = 0;
-            outputLine = "";
         } else if (out.drop > 0) {
             let n = 0;
             for (let i = 0; i < out.drop; i++)
@@ -547,20 +554,20 @@ ModalBox {
             const gone = t.positionToRectangle(n).y - t.positionToRectangle(0).y;
             t.remove(0, n);
             outputLengths.splice(0, out.drop);
-            outputEnd -= n;
             if (!following)
                 scroller.scrollTo(scroller.contentY - gone);
         }
         if (changed) {
-            let count = outputLengths.length, ended = "";
-            for (const line of out.lines) {
-                ended += (count++ ? "\n" : "") + line;
+            // From the line break after the last line that stays, found by
+            // the lengths of those after it, not by reading the text.
+            let from = t.length;
+            for (let i = outputLengths.length - 1; i >= kept; i--)
+                from -= outputLengths[i] + 1;
+            outputLengths.splice(kept);
+            for (const line of out.lines)
                 outputLengths.push(line.length);
-            }
-            t.remove(outputEnd, t.length);
-            t.insert(outputEnd, ended + (out.line === "" ? "" : (count ? "\n" : "") + out.line));
-            outputEnd += ended.length;
-            outputLine = out.line;
+            t.remove(Math.max(from, 0), t.length);
+            t.insert(Math.max(from, 0), (kept && out.lines.length ? "\n" : "") + out.lines.join("\n"));
         }
         outputCut = out.cut;
         if (following)

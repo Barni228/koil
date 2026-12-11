@@ -46,8 +46,9 @@
   `Started::finish` on a thread) and stopping it (`Running::stop`), the
   environment it runs in (`environment`), its output as shown, as it
   comes (`Screen`, `as_shown`, and `Live`, which tells what's new of it
-  while it runs), with the colors its escapes set (`Style`, `Span`),
-  and the shells installed (`shells`). Its
+  while it runs), with the colors its escapes set (`Style`, `Span`) and
+  the cursor's moves, the terminal it writes to (`open_terminal`), and
+  the shells installed (`shells`). Its
   tests (`src/shell/tests.rs`) run sh on Unix.
 - `src/sizes.rs`: `Sizes`, which counts the sizes of dirs on its own
   threads and keeps them (see Kept sizes). Its tests

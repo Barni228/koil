@@ -29,6 +29,11 @@ use crate::{document, listing};
 const SHOWN_LINES: usize = 1000;
 const SHOWN_BYTES: usize = 1 << 20;
 const SHOWN_COLUMNS: usize = 1 << 16;
+/// How many rows and columns a terminal has, as most do, when the room
+/// for a command's output isn't known (the scratchpad's, a test's): what
+/// the cursor can go back up to of what it wrote (see `Screen`).
+const ROWS: usize = 24;
+const COLUMNS: usize = 80;
 /// How much of a filter's output (or one for the scratchpad) is kept: past
 /// that, it isn't put in, as the lines would be lost (or the rest of it).
 const FILTER_BYTES: usize = 256 << 20;
@@ -226,6 +231,16 @@ pub struct Request {
     /// `environment`), as the Settings window says; else, in Koil's, in a
     /// login shell on macOS.
     pub environment: bool,
+    /// Whether one whose output is shown writes it to a terminal of Koil's
+    /// (a pseudo-terminal, see `open_terminal`), as vim's GUI does (its
+    /// `guipty`), but on Windows; else to a pipe, as a filter does, and
+    /// one for the scratchpad.
+    pub terminal: bool,
+    /// How many columns and rows the box that shows what it writes has
+    /// room for, which that terminal has, and the screen that's shown on
+    /// (see `Screen`); none for a terminal's usual (`COLUMNS`, `ROWS`).
+    pub columns: u16,
+    pub rows: u16,
 }
 
 /// The paths `%` or `<cfile>` stands for in a command, each absolute, or
@@ -238,6 +253,12 @@ pub struct Paths {
 }
 
 impl Request {
+    /// How many columns and rows its output has room for.
+    fn size(&self) -> (u16, u16) {
+        let or = |n: u16, usual: usize| if n == 0 { usual as u16 } else { n };
+        (or(self.columns, COLUMNS), or(self.rows, ROWS))
+    }
+
     /// The dir it runs in: `cwd`, but the home dir for the drives (see
     /// `Koil::shows_drives`), `/`, which is no dir on disk, though Windows
     /// would run it in its current drive's root.
@@ -364,6 +385,96 @@ fn signal(pid: u32, kill: bool) {
     }
 }
 
+/// Whether commands can write to a terminal of Koil's (see
+/// `Request::terminal`): not on Windows, whose ConPTY draws the console's
+/// whole screen again as it changes, which `Screen` can't follow, nor in
+/// the browser.
+const TERMINALS: bool = cfg!(all(unix, not(target_os = "emscripten")));
+
+/// What a command that writes to a terminal of Koil's has in its
+/// environment: which terminal it is (xterm's escapes are those `Screen`
+/// takes), its size, and `cat` as the pager, as nothing types into one:
+/// `git log` would wait for keys forever. `GIT_PAGER` comes before git's
+/// `core.pager`, and `MANPAGER` and `GH_PAGER` before `PAGER`.
+fn terminal_environment(columns: u16, rows: u16) -> Vec<(&'static str, String)> {
+    let mut vars = vec![
+        ("TERM", "xterm-256color".to_string()),
+        ("COLORTERM", "truecolor".to_string()),
+        ("COLUMNS", columns.to_string()),
+        ("LINES", rows.to_string()),
+    ];
+    for pager in ["PAGER", "GIT_PAGER", "MANPAGER", "GH_PAGER"] {
+        vars.push((pager, "cat".to_string()));
+    }
+    vars
+}
+
+/// Starts `command` with a terminal of Koil's of `columns` by `rows` as
+/// its stdout and stderr (see `open_terminal`), and sends what it writes
+/// there to `sender` (see `read`).
+#[cfg(all(unix, not(target_os = "emscripten")))]
+fn spawn_in_terminal(
+    mut command: Command,
+    (columns, rows): (u16, u16),
+    sender: SyncSender<(usize, Option<Vec<u8>>)>,
+) -> io::Result<Child> {
+    let (ours, theirs) = open_terminal(columns, rows)?;
+    command.stdout(theirs.try_clone()?).stderr(theirs);
+    let child = command.spawn()?;
+    // Its end, without which reading would never end.
+    drop(command);
+    read(Some(std::fs::File::from(ours)), 0, sender);
+    Ok(child)
+}
+
+#[cfg(not(all(unix, not(target_os = "emscripten"))))]
+fn spawn_in_terminal(
+    _command: Command,
+    _size: (u16, u16),
+    _sender: SyncSender<(usize, Option<Vec<u8>>)>,
+) -> io::Result<Child> {
+    Err(io::ErrorKind::Unsupported.into())
+}
+
+/// A pseudo-terminal of `columns` by `rows`, for a command whose output is
+/// shown to write to (see `Request::terminal`): the end Koil reads, and the
+/// command's. Neither goes to what it starts but as its stdout and stderr.
+#[cfg(all(unix, not(target_os = "emscripten")))]
+fn open_terminal(
+    columns: u16,
+    rows: u16,
+) -> io::Result<(std::os::fd::OwnedFd, std::os::fd::OwnedFd)> {
+    use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+    let size = libc::winsize {
+        ws_row: rows,
+        ws_col: columns,
+        ws_xpixel: 0,
+        ws_ypixel: 0,
+    };
+    let (mut ours, mut theirs) = (-1, -1);
+    // SAFETY: openpty only writes the descriptors it opens, which are then
+    // owned here, and reads the size.
+    let opened = unsafe {
+        libc::openpty(
+            &mut ours,
+            &mut theirs,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            (&raw const size).cast_mut(),
+        )
+    };
+    if opened != 0 {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: openpty opened them, and nothing else owns them.
+    let ends = unsafe { (OwnedFd::from_raw_fd(ours), OwnedFd::from_raw_fd(theirs)) };
+    for end in [&ends.0, &ends.1] {
+        // SAFETY: it only sets a flag of a descriptor that's open.
+        unsafe { libc::fcntl(end.as_raw_fd(), libc::F_SETFD, libc::FD_CLOEXEC) };
+    }
+    Ok(ends)
+}
+
 /// A command started (see `start`), whose output is being read.
 pub struct Started {
     child: Child,
@@ -372,7 +483,13 @@ pub struct Started {
     output: Receiver<(usize, Option<Vec<u8>>)>,
     filter: bool,
     scratchpad: bool,
+    /// How many rows the screen it's shown on has (see `Screen`).
+    rows: usize,
 }
+
+/// Why a command was stopped that switched to the alternate screen (see
+/// `Screen::full_screen`).
+const FULL_SCREEN: &str = "It takes over the screen, as vim does, which only a terminal can show";
 
 /// Starts `request`'s command: returns the command line as it runs, with
 /// the files `%` and `<cfile>` stand for, and the command, to `finish`
@@ -391,8 +508,11 @@ pub fn start(request: &Request, running: &Running) -> Result<(String, Started), 
         return Err(format!("“{shown}” isn't there any more"));
     }
     let cant = |err: io::Error| format!("Can't run {}: {err}", request.shell);
-    let mut command = command(&request.shell, &line, &cwd, request.environment);
     let filter = request.input.is_some() && !request.scratchpad;
+    let (columns, rows) = request.size();
+    let terminal = (request.terminal && !filter && !request.scratchpad && TERMINALS)
+        .then_some((columns, rows));
+    let mut command = command(&request.shell, &line, &cwd, request.environment, terminal);
     let (sender, output) = mpsc::sync_channel(16);
     let mut child;
     command.stdin(if request.input.is_some() {
@@ -405,6 +525,8 @@ pub fn start(request: &Request, running: &Running) -> Result<(String, Started), 
         child = command.spawn().map_err(cant)?;
         read(child.stdout.take(), 0, sender.clone());
         read(child.stderr.take(), 1, sender);
+    } else if let Some(size) = terminal {
+        child = spawn_in_terminal(command, size, sender).map_err(cant)?;
     } else {
         // Both through one pipe, so they're in the order they were written.
         let (reader, writer) = io::pipe().map_err(cant)?;
@@ -427,6 +549,7 @@ pub fn start(request: &Request, running: &Running) -> Result<(String, Started), 
         output,
         filter,
         scratchpad: request.scratchpad,
+        rows: usize::from(rows),
     };
     Ok((line, started))
 }
@@ -462,8 +585,9 @@ impl Started {
         // written; what's shown, as shown (the scratchpad's too, while it
         // runs).
         let mut kept = Kept::new(FILTER_BYTES);
-        let mut live = Live::default();
-        let mut errors = Screen::last();
+        let mut live = Live::new(self.rows);
+        let mut errors = Screen::last(self.rows);
+        let mut full_screen = false;
         let mut open = if self.filter { 2 } else { 1 };
         let mut ended: Option<Instant> = None;
         let mut status = None;
@@ -489,6 +613,10 @@ impl Started {
             }
             if let Some(output) = live.due(false) {
                 tell(output);
+            }
+            if live.screen.full_screen && !full_screen {
+                full_screen = true;
+                running.stop();
             }
             if ended.is_none()
                 && let Ok(Some(s)) = self.child.try_wait()
@@ -516,6 +644,11 @@ impl Started {
         };
         if kept.over {
             ran.error = "The output is too long to put in".to_string();
+        }
+        // Koil stopped it, not the user.
+        if full_screen {
+            ran.stopped = false;
+            ran.error = FULL_SCREEN.to_string();
         }
         if self.filter {
             let output = document::decode_lossy(kept.bytes).replace("\r\n", "\n");
@@ -562,8 +695,8 @@ impl Kept {
 
 /// What a running command wrote since it was last told, as shown (see
 /// `Screen`), for Koil to show it as it comes: the lines it has are those
-/// told so far, less the first `drop` of them, with `lines` after them, and
-/// then `line`.
+/// told so far, less the first `drop` of them, then the first `kept` of
+/// those, then `lines`, in place of the others.
 #[derive(Debug, Default, PartialEq, Eq, Serialize)]
 pub struct Output {
     /// Whether none of the lines told before are kept any more: so much
@@ -572,13 +705,14 @@ pub struct Output {
     /// How many of the lines told before, from the first, aren't kept any
     /// more (see `SHOWN_LINES`).
     pub drop: usize,
-    /// The lines that ended since.
+    /// How many of the lines told before stay as they are after those:
+    /// the others changed (the line being written, a progress bar, or the
+    /// rows the cursor went back up to), and `lines` take their place.
+    pub kept: usize,
+    /// The lines after those, to the last.
     pub lines: Vec<String>,
-    /// The line being written, as it is now (a progress bar, as `\r` wrote
-    /// it last).
-    pub line: String,
-    /// The colors of `lines`, then of `line`: the spans of each, or none
-    /// if none of them has any.
+    /// The colors of `lines`: the spans of each, or none if none of them
+    /// has any.
     pub colors: Vec<Vec<Span>>,
     /// How many lines aren't kept in all (see `Ran::cut`).
     pub cut: usize,
@@ -586,7 +720,7 @@ pub struct Output {
 
 /// What a running command wrote so far, as shown, which `due` tells as it
 /// changes (see `Output`), at most every `LIVE_EVERY`. Blank lines at the
-/// end aren't told until something comes after them, as `Screen::text`
+/// end aren't told until something comes after them, as `Screen::shown`
 /// leaves them out, so what's been told is what that gives in the end.
 #[derive(Default)]
 struct Live {
@@ -594,15 +728,26 @@ struct Live {
     /// Whether more was written since `due` last looked, and when it did.
     changed: bool,
     looked: Option<Instant>,
-    /// Of the lines that ended (counted from the first ever), the first
-    /// one told that's still kept, and the one after the last told.
+    /// Of the lines told (counted from the first ever), the first one
+    /// that's still kept, and the one after the last.
     from: usize,
     told: usize,
-    /// The line being written, as told last.
-    line: Line,
+    /// The lines told from line `tail` on, as told: those that were on the
+    /// screen, which the cursor can still go back to. Those before can't
+    /// change.
+    tail: usize,
+    told_tail: Vec<Line>,
 }
 
 impl Live {
+    /// What's written on a screen of `rows` rows.
+    fn new(rows: usize) -> Live {
+        Live {
+            screen: Screen::last(rows),
+            ..Live::default()
+        }
+    }
+
     fn add(&mut self, bytes: &[u8]) {
         self.screen.write(bytes);
         self.changed = true;
@@ -616,29 +761,31 @@ impl Live {
         }
         self.changed = false;
         self.looked = Some(Instant::now());
-        let screen = &self.screen;
-        let first = screen.cut();
-        let line = screen.current();
-        let start = self.told.max(first);
-        let mut end = screen.ended;
-        while line.text.is_empty() && end > start && screen.lines[end - 1 - first].text.is_empty() {
-            end -= 1;
-        }
-        let lines: Vec<&Line> = (start..end).map(|i| &screen.lines[i - first]).collect();
-        let output = Output {
-            reset: first > self.told,
-            drop: first.min(self.told).saturating_sub(self.from),
-            lines: lines.iter().map(|line| line.text.clone()).collect(),
-            line: line.text.clone(),
-            colors: colors_of(lines.into_iter().chain([&line])),
-            cut: first,
-        };
-        if !output.reset && output.drop == 0 && output.lines.is_empty() && line == self.line {
+        let first = self.screen.cut();
+        let top = self.screen.ended;
+        // The lines from the first that could have changed, and how many
+        // of them are as they were told.
+        let start = self.tail.max(first);
+        let lines = self.screen.lines_from(start);
+        let before = self.told_tail.get(start - self.tail..).unwrap_or(&[]);
+        let same = lines.iter().zip(before).take_while(|(a, b)| a == b).count();
+        let (changed, end) = (start + same, start + lines.len());
+        let drop = first.min(self.told).saturating_sub(self.from);
+        if drop == 0 && changed == self.told && end == self.told {
             return None;
         }
+        let output = Output {
+            reset: first > self.told,
+            drop,
+            kept: changed.saturating_sub(first.max(self.from)),
+            lines: lines[same..].iter().map(|line| line.text.clone()).collect(),
+            colors: colors_of(&lines[same..]),
+            cut: first,
+        };
         self.from = self.from.max(first);
         self.told = end;
-        self.line = line;
+        self.tail = top.min(end);
+        self.told_tail = lines[self.tail - start..].to_vec();
         Some(output)
     }
 }
@@ -737,8 +884,9 @@ impl Decoder {
     }
 }
 
-/// An escape sequence a `Screen` is in, which is left out, but for the
-/// colors an SGR sets (`\e[1;31m`, see `Style::set`).
+/// An escape sequence a `Screen` is in, which is left out, but for what it
+/// does to the screen: the colors an SGR sets (`\e[1;31m`, see
+/// `Style::set`), and the cursor's moves and erasing (see `Screen::csi`).
 #[derive(Clone, Copy, Default)]
 enum Escape {
     #[default]
@@ -748,10 +896,14 @@ enum Escape {
     /// CSI: parameters and intermediates (`Screen::csi`), then its final
     /// byte.
     Csi,
-    /// OSC (a title, a link): up to BEL or ESC \.
+    /// An OSC (a title, a link), or a DCS, SOS, PM or APC: up to BEL or
+    /// ESC \.
     Osc,
     /// After an ESC in an OSC.
     OscEnd,
+    /// ESC, then intermediates (0x20 to 0x2f), up to their final byte:
+    /// `\e(B`, which picks a character set.
+    Intermediate,
 }
 
 /// How long a CSI's parameters may be for what it sets to be taken: one
@@ -1002,17 +1154,26 @@ fn colors_of<'a>(lines: impl IntoIterator<Item = &'a Line>) -> Vec<Vec<Span>> {
 /// What a command wrote as a terminal would show it, given as it comes
 /// (`write`): its text, without what's for the terminal (escapes, the
 /// control characters), and the colors its escapes set (see `Style`), with
-/// what `\r` or a backspace went back and wrote over written over (a
-/// progress bar, a man page's bold), tabs as spaces (to every 8th column;
-/// with `tabs`, kept, each a column), and no blanks at the ends of lines.
+/// what `\r`, a backspace or the cursor going back (`\e[2A`) wrote over
+/// written over (a progress bar, a man page's bold, the bars of many
+/// lines pip draws), tabs to every 8th column (with `tabs`, kept, each a
+/// column), and no blanks at the ends of lines.
+/// Its last `height` lines are a terminal's screen, its `rows`, which the
+/// cursor goes up and down on, and writes over; those before went up past
+/// its top, and stay as they are (`lines`). Its lines aren't as wide as a
+/// terminal's (the box wraps them), so one longer than that is one, where
+/// a terminal has two rows.
 struct Screen {
     tabs: bool,
-    /// How many lines are kept at most, the last ones, and bytes of them
-    /// (but the last line always), and how long a line may be, in
-    /// characters: what's written past that is left out.
+    /// How many lines are kept at most, the last ones, besides the one the
+    /// cursor is on, and bytes of those that went past the top (but the
+    /// screen's always), and how long a line may be, in characters: what's
+    /// written past that is left out.
     keep: usize,
     room: usize,
     width: usize,
+    /// How many rows the screen has.
+    height: usize,
     decoder: Decoder,
     escape: Escape,
     /// The parameters of the CSI being read, unless they're too long (see
@@ -1020,20 +1181,38 @@ struct Screen {
     csi: Option<String>,
     /// The style what's written is in.
     pen: Style,
-    /// The lines that ended, those kept, with how many bytes they take
-    /// (see `Line::size`), and how many ended in all.
+    /// The lines that went up past the screen's top, those kept, with how
+    /// many bytes they take (see `Line::size`), and how many went in all,
+    /// which is where the screen's top is, counted from the first line.
     lines: VecDeque<Line>,
     bytes: usize,
     ended: usize,
-    /// The line being written, each character in its style, and where in
-    /// it.
-    line: Vec<(char, Style)>,
+    /// The screen's rows, as many as were gone to (one at least), each
+    /// character in its style, and where the cursor is on them.
+    rows: VecDeque<Vec<(char, Style)>>,
+    row: usize,
     column: usize,
+    /// Where `\e7` (or `\e[s`) put the cursor, its row counted from the
+    /// first line, with the style then, for `\e8` to go back to.
+    saved: (usize, usize, Style),
+    /// Whether it switched to the alternate screen, as vim and less do,
+    /// which only a terminal can show: what's written after is left out.
+    full_screen: bool,
 }
+
+/// A blank a line is erased with.
+const BLANK: (char, Style) = (
+    ' ',
+    Style {
+        color: Color::Default,
+        background: Color::Default,
+        look: 0,
+    },
+);
 
 impl Default for Screen {
     fn default() -> Screen {
-        Screen::last()
+        Screen::last(ROWS)
     }
 }
 
@@ -1045,6 +1224,7 @@ impl Screen {
             keep: usize::MAX,
             room: usize::MAX,
             width: usize::MAX,
+            height: ROWS,
             decoder: Decoder::default(),
             escape: Escape::None,
             csi: None,
@@ -1052,17 +1232,22 @@ impl Screen {
             lines: VecDeque::new(),
             bytes: 0,
             ended: 0,
-            line: Vec::new(),
+            rows: VecDeque::from([Vec::new()]),
+            row: 0,
             column: 0,
+            saved: (0, 0, Style::default()),
+            full_screen: false,
         }
     }
 
-    /// As much as Koil shows of a command's output: its last lines.
-    fn last() -> Screen {
+    /// As much as Koil shows of a command's output: its last lines, on a
+    /// screen of `height` rows.
+    fn last(height: usize) -> Screen {
         Screen {
             keep: SHOWN_LINES,
             room: SHOWN_BYTES,
             width: SHOWN_COLUMNS,
+            height: height.max(1),
             ..Screen::all(false)
         }
     }
@@ -1080,18 +1265,31 @@ impl Screen {
 
     fn write_text(&mut self, text: &str) {
         for c in text.chars() {
+            if self.full_screen {
+                return;
+            }
             // An escape that's going on takes it, or ends before it.
             match self.escape {
                 Escape::None => {}
                 Escape::Started => {
-                    self.escape = match c {
+                    self.escape = Escape::None;
+                    match c {
                         '[' => {
                             self.csi = Some(String::new());
-                            Escape::Csi
+                            self.escape = Escape::Csi;
                         }
-                        ']' => Escape::Osc,
-                        _ => Escape::None,
-                    };
+                        ']' | 'P' | 'X' | '^' | '_' => self.escape = Escape::Osc,
+                        '\x20'..'\x30' => self.escape = Escape::Intermediate,
+                        '7' => self.save(),
+                        '8' => self.restore(),
+                        'M' => self.up(1),
+                        'D' => self.line_feed(),
+                        'E' => {
+                            self.line_feed();
+                            self.column = 0;
+                        }
+                        _ => {}
+                    }
                     continue;
                 }
                 Escape::Csi => {
@@ -1104,8 +1302,8 @@ impl Screen {
                     }
                     self.escape = Escape::None;
                     if ('\x40'..'\x7f').contains(&c) {
-                        if let (Some(params), 'm') = (self.csi.take(), c) {
-                            self.pen.set(&params);
+                        if let Some(params) = self.csi.take() {
+                            self.csi(&params, c);
                         }
                         continue;
                     }
@@ -1119,18 +1317,23 @@ impl Screen {
                     };
                     continue;
                 }
+                Escape::Intermediate => {
+                    if !('\x20'..'\x30').contains(&c) {
+                        self.escape = Escape::None;
+                    }
+                    continue;
+                }
             }
             match c {
-                '\n' => self.end_line(),
+                // As a terminal's `\n` is, which writes `\r\n`.
+                '\n' => {
+                    self.line_feed();
+                    self.column = 0;
+                }
                 '\r' => self.column = 0,
                 '\x08' => self.column = self.column.saturating_sub(1),
-                // A terminal's tab moves past what it doesn't write, so a
-                // background isn't drawn under it.
-                '\t' if !self.tabs => {
-                    for _ in 0..8 - self.column % 8 {
-                        self.put(' ', Style::default());
-                    }
-                }
+                // A terminal's tab moves past what it doesn't write.
+                '\t' if !self.tabs => self.column = (self.column / 8 + 1) * 8,
                 '\x1b' => self.escape = Escape::Started,
                 c if c.is_control() && c != '\t' => {}
                 c => self.put(c, self.pen),
@@ -1138,50 +1341,194 @@ impl Screen {
         }
     }
 
-    /// Writes `c` in `style` over what's there, as a terminal does.
+    /// Does what CSI `params` and `end` do (`\e[2A`): sets the colors
+    /// (`m`), moves the cursor, erases, or switches to the alternate screen
+    /// (`\e[?1049h`). A count that's missing, or 0, is 1, and a row or a
+    /// column counts from 1; one this doesn't know does nothing, as one
+    /// with intermediates (`\e[2 q`) or another private one does.
+    fn csi(&mut self, params: &str, end: char) {
+        if end == 'm' {
+            self.pen.set(params);
+            return;
+        }
+        if let Some(modes) = params.strip_prefix('?') {
+            let alternate = |mode: &str| matches!(mode, "47" | "1047" | "1049");
+            self.full_screen |= end == 'h' && modes.split(';').any(alternate);
+            return;
+        }
+        if !params.bytes().all(|b| b.is_ascii_digit() || b == b';') {
+            return;
+        }
+        let mut numbers = params.split(';').map(|p| p.parse::<usize>().unwrap_or(0));
+        let first = numbers.next().unwrap_or(0);
+        let n = first.max(1);
+        match end {
+            'A' => self.up(n),
+            'B' | 'e' => self.down(n),
+            'C' | 'a' => self.column = self.column.saturating_add(n),
+            'D' => self.column = self.column.saturating_sub(n),
+            'E' => {
+                self.down(n);
+                self.column = 0;
+            }
+            'F' => {
+                self.up(n);
+                self.column = 0;
+            }
+            'G' | '`' => self.column = n - 1,
+            'd' => self.go_to_row(n - 1),
+            'H' | 'f' => {
+                self.go_to_row(n - 1);
+                self.column = numbers.next().unwrap_or(0).max(1) - 1;
+            }
+            'J' => self.erase_screen(first),
+            'K' => self.erase_line(first),
+            // Erases, deletes or inserts characters where the cursor is.
+            'X' | 'P' | '@' => {
+                let column = self.column;
+                let row = &mut self.rows[self.row];
+                let to = column.saturating_add(n).min(row.len());
+                if column < row.len() {
+                    match end {
+                        'X' => row[column..to].fill(BLANK),
+                        'P' => drop(row.drain(column..to)),
+                        _ => {
+                            row.splice(column..column, std::iter::repeat_n(BLANK, n));
+                            row.truncate(self.width);
+                        }
+                    }
+                }
+            }
+            's' if params.is_empty() => self.save(),
+            'u' if params.is_empty() => self.restore(),
+            _ => {}
+        }
+    }
+
+    /// Writes `c` in `style` over what's there, as a terminal does, with
+    /// blanks before it if the cursor is past the line's end.
     fn put(&mut self, c: char, style: Style) {
         if self.column >= self.width {
             return;
         }
-        if self.column < self.line.len() {
-            self.line[self.column] = (c, style);
+        let row = &mut self.rows[self.row];
+        if self.column < row.len() {
+            row[self.column] = (c, style);
         } else {
-            self.line.push((c, style));
+            row.resize(self.column, BLANK);
+            row.push((c, style));
         }
         self.column += 1;
     }
 
-    fn end_line(&mut self) {
-        let line = self.current();
-        self.line.clear();
-        self.column = 0;
-        self.bytes += line.size();
-        self.lines.push_back(line);
-        self.ended += 1;
-        while self.lines.len() > self.keep || self.bytes > self.room && self.lines.len() > 1 {
-            self.bytes -= self.lines.pop_front().map_or(0, |line| line.size());
+    /// Goes a row down, to a new one at the bottom, where the screen's top
+    /// row goes up past it once it has `height`.
+    fn line_feed(&mut self) {
+        if self.row + 1 < self.rows.len() {
+            self.row += 1;
+            return;
+        }
+        self.rows.push_back(Vec::new());
+        self.row += 1;
+        if self.rows.len() > self.height {
+            let cells = self.rows.pop_front().unwrap_or_default();
+            self.row -= 1;
+            let line = Line::new(&cells);
+            self.bytes += line.size();
+            self.lines.push_back(line);
+            self.ended += 1;
+            while self.lines.len() + self.rows.len() - 1 > self.keep
+                || self.bytes > self.room && !self.lines.is_empty()
+            {
+                self.bytes -= self.lines.pop_front().map_or(0, |line| line.size());
+            }
         }
     }
 
-    /// The line being written, as it is now.
-    fn current(&self) -> Line {
-        Line::new(&self.line)
+    fn up(&mut self, n: usize) {
+        self.row = self.row.saturating_sub(n);
     }
 
-    /// How many lines ended that aren't kept any more.
+    fn down(&mut self, n: usize) {
+        self.go_to_row(self.row.saturating_add(n));
+    }
+
+    /// Goes to row `row` of the screen, from its top, or its last.
+    fn go_to_row(&mut self, row: usize) {
+        let row = row.min(self.height - 1);
+        while self.rows.len() <= row {
+            self.rows.push_back(Vec::new());
+        }
+        self.row = row;
+    }
+
+    fn save(&mut self) {
+        self.saved = (self.ended + self.row, self.column, self.pen);
+    }
+
+    /// Goes back to where `save` was, or the screen's top row, if that
+    /// went up past it.
+    fn restore(&mut self) {
+        let (row, column, pen) = self.saved;
+        self.go_to_row(row.saturating_sub(self.ended));
+        self.column = column;
+        self.pen = pen;
+    }
+
+    /// Erases the line the cursor is on from it to its end (0), from its
+    /// start to it (1) or all of it (2).
+    fn erase_line(&mut self, part: usize) {
+        let row = &mut self.rows[self.row];
+        match part {
+            0 => row.truncate(self.column),
+            1 => {
+                let to = self.column.saturating_add(1).min(row.len());
+                row[..to].fill(BLANK);
+            }
+            2 => row.clear(),
+            _ => {}
+        }
+    }
+
+    /// Erases the screen from the cursor to its end (0), from its start to
+    /// the cursor (1) or all of it (2), as xterm does: what went up past
+    /// its top stays, as it does for 3, which erases that in a terminal.
+    fn erase_screen(&mut self, part: usize) {
+        match part {
+            0 => {
+                self.erase_line(0);
+                self.rows.truncate(self.row + 1);
+            }
+            1 => {
+                self.rows.iter_mut().take(self.row).for_each(Vec::clear);
+                self.erase_line(1);
+            }
+            2 => self.rows.iter_mut().for_each(Vec::clear),
+            _ => {}
+        }
+    }
+
+    /// How many lines went up past the screen that aren't kept any more.
     fn cut(&self) -> usize {
         self.ended - self.lines.len()
     }
 
-    /// The lines kept and the one being written, without the blank lines
-    /// at the end.
-    fn shown(&self) -> Vec<Line> {
-        let mut lines: Vec<Line> = self.lines.iter().cloned().collect();
-        lines.push(self.current());
+    /// The lines from `start` (counted from the first, or the first kept)
+    /// to the last, without the blank lines at the end.
+    fn lines_from(&self, start: usize) -> Vec<Line> {
+        let start = start.max(self.cut());
+        let past = self.lines.iter().skip(start - self.cut()).cloned();
+        let rows = self.rows.iter().skip(start.saturating_sub(self.ended));
+        let mut lines: Vec<Line> = past.chain(rows.map(|row| Line::new(row))).collect();
         while lines.last().is_some_and(|line| line.text.is_empty()) {
             lines.pop();
         }
         lines
+    }
+
+    /// The lines kept, without the blank lines at the end.
+    fn shown(&self) -> Vec<Line> {
+        self.lines_from(0)
     }
 
     /// The text of what's `shown`.
@@ -1336,7 +1683,13 @@ fn os_string(bytes: &[u8]) -> OsString {
 /// `read`, in the environment the user's shell sets up (see
 /// `environment`). It leads a process group of its own, so `stop` ends
 /// what it starts too.
-fn command(shell: &str, line: &str, cwd: &Path, read: bool) -> Command {
+fn command(
+    shell: &str,
+    line: &str,
+    cwd: &Path,
+    read: bool,
+    terminal: Option<(u16, u16)>,
+) -> Command {
     let mut command = Command::new(shell);
     let environment = match read {
         true => environment(),
@@ -1393,10 +1746,27 @@ fn command(shell: &str, line: &str, cwd: &Path, read: bool) -> Command {
         }
     }
     command.current_dir(cwd);
+    if let Some((columns, rows)) = terminal {
+        command.envs(terminal_environment(columns, rows));
+    }
     #[cfg(unix)]
     {
         use std::os::unix::process::CommandExt;
-        command.process_group(0);
+        match terminal {
+            // A session of its own, also a process group: not the
+            // terminal's, which isn't its controlling one, so what reads
+            // /dev/tty (sudo's password) fails, as nothing could type in
+            // it, rather than waiting forever; nor that of the terminal
+            // Koil was started from, which it would ask in.
+            // SAFETY: setsid is safe to call between fork and exec.
+            Some(_) => unsafe {
+                command.pre_exec(|| match libc::setsid() {
+                    -1 => Err(io::Error::last_os_error()),
+                    _ => Ok(()),
+                })
+            },
+            None => command.process_group(0),
+        };
     }
     #[cfg(windows)]
     {

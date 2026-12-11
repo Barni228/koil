@@ -194,12 +194,11 @@ fn test_screen() {
     // line can each come in two
     let text = "a\x1b[1;31mred\x1b[0m\r\né\x1b]0;title\x1b\\x\n10%\r20%";
     for at in 0..=text.len() {
-        let mut screen = Screen::last();
+        let mut screen = Screen::default();
         screen.write(&text.as_bytes()[..at]);
         screen.write(&text.as_bytes()[at..]);
         screen.end();
         assert_eq!(screen.text(), "ared\néx\n20%", "cut at {at}");
-        assert_eq!(screen.current().text, "20%");
         let red = Style {
             color: Color::Named(1),
             look: BOLD,
@@ -209,7 +208,7 @@ fn test_screen() {
         assert_eq!(colors_of(&screen.shown()), spans, "cut at {at}");
     }
     // the last lines are kept, and those before are counted
-    let mut screen = Screen::last();
+    let mut screen = Screen::default();
     for n in 1..=SHOWN_LINES + 5 {
         screen.write(format!("{n}\n").as_bytes());
     }
@@ -223,26 +222,85 @@ fn test_screen() {
         Some((SHOWN_LINES + 5).to_string().as_str())
     );
     // a line's end past SHOWN_COLUMNS is left out
-    let mut screen = Screen::last();
+    let mut screen = Screen::default();
     screen.write("x".repeat(SHOWN_COLUMNS + 9).as_bytes());
-    assert_eq!(screen.current().text.len(), SHOWN_COLUMNS);
+    assert_eq!(screen.text().len(), SHOWN_COLUMNS);
     // UTF-16 after its BOM, which can come a byte at a time, and what
     // isn't text
-    let mut screen = Screen::last();
+    let mut screen = Screen::default();
     for byte in [0xff, 0xfe, b'a', 0, 0x3d, 0xd8, 0x00, 0xde, b'b', 0, 7] {
         screen.write(&[byte]);
     }
     screen.end();
     assert_eq!(screen.text(), "a😀b");
-    let mut screen = Screen::last();
+    let mut screen = Screen::default();
     screen.write(&[0xef, 0xbb]);
     screen.write(&[0xbf, b'a', 0xff, b'b', 0xe2, 0x82]);
     screen.end();
     assert_eq!(screen.text(), "a\u{fffd}b\u{fffd}");
-    let mut screen = Screen::last();
+    let mut screen = Screen::default();
     screen.write(&[0xef]);
     screen.end();
     assert_eq!(screen.text(), "\u{fffd}");
+}
+
+#[test]
+fn test_cursor() {
+    let shown = |s: &str| as_shown(s.as_bytes().to_vec(), false);
+    // erasing a line: from the cursor, to it, or all of it, which stays
+    // where it is
+    assert_eq!(shown("abc\x1b[2D\x1b[KX"), "aX");
+    assert_eq!(shown("abcdef\x1b[3G\x1b[1K"), "   def");
+    assert_eq!(shown("abc\x1b[2Kx"), "   x");
+    // characters erased, deleted or inserted
+    assert_eq!(shown("abcdef\x1b[3G\x1b[2X"), "ab  ef");
+    assert_eq!(shown("abcdef\x1b[3G\x1b[2P"), "abef");
+    assert_eq!(shown("abcdef\x1b[3G\x1b[2@"), "ab  cdef");
+    // up, then written over, as the bars of many lines are
+    let bars = "a 1\nb 1\n\x1b[2A\x1b[2Ka 2\n\x1b[2Kb 2\n";
+    assert_eq!(shown(bars), "a 2\nb 2");
+    assert_eq!(shown("a\nb\x1b[1F\x1b[Kc\x1b[1Ed"), "c\nd");
+    assert_eq!(shown("a\nb\x1bMX"), "aX\nb");
+    // down, to rows that weren't written to
+    assert_eq!(shown("a\x1b[2Bb"), "a\n\n b");
+    assert_eq!(shown("a\x1b[3;2Hb\x1b[1dc"), "a c\n\n b");
+    // to a row and a column, from the screen's top
+    assert_eq!(shown("abc\ndef\x1b[1;2HX"), "aXc\ndef");
+    assert_eq!(shown("abc\x1b[2;1fX"), "abc\nX");
+    // a tab moves past what it doesn't write
+    assert_eq!(shown("abcdefghij\r\tX"), "abcdefghXj");
+    // the screen erased from the cursor, to it, or all of it
+    assert_eq!(shown("a\nb\nc\x1b[2A\x1b[J"), "a");
+    assert_eq!(shown("ab\ncde\x1b[2D\x1b[1J"), "\n  e");
+    assert_eq!(shown("a\nb\x1b[2Jc"), "\n c");
+    assert_eq!(shown("a\x1b[3Jb"), "ab");
+    // the cursor saved and gone back to
+    assert_eq!(shown("ab\x1b7\ncd\x1b8X"), "abX\ncd");
+    assert_eq!(shown("ab\x1b[s\ncd\x1b[uX"), "abX\ncd");
+    // what doesn't change it: a character set, a DCS, a mode, a cursor's
+    // look, a private SGR
+    assert_eq!(shown("a\x1b(Bb\x1b)0c"), "abc");
+    assert_eq!(shown("a\x1bPq#0;2\x1b\\b"), "ab");
+    assert_eq!(shown("\x1b[?25la\x1b[?25hb"), "ab");
+    assert_eq!(shown("a\x1b[2 qb\x1b[>4;2mc"), "abc");
+    // only the screen's rows can be gone back to: those that went past
+    // its top stay as they were, also when it's erased
+    let mut screen = Screen::last(2);
+    screen.write(b"1\n2\n3\x1b[5Ax");
+    assert_eq!(screen.text(), "1\n2x\n3");
+    screen.write(b"\x1b[H\x1b[2J");
+    assert_eq!(screen.text(), "1");
+    screen.write(b"\x1b[9;1HX");
+    assert_eq!(screen.text(), "1\n\nX");
+    // the alternate screen, which only a terminal shows: what's written
+    // after it is left out
+    let mut screen = Screen::default();
+    screen.write(b"before\n\x1b[?1049h\x1b[Hdrawn");
+    assert!(screen.full_screen);
+    assert_eq!(screen.text(), "before");
+    let mut screen = Screen::default();
+    screen.write(b"\x1b[?25h\x1b[?1049l\x1b[?2004h");
+    assert!(!screen.full_screen);
 }
 
 fn span(start: usize, length: usize, style: Style) -> Span {
@@ -255,7 +313,7 @@ fn span(start: usize, length: usize, style: Style) -> Span {
 
 /// The spans of each line `text` shows, as written all at once.
 fn colors(text: &str) -> Vec<Vec<Span>> {
-    let mut screen = Screen::last();
+    let mut screen = Screen::default();
     screen.write(text.as_bytes());
     colors_of(&screen.shown())
 }
@@ -299,7 +357,7 @@ fn test_colors() {
         [[span(0, 1, green), span(8, 1, green)]]
     );
     // and the text keeps those
-    let mut screen = Screen::last();
+    let mut screen = Screen::default();
     screen.write(b"a\x1b[42m \n\n");
     assert_eq!(screen.text(), "a ");
     // one too long sets nothing, but is left out
@@ -360,9 +418,9 @@ fn test_sgr() {
     // none, or an empty one, resets it
     assert_eq!(style("1;31;"), Style::default());
     assert_eq!(style("1;31;0"), Style::default());
-    let mut screen = Screen::last();
+    let mut screen = Screen::default();
     screen.write(b"\x1b[31m\x1b[mx");
-    assert_eq!(screen.current().spans, []);
+    assert_eq!(screen.shown()[0].spans, []);
     // a private one, or one too big, sets nothing
     assert_eq!(style(">4;2"), Style::default());
     assert_eq!(style("99999;31"), style("31"));
@@ -372,58 +430,91 @@ fn test_sgr() {
     assert_eq!(json, r##"[1,2,"#ff0000","4",1]"##);
 }
 
+/// What Koil shows of a running command's output, `shown`, as `output`
+/// changes it (see HelpPanel's addOutput).
+fn apply(shown: &mut Vec<String>, output: &Output) {
+    match output.reset {
+        true => shown.clear(),
+        false => drop(shown.drain(..output.drop.min(shown.len()))),
+    }
+    shown.truncate(output.kept);
+    shown.extend(output.lines.iter().cloned());
+}
+
 #[test]
 fn test_live() {
-    let output = |reset, drop, lines: &[&str], line: &str, cut| Output {
-        reset,
+    let output = |drop, kept, lines: &[&str], cut| Output {
+        reset: false,
         drop,
+        kept,
         lines: lines.iter().map(|l| l.to_string()).collect(),
-        line: line.to_string(),
         colors: Vec::new(),
         cut,
     };
     let mut live = Live::default();
-    assert_eq!(live.due(true), None);
+    // what's told is what's shown
+    let mut shown = Vec::new();
+    let mut due = |live: &mut Live, now| {
+        let told = live.due(now);
+        if let Some(told) = &told {
+            apply(&mut shown, told);
+            assert_eq!(shown.join("\n"), live.screen.text());
+        }
+        told
+    };
+    assert_eq!(due(&mut live, true), None);
     live.add(b"one\ntwo\nha");
     assert_eq!(
-        live.due(false),
-        Some(output(false, 0, &["one", "two"], "ha", 0))
+        due(&mut live, false),
+        Some(output(0, 0, &["one", "two", "ha"], 0))
     );
-    // not again so soon, but `now`
+    // not again so soon, but `now`: the line being written, in place of
+    // the others
     live.add(b"lf\r");
-    assert_eq!(live.due(false), None);
-    assert_eq!(live.due(true), Some(output(false, 0, &[], "half", 0)));
+    assert_eq!(due(&mut live, false), None);
+    assert_eq!(due(&mut live, true), Some(output(0, 2, &["half"], 0)));
     // nor what's the same
     live.add(b"half\r");
-    assert_eq!(live.due(true), None);
+    assert_eq!(due(&mut live, true), None);
     // blank lines at the end wait for what comes after them
     live.add(b"\n\n\n");
-    assert_eq!(live.due(true), Some(output(false, 0, &["half"], "", 0)));
-    live.add(b"\n");
-    assert_eq!(live.due(true), None);
+    assert_eq!(due(&mut live, true), None);
     live.add(b"x");
-    assert_eq!(
-        live.due(true),
-        Some(output(false, 0, &["", "", ""], "x", 0))
-    );
-    assert_eq!(live.screen.text(), "one\ntwo\nhalf\n\n\n\nx");
+    assert_eq!(due(&mut live, true), Some(output(0, 3, &["", "", "x"], 0)));
+    // the lines from the first the cursor went back up to and changed
+    live.add(b"\x1b[4A\r\x1b[2KTWO\x1b[4B\r");
+    let lines = ["TWO", "half", "", "", "x"];
+    assert_eq!(due(&mut live, true), Some(output(0, 1, &lines, 0)));
+    live.add(b"\x1b[2A\x1b[J");
+    assert_eq!(due(&mut live, true), Some(output(0, 3, &[], 0)));
+    live.add(b"\x1b[2Bx");
+    assert_eq!(due(&mut live, true), Some(output(0, 3, &["", "", "x"], 0)));
+    assert_eq!(live.screen.text(), "one\nTWO\nhalf\n\n\nx");
     // the first lines told go as more are kept than SHOWN_LINES
     let more: String = (0..SHOWN_LINES - 4).map(|n| format!("\n{n}")).collect();
     live.add(more.as_bytes());
-    let told = live.due(true).unwrap();
-    assert_eq!((told.reset, told.drop, told.cut), (false, 2, 2));
+    let told = due(&mut live, true).unwrap();
+    assert_eq!(
+        (told.reset, told.drop, told.kept, told.cut),
+        (false, 1, 5, 1)
+    );
     assert_eq!(told.lines.len(), SHOWN_LINES - 4);
-    assert_eq!(told.lines[0], "x");
     // and all of them, once so many more were written
     let many: String = (0..2 * SHOWN_LINES).map(|n| format!("\n{n}")).collect();
     live.add(many.as_bytes());
-    let told = live.due(true).unwrap();
-    assert_eq!((told.reset, told.drop), (true, SHOWN_LINES));
-    assert_eq!(told.lines.len(), SHOWN_LINES);
-    assert_eq!(told.cut, 2 + 2 * SHOWN_LINES);
-    assert_eq!(told.line, (2 * SHOWN_LINES - 1).to_string());
-    // with the colors of each line, and the line being written's, when
-    // one has any
+    let told = due(&mut live, true).unwrap();
+    assert_eq!(
+        (told.reset, told.drop, told.kept),
+        (true, SHOWN_LINES + 1, 0)
+    );
+    assert_eq!(told.lines.len(), SHOWN_LINES + 1);
+    assert_eq!(told.cut, 1 + 2 * SHOWN_LINES);
+    // the screen's rows, but not those that went up past its top
+    live.add(b"\x1b[999Ay");
+    let told = due(&mut live, true).unwrap();
+    assert_eq!(told.kept, SHOWN_LINES + 1 - ROWS);
+    assert_eq!(told.lines.len(), ROWS);
+    // with the colors of each line, when one has any
     let mut live = Live::default();
     live.add(b"a\n\x1b[31mb\n\x1b[1mc");
     let told = live.due(true).unwrap();
@@ -437,13 +528,10 @@ fn test_live() {
     // a line written again in another color alone is told again
     live.add(b"\r\x1b[32mc");
     let told = live.due(true).unwrap();
-    assert_eq!((told.lines.len(), told.line.as_str()), (0, "c"));
+    assert_eq!((told.kept, told.lines), (2, vec!["c".to_string()]));
     assert_eq!(told.colors, [[span(0, 1, style("1;32"))]]);
     live.add(b"\x1b[0m\n");
-    assert_eq!(
-        live.due(true).unwrap().colors,
-        [vec![span(0, 1, style("1;32"))], vec![]]
-    );
+    assert_eq!(live.due(true), None);
 }
 
 #[cfg(unix)]
@@ -634,21 +722,17 @@ mod running {
         let running = Running::default();
         let (_, started) = start(&request(None), &running).unwrap();
         let mut told = Vec::new();
-        let ran = started.finish(&running, |output| told.push(output));
-        let lines: Vec<&str> = told
-            .iter()
-            .flat_map(|o| o.lines.iter().map(String::as_str))
-            .collect();
+        let (mut shown, mut last) = (Vec::new(), Vec::new());
+        let ran = started.finish(&running, |output| {
+            apply(&mut shown, &output);
+            last.push(shown.last().cloned().unwrap_or_default());
+            told.push(output);
+        });
         // the shell's printf writes a line at a time, and a read may get
-        // "one\n" without "half\r", told then with no line being written
-        let current: Vec<&str> = told
-            .iter()
-            .map(|o| o.line.as_str())
-            .filter(|line| !line.is_empty())
-            .collect();
-        assert_eq!(lines, ["one", "most", "done"]);
-        assert_eq!(current, ["half", "most"]);
-        assert_eq!(told.last().unwrap().line, "");
+        // "one\n" without "half\r"
+        last.dedup();
+        assert_eq!(last[last.len() - 3..], ["half", "most", "done"]);
+        assert_eq!(shown.join("\n"), "one\nmost\ndone");
         assert!(told.iter().all(|o| !o.reset && o.drop == 0 && o.cut == 0));
         assert_eq!(ran.output, "one\nmost\ndone");
         // not a filter's, which are the lines it gives back
@@ -674,6 +758,105 @@ mod running {
         assert_eq!(ran.output.lines().count(), SHOWN_LINES);
         assert_eq!(ran.output.lines().last(), Some("3000"));
         assert_eq!(told.last().unwrap().cut, ran.cut);
+    }
+
+    /// Runs `command` in sh, in `cwd`, writing to a terminal of Koil's of
+    /// 77 columns by 20 rows.
+    fn run_in_terminal(command: &str, cwd: &Path) -> Ran {
+        run_request(Request {
+            shell: "/bin/sh".into(),
+            command: command.into(),
+            cwd: cwd.into(),
+            terminal: true,
+            columns: 77,
+            rows: 20,
+            ..Request::default()
+        })
+    }
+
+    #[test]
+    fn test_terminal() {
+        let temp = tempfile::tempdir().unwrap();
+        // a terminal of that size, xterm's, with cat as the pager, but not
+        // the controlling one, which would ask for a password and wait
+        let script = r#"[ -t 1 ] && [ -t 2 ] && echo terminal; [ -t 0 ] || echo "no input";
+            tput cols; tput lines; echo "$TERM $COLORTERM $PAGER $GIT_PAGER $MANPAGER";
+            (: < /dev/tty) 2> /dev/null || echo "no /dev/tty"; printf 'oops' >&2"#;
+        let ran = run_in_terminal(script, temp.path());
+        let lines = [
+            "terminal",
+            "no input",
+            "77",
+            "20",
+            "xterm-256color truecolor cat cat cat",
+            "no /dev/tty",
+            "oops",
+        ];
+        assert_eq!(ran.output, lines.join("\n"));
+        assert_eq!(ran.code, Some(3 - 3));
+        // its exit code, and all it wrote before it ended
+        let ran = run_in_terminal("printf 'a\\nb'; exit 4", temp.path());
+        assert_eq!((ran.output.as_str(), ran.code), ("a\nb", Some(4)));
+        // in color, as ls is on a terminal
+        let ran = run_in_terminal(r"printf '\033[31mred\033[0m\n'", temp.path());
+        assert_eq!(ran.colors, [[span(0, 3, style("31"))]]);
+        // a pipe for a filter, and for the scratchpad, whose output is text
+        let ran = run_request(Request {
+            input: Some(String::new()),
+            ..Request {
+                shell: "/bin/sh".into(),
+                command: "[ -t 1 ] && echo terminal || echo pipe".into(),
+                cwd: temp.path().into(),
+                terminal: true,
+                ..Request::default()
+            }
+        });
+        assert_eq!(ran.output, "pipe");
+        let ran = run_request(Request {
+            shell: "/bin/sh".into(),
+            command: "[ -t 1 ] && echo terminal || echo pipe".into(),
+            cwd: temp.path().into(),
+            terminal: true,
+            scratchpad: true,
+            ..Request::default()
+        });
+        assert_eq!(ran.output, "pipe");
+        // and without it
+        let ran = run("[ -t 1 ] && echo terminal || echo pipe", temp.path(), None);
+        assert_eq!(ran.output, "pipe");
+        // stopped, its whole group
+        let running = Running::default();
+        let request = Request {
+            shell: "/bin/sh".into(),
+            command: "sleep 30 & sleep 30; echo no".into(),
+            cwd: temp.path().into(),
+            terminal: true,
+            ..Request::default()
+        };
+        let (_, started) = start(&request, &running).unwrap();
+        let stopper = running.clone();
+        thread::spawn(move || {
+            thread::sleep(Duration::from_millis(300));
+            stopper.stop();
+        });
+        let at = Instant::now();
+        let ran = started.finish(&running, |_| {});
+        assert!(ran.stopped);
+        assert!(at.elapsed() < Duration::from_secs(5), "{:?}", at.elapsed());
+    }
+
+    #[test]
+    fn test_full_screen() {
+        // stopped as it switches to the alternate screen, with what it
+        // wrote before, as it's not one the user stopped
+        let temp = tempfile::tempdir().unwrap();
+        let at = Instant::now();
+        let script = r"printf 'before\n\033[?1049h\033[Hdrawn'; sleep 30";
+        let ran = run_in_terminal(script, temp.path());
+        assert!(at.elapsed() < Duration::from_secs(5), "{:?}", at.elapsed());
+        assert_eq!(ran.output, "before");
+        assert_eq!(ran.error, FULL_SCREEN);
+        assert!(!ran.stopped);
     }
 
     #[test]

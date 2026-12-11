@@ -19,14 +19,17 @@
 - **Settings**: `settings` (a QtCore `Settings` in main.qml) holds the saved
   values. The ones in use are vim's (`fontSize`, `fontFamily`, `number`,
   `relativeNumber`, `syntax`, `wrap`, `visualWhitespace`, `shell`,
-  `dirsFirst`, `autoSave`, `colorScheme`, `confirmChanges` and
-  `shellEnvironment`, which `:set` changes, as View > Word Wrap does
-  `wrap`: `root.vimSettings`; main.qml's `colorScheme`, `confirmChanges`
-  and `shellEnvironment` are bound to vim's), bound to the saved ones at
-  startup. So the theme, when applying asks and the shell environment
-  (see Shell commands) can be changed for a while, as the font is
+  `dirsFirst`, `autoSave`, `colorScheme`, `confirmChanges`,
+  `shellEnvironment` and `shellTerminal`, which `:set` changes, as View >
+  Word Wrap does
+  `wrap`: `root.vimSettings`; main.qml's `colorScheme`, `confirmChanges`,
+  `shellEnvironment` and `shellTerminal` are bound to vim's), bound to
+  the saved ones at startup. So the theme, when applying asks, the shell
+  environment and the terminal (see Shell commands and Terminal) can be
+  changed for a while, as the font is
   (`:set theme=dark`, `confirm=never`, `shellenv`, which is only in
-  macOS's app: `vim.hasShellEnvironment`). The Settings
+  macOS's app: `vim.hasShellEnvironment`, and `guipty`, vim's, but not on
+  Windows nor in the browser: `vim.hasShellTerminal`). The Settings
   window
   shows the saved ones and changes both (`changeSetting`), in every window
   (see New windows). The zoom and `:set`

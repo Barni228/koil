@@ -225,6 +225,12 @@ ApplicationWindow {
     // shell, on macOS (see shell.rs's `environment`), which is read once,
     // as Koil starts or it's turned on: vim's :set shellenv.
     readonly property bool shellEnvironment: vim.shellEnvironment
+    // Whether :! commands write to a terminal of Koil's (a pseudo-terminal,
+    // see shell.rs's `open_terminal`), as in a terminal, with its colors
+    // and progress bars, where there's one (`hasShellTerminal`): vim's
+    // :set guipty.
+    readonly property bool shellTerminal: vim.shellTerminal
+    readonly property bool hasShellTerminal: !web && Qt.platform.os !== "windows"
     // Whether the window has the theme in use (see shareColorScheme), once
     // it's open.
     property bool hasColorScheme: false
@@ -243,7 +249,8 @@ ApplicationWindow {
     }
     // The settings vim keeps, which :set changes (see changeSetting).
     readonly property var vimSettings: ["fontSize", "fontFamily", "number", "relativeNumber", "syntax", "wrap",
-        "visualWhitespace", "shell", "dirsFirst", "autoSave", "colorScheme", "confirmChanges", "shellEnvironment"]
+        "visualWhitespace", "shell", "dirsFirst", "autoSave", "colorScheme", "confirmChanges", "shellEnvironment",
+        "shellTerminal"]
     // The shell :! runs commands in when the shell setting is empty: $SHELL,
     // or cmd.exe on Windows.
     readonly property string systemShell: system.defaultShell()
@@ -1736,6 +1743,8 @@ ApplicationWindow {
         if (percent && scratchpad && !scratchFile)
             return;
         const file = listing ? found : { paths: scratchFile ? [scratchFile] : filePath ? [filePath] : [], message: "" };
+        // The terminal it writes to is as big as the box (see shellTerminal).
+        const size = help.outputSize();
         const request = JSON.stringify({
             shell: vim.shell || systemShell,
             command: command,
@@ -1744,7 +1753,10 @@ ApplicationWindow {
             cfile: cfile ? found : none,
             input: filter ? vim.filterInput(range.first, last, lines) : null,
             scratchpad: scratch,
-            environment: shellEnvironment
+            environment: shellEnvironment,
+            terminal: shellTerminal,
+            columns: size.columns,
+            rows: size.rows
         });
         const run = () => {
             // Koil takes the listing's edits before leaving it for the
@@ -1761,15 +1773,13 @@ ApplicationWindow {
             shellRun = {
                 line: r.line,
                 // When it started; what it wrote so far, until the box
-                // shows that (see shellOutput): the lines that ended, the
-                // line being written, the colors of each (see shell::Span)
-                // and how many lines came before; and whether the box
-                // shows it, or did until it was closed.
+                // shows that (see shellOutput): its lines, the colors of
+                // each (see shell::Span) and how many lines came before;
+                // and whether the box shows it, or did until it was
+                // closed.
                 started: Date.now(),
                 lines: [],
-                current: "",
                 colors: [],
-                currentColors: [],
                 cut: 0,
                 box: false,
                 closed: false,
@@ -1831,16 +1841,17 @@ ApplicationWindow {
             run.lines = [];
             run.colors = [];
         }
+        // As the box takes it (see help.addOutput).
         run.lines.splice(0, out.drop);
         run.colors.splice(0, out.drop);
+        run.lines.splice(out.kept);
+        run.colors.splice(out.kept);
         out.lines.forEach((line, i) => {
             run.lines.push(line);
             run.colors.push(out.colors[i] || []);
         });
-        run.current = out.line;
-        run.currentColors = out.colors[out.lines.length] || [];
         run.cut = out.cut;
-        let last = out.line;
+        let last = "";
         for (let i = run.lines.length - 1; i >= 0 && !last; i--)
             last = run.lines[i];
         if (last)
@@ -1856,14 +1867,13 @@ ApplicationWindow {
     function showLive() {
         const run = shellRun;
         if (!run || run.box || run.closed || run.scratch || run.filter || confirmDialog.opened
-                || Date.now() - run.started < liveDelay || !(run.lines.length || run.current))
+                || Date.now() - run.started < liveDelay || !run.lines.length)
             return;
         run.box = true;
         const title = ":!" + run.line;
         vim.showMessage(title);
         help.showRunning(title, run.started);
-        help.addOutput({ reset: true, drop: 0, lines: run.lines, line: run.current,
-            colors: run.colors.concat([run.currentColors]), cut: run.cut });
+        help.addOutput({ reset: true, drop: 0, kept: 0, lines: run.lines, colors: run.colors, cut: run.cut });
         run.lines = [];
         run.colors = [];
     }
@@ -3328,6 +3338,9 @@ ApplicationWindow {
         // up (root.shellEnvironment), off at first, as reading it runs
         // their rc file.
         property bool shellEnvironment: false
+        // Whether :! commands write to a terminal of Koil's
+        // (root.shellTerminal).
+        property bool shellTerminal: true
         // Whether files are saved after each edit (:set autosave).
         property bool autoSave: false
         // The dir Koil lists when no path is given (see Document.startDir),
@@ -3583,6 +3596,9 @@ ApplicationWindow {
         defaultShellEnvironment: settings.shellEnvironment
         // The shell environment only on macOS, as in the Settings window.
         hasShellEnvironment: root.macApp
+        shellTerminal: settings.shellTerminal
+        defaultShellTerminal: settings.shellTerminal
+        hasShellTerminal: root.hasShellTerminal
         // In the path field, Shift+Enter updates like Enter but stays
         // there; in the listing it's vim's Enter.
         commandKeys: root.listing ? Object.assign({
@@ -4003,6 +4019,9 @@ ApplicationWindow {
             if (root.shellRun && root.shellRun.box) {
                 root.shellRun.box = false;
                 root.shellRun.closed = true;
+                // What it shows, which what's written next changes.
+                root.shellRun.lines = help.outputShown().split("\n");
+                root.shellRun.colors = root.shellRun.lines.map(() => []);
             }
             if (hadKeys)
                 root.activeView.textArea.forceActiveFocus();

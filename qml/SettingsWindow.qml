@@ -29,7 +29,7 @@ Window {
     required property var app
     // The saved settings: fontSize, fontFamily, number, relativeNumber,
     // syntax, wrap, visualWhitespace, colorScheme, dirsFirst, autoSave,
-    // confirmChanges, startDir, shell, shellEnvironment.
+    // confirmChanges, startDir, shell, shellEnvironment, shellTerminal.
     required property var settings
     required property Theme theme
     // main.qml's Document, for the folder picked (a var, so this file needs
@@ -166,7 +166,8 @@ Window {
             confirmChanges: "always",
             startDir: "",
             shell: "",
-            shellEnvironment: false
+            shellEnvironment: false,
+            shellTerminal: true
         };
     }
     // Whether the saved setting `key` isn't its default.
@@ -1092,6 +1093,22 @@ Window {
                 }
                 Item {
                     visible: win.app.macApp
+                }
+
+                SettingLabel {
+                    visible: win.app.hasShellTerminal
+                    text: qsTr("Terminal")
+                    about: qsTr("Shell commands (`:!`) write to a terminal of Koil's, as big as the box that shows what they write, as they would in a terminal app: in color, with progress bars, and a line at a time. Off, they write to a pipe, where most show no colors and no progress, and some write only bursts at a time. Filters and `:_!` always write to a pipe.")
+                }
+                // Whether :! commands write to a terminal of Koil's (see
+                // shell.rs's `open_terminal`), but on Windows.
+                OnOff {
+                    visible: win.app.hasShellTerminal
+                    key: "shellTerminal"
+                }
+                Reset {
+                    visible: win.app.hasShellTerminal
+                    key: "shellTerminal"
                 }
             }
         }

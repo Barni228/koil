@@ -1771,7 +1771,8 @@ TestCase {
 
     // The settings that aren't vim's options are :set's too, for the
     // window alone, with the saved ones as their defaults: theme, confirm,
-    // and shellenv where there's a shell environment to read.
+    // shellenv where there's a shell environment to read, and guipty
+    // where there's a terminal (vim's own option, which its GUI has).
     function test_setSettingsInUse() {
         load("a");
         keys(":set theme=dark confirm=deleting<CR>");
@@ -1800,6 +1801,16 @@ TestCase {
         keys(":set invshellenv<CR>");
         verify(!vim.shellEnvironment);
         vim.hasShellEnvironment = false;
+        keys(":set noguipty<CR>");
+        compare(vim.message, "E518: Unknown option: noguipty");
+        verify(vim.shellTerminal);
+        vim.hasShellTerminal = true;
+        keys(":set noguipty<CR>:set guipty?<CR>");
+        verify(!vim.shellTerminal);
+        compare(vim.message, "noguipty");
+        keys(":set guipty&<CR>");
+        verify(vim.shellTerminal);
+        vim.hasShellTerminal = false;
     }
 
     // :settings sets the saved settings as :set sets the ones in use, and
@@ -7060,7 +7071,8 @@ TestCase {
     // comes, where Esc stops it rather than closing the box, until it's
     // done.
     function test_helpOutput() {
-        const out = (lines, line, more) => Object.assign({ reset: false, drop: 0, lines: lines, line: line, cut: 0 }, more);
+        const out = (kept, lines, more) =>
+            Object.assign({ reset: false, drop: 0, kept: kept, lines: lines, colors: [], cut: 0 }, more);
         let stops = 0;
         const stop = () => stops++;
         help.stopRequested.connect(stop);
@@ -7068,18 +7080,23 @@ TestCase {
         tryCompare(help, "opened", true);
         verify(help.running);
         compare(help.outputStatus, "Running");
-        // the lines that ended, then the one being written, which the next
-        // takes the place of
-        help.addOutput(out(["one", "two"], "10%"));
+        // the lines after those that stay take the place of the others: the
+        // line being written
+        help.addOutput(out(0, ["one", "two", "10%"]));
         compare(help.outputShown(), "one\ntwo\n10%");
-        help.addOutput(out([], "20%"));
+        help.addOutput(out(2, ["20%"]));
         compare(help.outputShown(), "one\ntwo\n20%");
+        // or the rows the cursor went back up to, or none
+        help.addOutput(out(1, ["TWO", "30%"]));
+        compare(help.outputShown(), "one\nTWO\n30%");
+        help.addOutput(out(2, []));
+        compare(help.outputShown(), "one\nTWO");
+        help.addOutput(out(2, ["20%"]));
+        compare(help.outputShown(), "one\nTWO\n20%");
         // the first lines go as more are kept than are shown
-        help.addOutput(out(["20%"], "", { drop: 1, cut: 1 }));
-        compare(help.outputShown(), "two\n20%");
+        help.addOutput(out(2, ["", "x", "y"], { drop: 1, cut: 1 }));
+        compare(help.outputShown(), "TWO\n20%\n\nx\ny");
         compare(help.outputCut, 1);
-        help.addOutput(out(["", "x"], "y", { cut: 1 }));
-        compare(help.outputShown(), "two\n20%\n\nx\ny");
         // it's searched as the help is
         keys("/x<CR>");
         compare(help.matches.length, 1);
@@ -7087,9 +7104,9 @@ TestCase {
         keys("<Esc>");
         compare(help.searchPattern, "");
         // all of them go
-        help.addOutput(out(["z"], "", { drop: 4, cut: 5 }));
+        help.addOutput(out(0, ["z"], { drop: 5, cut: 6 }));
         compare(help.outputShown(), "z");
-        help.addOutput(out(["", "a"], "b", { reset: true, cut: 9 }));
+        help.addOutput(out(0, ["", "a", "b"], { reset: true, cut: 9 }));
         compare(help.outputShown(), "\na\nb");
         compare(help.outputCut, 9);
         // Esc stops it, and nothing closes the box
@@ -7104,7 +7121,7 @@ TestCase {
         help.endOutput("failed", "Exit 2");
         verify(!help.running);
         verify(help.outputStatus.startsWith("Exit 2 · "), help.outputStatus);
-        help.addOutput(out(["late"], ""));
+        help.addOutput(out(3, ["late"]));
         compare(help.outputShown(), "\na\nb");
         keys("<Esc>");
         tryCompare(help, "opened", false);
@@ -7143,8 +7160,8 @@ TestCase {
                 calls.push({ palette: palette, drop: drop, from: from, spans: spans.join(" "),
                     text: help.outputShown() })
         };
-        const out = (lines, line, colors, more) =>
-            Object.assign({ reset: false, drop: 0, lines: lines, line: line, colors: colors, cut: 0 }, more);
+        const out = (kept, lines, colors, more) =>
+            Object.assign({ reset: false, drop: 0, kept: kept, lines: lines, colors: colors, cut: 0 }, more);
         const red = [0, 3, "1", "", 1];
         help.showRunning(":!make", Date.now());
         tryCompare(help, "opened", true);
@@ -7156,31 +7173,24 @@ TestCase {
         compare(calls[0].palette[16], String(theme.text));
         compare(calls[0].palette[17], String(theme.base));
         // before the text changes
-        help.addOutput(out(["one", "red"], "10%", [[], [red], [[0, 2, "#ff0000", "4", 32]]]));
-        compare(help.outputShown(), "one
-red
-10%");
+        help.addOutput(out(0, ["one", "red", "10%"], [[], [red], [[0, 2, "#ff0000", "4", 32]]]));
+        compare(help.outputShown(), "one\nred\n10%");
         compare([calls[1].drop, calls[1].from, calls[1].spans, calls[1].text],
             [0, 0, "1 0 3 1  1 2 0 2 #ff0000 4 32", ""]);
         // the line being written, again when only its colors changed
-        help.addOutput(out([], "10%", [[]]));
+        help.addOutput(out(2, ["10%"], [[]]));
         compare([calls[2].drop, calls[2].from, calls[2].spans], [0, 2, ""]);
-        compare(help.outputShown(), "one
-red
-10%");
+        compare(help.outputShown(), "one\nred\n10%");
         // from after the lines that stay, as the first go
-        help.addOutput(out(["20%"], "x", [[red], [red]], { drop: 1, cut: 1 }));
-        compare(help.outputShown(), "red
-20%
-x");
+        help.addOutput(out(1, ["20%", "x"], [[red], [red]], { drop: 1, cut: 1 }));
+        compare(help.outputShown(), "red\n20%\nx");
         compare([calls[3].drop, calls[3].from, calls[3].spans], [1, 1, "1 0 3 1  1 2 0 3 1  1"]);
         // none told: theirs stay, as the first go
-        help.addOutput(out([], "x", [], { drop: 1, cut: 2 }));
-        compare(help.outputShown(), "20%
-x");
+        help.addOutput(out(2, [], [], { drop: 1, cut: 2 }));
+        compare(help.outputShown(), "20%\nx");
         compare([calls[4].drop, calls[4].from], [1, -1]);
         // all of them go
-        help.addOutput(out(["a"], "", [], { reset: true, cut: 9 }));
+        help.addOutput(out(0, ["a"], [], { reset: true, cut: 9 }));
         compare(help.outputShown(), "a");
         compare([calls[5].drop, calls[5].from, calls[5].spans], [0, 0, ""]);
         help.endOutput("done");

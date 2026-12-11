@@ -93,7 +93,7 @@
   slow. Commands then get it (`env_clear`, so its PATH finds the shell
   too) and no `-l`, which would run `path_helper` again and put
   `/usr/bin` first. If it can't be read, or the Settings window's Shell
-  environment (`shellEnvironment`, off at first, the last row, macOS
+  environment (`shellEnvironment`, off at first, macOS
   only; `:set shellenv` for a while; `Request::environment`) is off, which doesn't run the user's shell
   at all, those in `LOGIN_SHELLS` get `-l`, as before. Its note then names
   the files that login shell reads (`environmentNote`, by the shell's
@@ -103,7 +103,7 @@
   with `/d /s /c "…"` as a raw argument, PowerShell with
   `-EncodedCommand`, and Git Bash with its command line always quoted (its
   runtime globs an argument that isn't), in a process group of its own
-  (no console window on Windows). It runs once the copies applying would
+  (a session, with a terminal; no console window on Windows). It runs once the copies applying would
   make are made (`copyFirst` with no path, see Files), as it could change
   what they copy; not before a filter of the listing's lines, which only
   edits them, and whose lines making them would show again (`:%!sort`
@@ -112,10 +112,10 @@
   it (`Running::stop`: SIGINT to the group, SIGKILL a second later;
   `taskkill /T /F` on Windows), a macro running it waits too (`runChunk`
   stops; `endWait` goes on), and `boxOpen` keeps the menu, drops and syncs
-  from changing anything. Its stdout and stderr come through one pipe
-  (`io::pipe`), in order, shown as a terminal would show them
-  (`shell::Screen`: no escapes but for the colors an SGR sets, `\r` and
-  backspaces writing over, tabs as spaces), its last `SHOWN_LINES`
+  from changing anything. Its stdout and stderr go to a terminal of
+  Koil's (see Terminal below), or else through one pipe (`io::pipe`), in
+  order, shown as a terminal would show them (`shell::Screen`, see
+  Terminal), its last `SHOWN_LINES`
   (1000, as a terminal keeps the last;
   `Ran::cut` is how many came before, which the box says over them): a
   line that fits goes in the status line (`StatusLine.fits`), more in
@@ -129,16 +129,22 @@
   its stdout and `:_!`'s are kept as written, `Kept`). While the command
   runs, `Started::finish` tells what's new (`Live::due`, a
   `shell::Output`, at most every `LIVE_EVERY`, 100 ms, and all of it
-  before it returns; `System.shellOutput`): the lines that ended since,
-  the line being written as it is now (a progress bar, as `\r` wrote it
-  last), and how many of the lines told before aren't kept any more
-  (`drop`, or `reset` for all, once more was written between two tells
-  than is kept), so Koil adds to what it shows rather than taking it all
-  again. Blank lines at the end are told only once something follows
-  them, as they're left out in the end. Until the box shows it,
-  `shellOutput` in main.qml keeps it (`shellRun.lines`) and the status
-  line shows its last line that isn't blank, in place of the command, as
-  it does all the while for `:_!`. Once the command wrote something and
+  before it returns; `System.shellOutput`): how many of the lines told
+  before aren't kept any more (`drop`, or `reset` for all, once more was
+  written between two tells than is kept), how many of the others stay
+  as they are (`kept`), and the lines after those (`lines`), which take
+  the place of the others: the line being written as it is now (a
+  progress bar, as `\r` wrote it last), the rows the cursor went back up
+  to, and the new ones. So Koil changes only what changed of what it
+  shows, rather than taking it all again. `Live` keeps the lines it told
+  that were on the screen (`told_tail`), the only ones that can change,
+  and finds the first that did by them. Blank lines at the end are told
+  only once something follows them, as they're left out in the end.
+  Until the box shows it, `shellOutput` in main.qml keeps it
+  (`shellRun.lines`, as the box would) and the status line shows its
+  last line that isn't blank, in place of the command, as it does all
+  the while for `:_!`; and again once the box is closed while it runs,
+  from what the box showed. Once the command wrote something and
   has run for `liveDelay` (400 ms: `showLive`, from `shellOutput` and
   `liveTimer`), the box opens on what it wrote so far, and takes what
   comes from then on (`help.addOutput`) until `shellDone` says how it
@@ -156,17 +162,65 @@
   spaces), and a tab doesn't draw the background, as it writes nothing
   in a terminal. The status line shows none, nor `:_!`'s scratchpad nor
   a filter's output, which are text (`as_shown`); a filter's stderr in
-  the box has them. The command still writes to a pipe, not a terminal:
-  one that draws its bar only on a terminal (cargo, pip, npm) shows
-  none, most print no colors (but with `--color=always`, or
-  `CLICOLOR_FORCE=1` for those that read it), and most buffer their
-  stdout, which comes in bursts (a pty would fix all three). A failure
+  the box has them. A failure
   ("shell returned 1") is an error, which stops a macro. What it starts
   with `&` keeps its output open, which is read only `AFTER_EXIT` longer.
   Koil quitting stops it (`SystemRust`'s `Drop`). The Settings window's
   list is `shell::shells`: `/etc/shells`, or cmd.exe, both PowerShells and
   Git Bash where it installs or by git on the PATH. Windows' kinds are
   untried, but `shell.rs` checks for its target.
+- **Terminal**: a command whose output is shown (not a filter's, nor
+  `:_!`'s, whose output is text, nor on Windows or in the browser:
+  `TERMINALS`) writes to a pseudo-terminal of Koil's (`open_terminal`,
+  `spawn_in_terminal`, as vim's GUI does: its `guipty`, which turns it
+  off, as the Settings window's Terminal row does, `shellTerminal`, on at
+  first, `Request::terminal`), its stdout and stderr both. On a pipe,
+  a program shows no progress bar (cargo, pip, npm), most write no colors
+  (but with `--color=always`, or `CLICOLOR_FORCE=1` for those that read
+  it), and most buffer their stdout, which came in bursts, and out of
+  order with stderr; `script -q /dev/null cmd` gave colors, but no bars,
+  as its terminal is 0 by 0 without one of its own on its stdin. The
+  terminal is as big as the box at its tallest (`help.outputSize`, from
+  its width and its font's: `Request::columns` and `rows`, which programs
+  read with `TIOCGWINSZ`, and `COLUMNS` and `LINES`), so what fits there
+  fits in the box. It's xterm's (`TERM=xterm-256color`,
+  `COLORTERM=truecolor`), and `PAGER`, `GIT_PAGER`, `MANPAGER` and
+  `GH_PAGER` are `cat` (`terminal_environment`): on a terminal, `git log`
+  and `man` would open `less`, which would wait for keys forever. Its
+  stdin is still nothing, so what reads it gets nothing at once (`cat`),
+  and the command runs in a session of its own (`setsid`, in place of
+  the process group), which the terminal isn't the controlling one of:
+  what asks through `/dev/tty` (sudo's or ssh's password) fails rather
+  than waiting for what nothing can type, as it did with no terminal (but
+  in the one Koil was started from, if it was). Both ends are `CLOEXEC`,
+  and Koil drops the command's once it started, so reading ends (EIO on
+  Linux) once it and what it started are done. What it writes goes
+  through `Screen`, as a terminal shows it: no escapes but what they do;
+  the colors an SGR sets (see the colors above); `\r`, a backspace and
+  a tab moving the cursor (a tab without writing); and the cursor's
+  moves and erasing (`Screen::csi`: up, down and to a row or column,
+  `\e[K` and `\e[J`, characters erased, deleted and inserted, the cursor
+  saved and gone back to, `\e7` and `\e8` too, and `\eM`, `\eD`, `\eE`),
+  which cargo's bar (`\r\e[K` erases it), pip's and docker's bars of many
+  lines (`\e[2A\e[2K`) and npm's spinner use. Its last `height` lines
+  (the terminal's rows, `ROWS` when not known) are its screen (`rows`),
+  which the cursor goes up and down on (down to rows not written to yet,
+  as a terminal's are below the cursor, up to `height`); those before went
+  up past its top and stay as they are (`lines`), as in a terminal. Its
+  lines aren't as wide as the terminal (the box wraps them), so one
+  longer than that is one, where a terminal has two rows, and a program
+  that counts on that (rare: bars are cut to the width) draws over the
+  wrong rows. `\e[2J` erases the screen's rows as xterm does, but what
+  went past its top stays, also for `\e[3J`, as Koil keeps what was
+  written. An escape this doesn't know does nothing, nor do ESC and
+  intermediates (`\e(B`, which `tput sgr0` writes before `\e[m`, and
+  which was a `B` in the output), DCS, SOS, PM and APC strings. One that
+  switches to the alternate screen (`\e[?1049h`, `?47`, `?1047`: vim,
+  less, htop), which only a terminal can show, is stopped
+  (`Screen::full_screen`, `FULL_SCREEN`, an error, not "Interrupted", as
+  the user didn't stop it), and what it drew after is left out; vim waits
+  2 s, as its input isn't a terminal, and doesn't stop for Ctrl-C's
+  signal, so it's killed a second later.
 - **Output box** (Output in HelpPanel.qml): what a shell command wrote
   is the help's box in another look (`output`), as a terminal's: the
   command in the editor's font over it (not the help's big title), how
@@ -175,11 +229,12 @@
   whose dot pulses and time counts by a `Timer`, not an animation), its
   text on the editor's background in a frame, as a question's list, and
   the keys under it. The text is one plain `TextEdit` (`outputText`), not
-  a section's rich text: `addOutput` takes its first lines off and puts
-  the new ones and the line being written at its end (by `outputLengths`
-  and `outputEnd`, so the text isn't read to find where), which lays out
-  only those; setting 1000 lines of rich text again at every tell took
-  too long. Search goes through it as through the help's texts
+  a section's rich text: `addOutput` takes its first lines off, and puts
+  the lines told in place of those after the ones that stay (from the
+  line break after the last that stays, found by the lengths of those
+  after it, `outputLengths`, so the text isn't read to find where),
+  which lays out only those; setting 1000 lines of rich text again at
+  every tell took too long. Search goes through it as through the help's texts
   (`searchTexts`, its key "output"), and it draws its matches in view
   itself (`marks`: a part a row, with the matched text again in black
   over the highlight, as plain text can't color it). While the command
@@ -203,8 +258,8 @@
   copy, and only what's added is laid out. It keeps the spans by line,
   and `colorOutput` gives it those of the lines from where they change
   before the edit that puts them in, which colors them as it does (the
-  first lines' go as theirs do, `drop`; the line being written is put in
-  again also when only its colors changed), all in one layout. It's made
+  first lines' go as theirs do, `drop`; a line is told again also when
+  only its colors changed), all in one layout. It's made
   as the box opens, with no text: one made for a document with text
   colors that only once the event loop runs, and none of the edits
   until then. The 16 colors are the theme's (`theme.terminalColors()`,
