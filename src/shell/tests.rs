@@ -601,6 +601,43 @@ mod running {
     }
 
     #[test]
+    fn test_written() {
+        // what the "! register holds: all of it, with its tabs, where the
+        // box shows its last lines, tabs as spaces
+        let temp = tempfile::tempdir().unwrap();
+        let ran = run(r"printf 'a\tb\n'; seq 1 3000", temp.path(), None);
+        assert_eq!(ran.cut, 3001 - SHOWN_LINES);
+        let Some(Written::Text(text)) = &ran.written else {
+            panic!("{:?}", ran.written);
+        };
+        assert_eq!(text.lines().count(), 3001);
+        assert!(text.starts_with("a\tb\n1\n2\n"));
+        assert!(text.ends_with("\n3000"));
+        // a bar as it was drawn last, and no colors
+        let script = r"printf '\033[31m10 of 100\r50 of 100\r\033[0mdone\033[K\n'";
+        let ran = run_in_terminal(script, temp.path());
+        assert_eq!(ran.written, Some(Written::Text("done".into())));
+        // nothing, rather than a part, of one too long to keep
+        let script = format!("head -c {} /dev/zero | tr '\\0' x", REGISTER_BYTES + 1);
+        let ran = run(&script, temp.path(), None);
+        assert_eq!(
+            (ran.written, ran.error.as_str()),
+            (Some(Written::TooLong), "")
+        );
+        // :_!'s too, but no filter's, which leaves it as it was
+        let ran = run_request(Request {
+            shell: "/bin/sh".into(),
+            command: r"printf 'x\ty'".into(),
+            cwd: temp.path().into(),
+            scratchpad: true,
+            ..Request::default()
+        });
+        assert_eq!(ran.written, Some(Written::Text("x\ty".into())));
+        let ran = run("tr a-z A-Z", temp.path(), Some("a\n"));
+        assert_eq!((ran.output.as_str(), ran.written), ("A", None));
+    }
+
+    #[test]
     fn test_filter() {
         let temp = tempfile::tempdir().unwrap();
         let ran = run("tr a-z A-Z; echo note >&2", temp.path(), Some("one\ntwo\n"));

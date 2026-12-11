@@ -1870,6 +1870,7 @@ ApplicationWindow {
                 || Date.now() - run.started < liveDelay || !run.lines.length)
             return;
         run.box = true;
+        boxShowsWritten = true;
         const title = ":!" + run.line;
         vim.showMessage(title);
         help.showRunning(title, run.started);
@@ -1892,6 +1893,8 @@ ApplicationWindow {
         // As the box says it.
         const failed = ran.code === 0 ? "" : ran.code === null ? "Killed" : "Exit " + ran.code;
         const f = run.filter;
+        if (!run.box)
+            boxShowsWritten = !f;
         if (ran.stopped) {
             vim.showMessage("Interrupted");
             help.endOutput("stopped");
@@ -1984,6 +1987,30 @@ ApplicationWindow {
             vim.showError(title + " (" + exit + ")");
         else
             vim.showMessage(title);
+    }
+
+    // Whether the box shows what the last command wrote, which "! holds
+    // (see shell::Written), rather than what a filter wrote to stderr.
+    property bool boxShowsWritten: false
+
+    // _ in the box of a command that's done (help.scratchRequested): what
+    // it wrote, in the scratchpad, as :_! would have put it, for one run
+    // without it: "!, all of it, not only the lines the box shows (or a
+    // filter's stderr, as the box shows it), unless it was too long to
+    // keep, which is said, and the box stays. From the listing, Koil takes
+    // its edits first, as _ does, and the box stays if they don't read (an
+    // entry the command deleted).
+    function outputToScratch() {
+        const o = boxShowsWritten ? JSON.parse(system.lastOutput()) : { text: help.outputShown() };
+        if (o.tooLong) {
+            vim.showError(vim.outputTooLong);
+            return;
+        }
+        if (listing && !updateListing())
+            return;
+        const title = help.heading;
+        help.close();
+        showInScratch(title, o.text || "", "");
     }
 
     // What a shell command wrote (`text`, after `cut` lines that aren't
@@ -3599,6 +3626,8 @@ ApplicationWindow {
         shellTerminal: settings.shellTerminal
         defaultShellTerminal: settings.shellTerminal
         hasShellTerminal: root.hasShellTerminal
+        // "!, what the last shell command wrote.
+        lastOutput: () => JSON.parse(system.lastOutput())
         // In the path field, Shift+Enter updates like Enter but stays
         // there; in the listing it's vim's Enter.
         commandKeys: root.listing ? Object.assign({
@@ -4012,6 +4041,7 @@ ApplicationWindow {
         defaultFontFamily: root.defaultFontFamily
         regexEngine: system
         system: system
+        onScratchRequested: root.outputToScratch()
         onAboutToHide: hadKeys = !root.activeFocusItem || holds(root.activeFocusItem)
         onClosed: {
             // Closed while the command it shows runs (something took the

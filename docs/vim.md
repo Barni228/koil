@@ -99,7 +99,8 @@
   never takes the keys, which stay the editor's. Registers follow vim's (`setRegister`): `"0` only yanks,
   deletes and changes go in `"1` (shifting to `"9`) or `"-`, and `".`,
   `":`, `"/` and `"%` (`fileName`: the file, or the listing's location)
-  are read from vim's state and can't be written. `p` says how many
+  are read from vim's state and can't be written, nor can Koil's `"!`
+  (see Output register). `p` says how many
   lines it added, if more than two ("3 more lines"), as `y` and `d` do
   theirs (vim's `report`). `:reg` (`:di`) lists
   them to pick from (see Registers' list). A yank

@@ -375,7 +375,9 @@ function sections(help) {
                     + "lines instead (`:'<,'>!git add %`), and anywhere, one with `<cfile>` on their paths."],
                 ["`:_!cmd`", "Put what it writes in the scratchpad, in place of its text (`u` brings that "
                     + "back), like `:_!git log`. With a range, the lines go to it but stay, or with `%` in "
-                    + "the listing, or `<cfile>`, it's on their entries."],
+                    + "the listing, or `<cfile>`, it's on their entries. Forgot it? `_` in the box of a "
+                    + "`:!cmd` that's done puts what it wrote there, or `:_put !` after the scratchpad's text "
+                    + "(see `:h \"!`)."],
                 ["`:!!`", "Run the last command again."]
             ],
             note: "A command can't read what you type: one that asks (`rm -i`) gets no answer, and one "
@@ -514,7 +516,7 @@ function sections(help) {
         {
             title: "Registers and macros",
             tags: ["registers", "register", "reg", "clipboard", "\"", "\"+", "+", "*", "\"0", "\"_", "\"-",
-                "\"1", "\".", "\":", "\"/", "\"%", "macros", "macro",
+                "\"1", "\".", "\":", "\"/", "\"%", "\"!", "macros", "macro",
                 "q", "@", "@@", "Q", "record", "recording", "yank", "paste", "p", "y", "shortcuts", "shortcut", "map",
                 "mapping", "mappings"],
             rows: [
@@ -524,6 +526,10 @@ function sections(help) {
                 ["`\"0`  `\"_`", "The last yank; the black hole (`\"_dd` changes no register)."],
                 ["`\"1` … `\"9`  `\"-`", "Deleted lines, the newest in `1`; text deleted within a line."],
                 ["`\".`  `\":`  `\"/`  `\"%`", "The last insert, command and search, and the open file or dir."],
+                ["`\"!`", "What the last shell command wrote (`:!` or `:_!`, not a filter): all of it, as `:_!` "
+                    + "puts it, not only what the box showed. One line pastes in the line (`:!git rev-parse HEAD`, "
+                    + "then `\"!p`), more as lines; `:_put !` puts it at the scratchpad's end. Nothing if it was "
+                    + "more than 16 MB."],
                 ["`qa` … `q`", "Record keys into register `a`. `qA` appends to it."],
                 ["`@a`  `3@a`  `@@`", "Run the macro in `a`, three times, or the last one again. `u` undoes a "
                     + "whole run, and `Esc` stops a long one."],

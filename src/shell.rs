@@ -37,6 +37,10 @@ const COLUMNS: usize = 80;
 /// How much of a filter's output (or one for the scratchpad) is kept: past
 /// that, it isn't put in, as the lines would be lost (or the rest of it).
 const FILTER_BYTES: usize = 256 << 20;
+/// How much of what a command whose output is shown wrote is kept for the
+/// "! register (see `Written`), as written: less than a filter's, as it's
+/// kept until the next command, whether it's used or not.
+const REGISTER_BYTES: usize = 16 << 20;
 /// How often a command that's running is checked for having ended.
 const POLL: Duration = Duration::from_millis(50);
 /// How long what a command started (`&`) may keep its output open after
@@ -303,6 +307,22 @@ pub struct Ran {
     /// Why a filter's output (or the scratchpad's) can't be put in, or why
     /// waiting failed.
     pub error: String,
+    /// What the "! register holds from now on; none for a filter, which
+    /// leaves it as it was. Not given to QML, which asks for it.
+    #[serde(skip)]
+    pub written: Option<Written>,
+}
+
+/// What the "! register holds: all the last shell command but a filter
+/// wrote, as `:_!` puts it in the scratchpad (see `as_shown`: its tabs
+/// kept, its colors left out, a progress bar as it was drawn last), not
+/// only the last lines the box shows (see `SHOWN_LINES`): as a part of it,
+/// pasted, would be taken for all of it. Unless that's more than
+/// `REGISTER_BYTES`, as written.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Written {
+    Text(String),
+    TooLong,
 }
 
 /// The command running, if any, which `stop` ends.
@@ -581,10 +601,13 @@ impl Started {
     /// and all of it has been told once this returns; not a filter's, whose
     /// output is the lines it gives back.
     pub fn finish(mut self, running: &Running, mut tell: impl FnMut(Output)) -> Ran {
-        // A filter's stdout and what goes in the scratchpad are kept as
-        // written; what's shown, as shown (the scratchpad's too, while it
-        // runs).
-        let mut kept = Kept::new(FILTER_BYTES);
+        // What it writes is kept as written, for a filter's lines, the
+        // scratchpad, or else the "! register (less of it); what's shown,
+        // as shown (the scratchpad's too, while it runs).
+        let mut kept = Kept::new(match self.filter || self.scratchpad {
+            true => FILTER_BYTES,
+            false => REGISTER_BYTES,
+        });
         let mut live = Live::new(self.rows);
         let mut errors = Screen::last(self.rows);
         let mut full_screen = false;
@@ -598,9 +621,7 @@ impl Started {
             };
             match self.output.recv_timeout(wait) {
                 Ok((0, Some(bytes))) => {
-                    if self.filter || self.scratchpad {
-                        kept.add(&bytes);
-                    }
+                    kept.add(&bytes);
                     if !self.filter {
                         live.add(&bytes);
                     }
@@ -642,7 +663,7 @@ impl Started {
             error: status.err().map(|e| e.to_string()).unwrap_or_default(),
             ..Ran::default()
         };
-        if kept.over {
+        if kept.over && (self.filter || self.scratchpad) {
             ran.error = "The output is too long to put in".to_string();
         }
         // Koil stopped it, not the user.
@@ -660,10 +681,18 @@ impl Started {
             (ran.errors, ran.colors, ran.cut) = (text_of(&shown), colors_of(&shown), errors.cut());
         } else if self.scratchpad {
             ran.output = as_shown(kept.bytes, true);
+            ran.written = Some(match kept.over || ran.output.len() > REGISTER_BYTES {
+                true => Written::TooLong,
+                false => Written::Text(ran.output.clone()),
+            });
         } else {
             let shown = live.screen.shown();
             ran.colors = colors_of(&shown);
             (ran.output, ran.cut) = (text_of(&shown), live.screen.cut());
+            ran.written = Some(match kept.over {
+                true => Written::TooLong,
+                false => Written::Text(shown_on(kept.bytes, true, self.rows)),
+            });
         }
         ran
     }
@@ -1540,7 +1569,14 @@ impl Screen {
 /// All of `bytes` as a terminal would show it (see `Screen`), without the
 /// blank lines at the end, nor its colors.
 pub fn as_shown(bytes: Vec<u8>, tabs: bool) -> String {
+    shown_on(bytes, tabs, ROWS)
+}
+
+/// `as_shown`, on a screen of `rows` rows, which the cursor could go back
+/// up to: the terminal's it was written to.
+fn shown_on(bytes: Vec<u8>, tabs: bool, rows: usize) -> String {
     let mut screen = Screen::all(tabs);
+    screen.height = rows.max(1);
     screen.write_text(&document::decode_lossy(bytes));
     screen.text()
 }

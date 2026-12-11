@@ -355,7 +355,13 @@ QtObject {
     // Those of them that end in insert mode (see atEveryCursor).
     readonly property var typingActions: ["i", "a", "I", "A", "gI", "o", "O", "s", "S", "C", "R"]
     // The registers vim fills itself, and the actions that write a register.
-    readonly property var readOnlyRegisters: [".", ":", "/", "%"]
+    // "! is Koil's: what the last shell command wrote (see lastOutput).
+    readonly property var readOnlyRegisters: [".", ":", "/", "%", "!"]
+    // main.qml's: what the last shell command but a filter wrote, for "!
+    // (see System.lastOutput): { text }, { tooLong: true } or {}.
+    property var lastOutput: null
+    // Why "! holds nothing, after one that wrote too much to keep.
+    readonly property string outputTooLong: "The output was too long to keep: run it with :_!"
     readonly property var writingActions: ["d", "c", "y", "x", "<Del>", "X", "s", "S", "C", "D", "Y"]
     readonly property var visualModes: ({ "v": "visual", "V": "visualLine", "<C-v>": "visualBlock" })
     // Marks the clipboard data this Koil writes. Another Koil's hidden texts
@@ -1749,7 +1755,7 @@ QtObject {
         if (keys[0] === "\"") {
             if (keys.length < 2)
                 return more;
-            if (!/^[a-zA-Z0-9"+*_\-.:\/%]$/.test(keys[1]))
+            if (!/^[a-zA-Z0-9"+*_\-.:\/%!]$/.test(keys[1]))
                 return bad;
             cmd.reg = keys[1];
             i = 2;
@@ -5530,9 +5536,22 @@ QtObject {
 
     // What register `name` holds, or null. `name` can also be what one
     // holds itself, which is then what's pasted (see putRegisters).
-    function getRegister(name) {
+    function getRegister(name, quiet) {
         if (name && typeof name === "object")
             return name;
+        // All of it (as :_! puts it, not only what the box showed), in
+        // place of a part, which would be taken for all of it: a line as
+        // characters (a hash, pasted in a line), more as lines. Unless it
+        // was too long to keep, which is said, but not by :reg (`quiet`).
+        if (name === "!") {
+            const o = lastOutput ? lastOutput() : {};
+            if (o.tooLong && !quiet)
+                showError(outputTooLong);
+            if (!o.text)
+                return null;
+            const lines = o.text.includes("\n");
+            return { text: lines ? o.text + "\n" : o.text, linewise: lines, hidden: [] };
+        }
         if (name === "+" || name === "*") {
             if (!clipboard)
                 return null;
@@ -5577,14 +5596,14 @@ QtObject {
     readonly property int registerLines: 5
     readonly property int registerTab: 4
     function registerList(names) {
-        const all = "\"0123456789abcdefghijklmnopqrstuvwxyz-+.:%/";
+        const all = "\"0123456789abcdefghijklmnopqrstuvwxyz-+.:%/!";
         const wanted = names.replace(/\s/g, "").toLowerCase().replace(/\*/g, "+");
         const max = 300;
         const rows = [];
         for (const name of all) {
             if (wanted && !wanted.includes(name))
                 continue;
-            const r = getRegister(name);
+            const r = getRegister(name, true);
             if (!r || !r.text)
                 continue;
             const text = r.text, ends = text.endsWith("\n"), end = ends ? text.length - 1 : text.length;
@@ -7703,8 +7722,10 @@ QtObject {
             return;
         }
         const r = getRegister(name);
+        // "! said why, if it was too long.
         if (!r) {
-            showError("E353: Nothing in register " + (name || "\""));
+            if (name !== "!" || !lastOutput?.()?.tooLong)
+                showError("E353: Nothing in register " + (name || "\""));
             return;
         }
         const text = r.text.endsWith("\n") ? r.text : r.text + "\n";

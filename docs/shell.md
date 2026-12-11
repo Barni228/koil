@@ -252,6 +252,36 @@
   they are as more come (in the middle, each new line moved them all).
   The command's room in the header leaves a fixed width for the status,
   or its middle was cut elsewhere as the seconds counted.
+  Once the command is done, `_` (the footer says so; `scratchRequested`,
+  main.qml's `outputToScratch`) puts what it wrote in the scratchpad,
+  as `:_!` would have, for a command the user ran without it: `"!`, all
+  of it with its tabs (see Output register), not the lines the box
+  shows, which are its last `SHOWN_LINES` with tabs as spaces; but a
+  filter's stderr as the box shows it (`boxShowsWritten`), as `"!`
+  isn't a filter's. If it was too long to keep, that's said and the box
+  stays. Not while it runs, which keeps the box's keys to Esc and
+  Ctrl-C. From the listing, Koil takes its edits first, as `_` does,
+  and the box stays if they don't read (an entry the command deleted).
+- **Output register**: `"!` (Koil's; vim has none) is what the last
+  shell command wrote, `:!`'s or `:_!`'s, not a filter's, which leaves
+  it as it was: all of it, as `:_!` puts it in the scratchpad (its tabs
+  kept, its colors left out, a progress bar as drawn last), where the box
+  shows the last lines. A part of it, pasted, would be taken for all of
+  it (a list of files to act on). `Started::finish` keeps what's written
+  (`Kept`) for it too, up to `REGISTER_BYTES` (16 MB, less than a
+  filter's 256, as it stays until the next command, used or not), and
+  makes it text once it's done, on its thread (`Ran::written`, a
+  `shell::Written`, not given to QML with the rest), on a screen of the
+  terminal's rows (`shown_on`); System keeps it (`written`), before
+  `shell_done`, and `System.lastOutput` gives it to vim
+  (`Vim.lastOutput`, `getRegister`) as `{ text }`, or `{ tooLong }` past
+  that: then it holds nothing, rather than a part, and reading it says
+  why (`outputTooLong`, "run it with `:_!`"), but not in `:reg`'s list
+  (`quiet`). A line of it is characters (`:!git rev-parse HEAD`, then
+  `"!p` in a line), more are lines. `:_put !` puts it at the
+  scratchpad's end, without showing it, as `:_put` does any register.
+  It's read-only (`readOnlyRegisters`). A window's own, as its System
+  is.
   Its colors (see Shell commands) are a `QSyntaxHighlighter` on the
   text's document (`OutputHighlighter` in native.cpp,
   `System.setOutputColors`), so the text stays plain, for search and

@@ -161,6 +161,12 @@ pub mod qobject {
         #[qinvokable]
         fn run_shell(self: Pin<&mut System>, request: &QString) -> QString;
 
+        /// What the last shell command but a filter wrote, for vim's "!
+        /// register (see `shell::Written`), as JSON: `{ text }`, `{ tooLong:
+        /// true }`, or `{}` before any ran.
+        #[qinvokable]
+        fn last_output(self: &System) -> QString;
+
         /// Ends the shell command running, if any (see `Running::stop`).
         #[qinvokable]
         fn stop_shell(self: &System);
@@ -496,6 +502,9 @@ fn emitted_by_web_cpp(mut system: Pin<&mut qobject::System>) {
 pub struct SystemRust {
     /// The shell command running, if any.
     running: shell::Running,
+    /// What the last one (but a filter) wrote, which vim's "! register
+    /// holds (see `last_output`).
+    written: std::cell::RefCell<Option<shell::Written>>,
 }
 
 /// A command still running as Koil quits ends with it.
@@ -711,12 +720,19 @@ impl qobject::System {
                 let thread = self.qt_thread();
                 let running = self.running.clone();
                 thread::spawn(move || {
-                    let ran = started.finish(&running, |output| {
+                    let mut ran = started.finish(&running, |output| {
                         let _ = thread.queue(move |system| {
                             system.shell_output(to_json(&output));
                         });
                     });
-                    let _ = thread.queue(move |system| system.shell_done(to_json(&ran)));
+                    // Before Koil hears it's done, as `_` in the box reads it.
+                    let written = ran.written.take();
+                    let _ = thread.queue(move |system| {
+                        if written.is_some() {
+                            system.written.replace(written);
+                        }
+                        system.shell_done(to_json(&ran));
+                    });
                 });
                 (line, String::new())
             }
@@ -727,6 +743,14 @@ impl qobject::System {
 
     fn stop_shell(&self) {
         self.running.stop();
+    }
+
+    fn last_output(&self) -> QString {
+        to_json(&match &*self.written.borrow() {
+            Some(shell::Written::Text(text)) => json!({ "text": text }),
+            Some(shell::Written::TooLong) => json!({ "tooLong": true }),
+            None => json!({}),
+        })
     }
 
     fn same_string(&self, a: &QString, b: &QString) -> bool {

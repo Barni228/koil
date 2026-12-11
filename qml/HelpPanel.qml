@@ -431,6 +431,9 @@ ModalBox {
 
     // Esc or Ctrl-C while the command runs.
     signal stopRequested
+    // _ once it's done: main.qml puts what it wrote in the scratchpad (see
+    // its outputToScratch), as :_! would have.
+    signal scratchRequested
 
     // main.qml's System, which colors the output (see colorOutput); none in
     // the tests.
@@ -1274,6 +1277,8 @@ ModalBox {
                     if (!help.running)
                         help.close();
                 }
+                else if (help.output && !help.running && !ctrl && event.text === "_")
+                    help.scratchRequested();
                 else if (!ctrl && (event.text === "/" || event.text === "?"))
                     help.startSearch(event.text);
                 else if (!ctrl && (event.text === "n" || event.text === "N"))
@@ -1561,7 +1566,7 @@ ModalBox {
                 anchors.bottom: parent.bottom
                 anchors.bottomMargin: 2 * help.zoom
                 markup: help.running ? "`Esc` to stop · `/` to search · `j` `k` to scroll"
-                    : "`/` to search · `j` `k` to scroll · `Esc` or `q` to close"
+                    : "`/` to search · `j` `k` to scroll · `_` to the scratchpad · `Esc` or `q` to close"
                 font.pixelSize: Math.round(12 * help.zoom)
                 color: help.theme.dim
             }

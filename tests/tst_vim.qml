@@ -5698,6 +5698,39 @@ TestCase {
         compare(editor.text, "a foxbfox");
     }
 
+    // "! is what the last shell command wrote (main.qml's lastOutput): a
+    // line as characters, more as lines. It can't be written, and one too
+    // long to keep says so, but not in :reg's list.
+    function test_outputRegister() {
+        load("ab");
+        keys("\"!p");
+        compare(editor.text, "ab");
+        vim.lastOutput = () => ({ text: "1f3a" });
+        keys("\"!p");
+        compare(editor.text, "a1f3ab");
+        vim.lastOutput = () => ({ text: "one\n\ttwo" });
+        keys("\"!p");
+        compare(editor.text, "a1f3ab\none\n\ttwo");
+        compare(vim.registerList("!").map(r => [r.name, r.type, r.lines.join("|")]), [["!", "l", "one|    two"]]);
+        keys("gg\"!dd");
+        compare(editor.text, "a1f3ab\none\n\ttwo");
+        scratchPuts.clear();
+        keys(":_put !<CR>");
+        compare(scratchPuts.signalArguments.map(a => a[0]), ["one\n\ttwo\n"]);
+        vim.lastOutput = () => ({ tooLong: true });
+        keys("\"!p");
+        compare(vim.message, vim.outputTooLong);
+        compare(editor.text, "a1f3ab\none\n\ttwo");
+        compare(vim.registerList("!"), []);
+        keys("<Esc>:_put !<CR>");
+        compare(vim.message, vim.outputTooLong);
+        compare(scratchPuts.count, 1);
+        vim.lastOutput = () => ({});
+        keys(":_put !<CR>");
+        compare(vim.message, "E353: Nothing in register !");
+        vim.lastOutput = null;
+    }
+
     // :reg lists them in vim's order, each on one line.
     function test_registerList() {
         load("one\ntwo\tx");
@@ -7073,9 +7106,10 @@ TestCase {
     function test_helpOutput() {
         const out = (kept, lines, more) =>
             Object.assign({ reset: false, drop: 0, kept: kept, lines: lines, colors: [], cut: 0 }, more);
-        let stops = 0;
-        const stop = () => stops++;
+        let stops = 0, scratches = 0;
+        const stop = () => stops++, scratch = () => scratches++;
         help.stopRequested.connect(stop);
+        help.scratchRequested.connect(scratch);
         help.showRunning(":!make", Date.now());
         tryCompare(help, "opened", true);
         verify(help.running);
@@ -7109,10 +7143,11 @@ TestCase {
         help.addOutput(out(0, ["", "a", "b"], { reset: true, cut: 9 }));
         compare(help.outputShown(), "\na\nb");
         compare(help.outputCut, 9);
-        // Esc stops it, and nothing closes the box
-        keys("q<CR>");
+        // Esc stops it, and nothing closes the box; _ waits until it's done
+        keys("q<CR>_");
         verify(help.opened);
         compare(stops, 0);
+        compare(scratches, 0);
         keys("<Esc>");
         verify(help.opened);
         compare(stops, 1);
@@ -7128,21 +7163,28 @@ TestCase {
         compare(stops, 2);
         help.stopRequested.disconnect(stop);
 
-        // One that's done, with how it ended.
+        // One that's done, with how it ended, whose output _ asks to put
+        // in the scratchpad (see main.qml's outputToScratch).
         help.showText(":!ls", "a\nb", { failed: "", took: 1234, cut: 3 });
         tryCompare(help, "opened", true);
         verify(!help.running);
         compare(help.outputShown(), "a\nb");
         compare(help.outputStatus, "Done · 1.2s");
         compare(help.outputCut, 3);
+        compare(help.heading, ":!ls");
         compare(help.duration(75000, false), "1m 15s");
         compare(help.duration(12900, true), "12s");
+        keys("_");
+        compare(scratches, 1);
         keys("q");
         tryCompare(help, "opened", false);
         // The help isn't one.
         help.showList("Test", [["a", "one"]], 4);
         tryCompare(help, "opened", true);
         verify(!help.output);
+        keys("_");
+        compare(scratches, 1);
+        help.scratchRequested.disconnect(scratch);
         keys("<Esc>");
         tryCompare(help, "opened", false);
         help.lastPattern = "";
