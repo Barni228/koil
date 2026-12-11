@@ -199,7 +199,14 @@ fn test_screen() {
         screen.write(&text.as_bytes()[at..]);
         screen.end();
         assert_eq!(screen.text(), "ared\néx\n20%", "cut at {at}");
-        assert_eq!(screen.current(), "20%");
+        assert_eq!(screen.current().text, "20%");
+        let red = Style {
+            color: Color::Named(1),
+            look: BOLD,
+            ..Style::default()
+        };
+        let spans = vec![vec![span(1, 3, red)], vec![], vec![]];
+        assert_eq!(colors_of(&screen.shown()), spans, "cut at {at}");
     }
     // the last lines are kept, and those before are counted
     let mut screen = Screen::last();
@@ -218,7 +225,7 @@ fn test_screen() {
     // a line's end past SHOWN_COLUMNS is left out
     let mut screen = Screen::last();
     screen.write("x".repeat(SHOWN_COLUMNS + 9).as_bytes());
-    assert_eq!(screen.current().len(), SHOWN_COLUMNS);
+    assert_eq!(screen.current().text.len(), SHOWN_COLUMNS);
     // UTF-16 after its BOM, which can come a byte at a time, and what
     // isn't text
     let mut screen = Screen::last();
@@ -238,6 +245,133 @@ fn test_screen() {
     assert_eq!(screen.text(), "\u{fffd}");
 }
 
+fn span(start: usize, length: usize, style: Style) -> Span {
+    Span {
+        start,
+        length,
+        style,
+    }
+}
+
+/// The spans of each line `text` shows, as written all at once.
+fn colors(text: &str) -> Vec<Vec<Span>> {
+    let mut screen = Screen::last();
+    screen.write(text.as_bytes());
+    colors_of(&screen.shown())
+}
+
+/// The style of what `sgr`, an SGR's parameters, writes.
+fn style(sgr: &str) -> Style {
+    let mut style = Style::default();
+    style.set(sgr);
+    style
+}
+
+#[test]
+fn test_colors() {
+    let named = |n| Style {
+        color: Color::Named(n),
+        ..Style::default()
+    };
+    // in UTF-16 units, the same style together, none for the default
+    assert_eq!(
+        colors("a\x1b[31mé😀\x1b[31mb\x1b[39mc\x1b[32md\x1b[0m"),
+        [[span(1, 4, named(1)), span(6, 1, named(2))]]
+    );
+    // none, if no line has any
+    assert_eq!(colors("a\n\x1b[1m\x1b[0mb"), Vec::<Vec<Span>>::new());
+    assert_eq!(
+        colors("a\n\x1b[1mb"),
+        [vec![], vec![span(0, 1, style("1"))]]
+    );
+    // written over, as the text is
+    assert_eq!(colors("\x1b[31mabc\r\x1b[0mx"), [[span(1, 2, named(1))]]);
+    // blanks at a line's end are left out unless they show, as a
+    // background does; a tab writes nothing
+    let green = Style {
+        background: Color::Named(2),
+        ..Style::default()
+    };
+    assert_eq!(colors("\x1b[4ma \x1b[24m  "), [[span(0, 2, style("4"))]]);
+    assert_eq!(colors("a\x1b[42m  \x1b[0m "), [[span(1, 2, green)]]);
+    assert_eq!(
+        colors("\x1b[42ma\tb"),
+        [[span(0, 1, green), span(8, 1, green)]]
+    );
+    // and the text keeps those
+    let mut screen = Screen::last();
+    screen.write(b"a\x1b[42m \n\n");
+    assert_eq!(screen.text(), "a ");
+    // one too long sets nothing, but is left out
+    let long = format!("\x1b[{}31mx\x1b[32my", "0;".repeat(CSI_LENGTH));
+    assert_eq!(colors(&long), [[span(1, 1, named(2))]]);
+    // which the scratchpad's leaves out
+    assert_eq!(as_shown(b"\x1b[31mred".to_vec(), false), "red");
+}
+
+#[test]
+fn test_sgr() {
+    let color = |sgr| style(sgr).color;
+    let background = |sgr| style(sgr).background;
+    // the 16, and the default
+    assert_eq!(color("33"), Color::Named(3));
+    assert_eq!(color("97"), Color::Named(15));
+    assert_eq!(background("41"), Color::Named(1));
+    assert_eq!(background("107"), Color::Named(15));
+    assert_eq!(color("31;39"), Color::Default);
+    assert_eq!(background("41;49"), Color::Default);
+    // the 256: the 16, xterm's cube and its grays
+    assert_eq!(color("38;5;9"), Color::Named(9));
+    assert_eq!(color("38;5;196"), Color::Rgb(255, 0, 0));
+    assert_eq!(color("38;5;110"), Color::Rgb(135, 175, 215));
+    assert_eq!(color("38;5;232"), Color::Rgb(8, 8, 8));
+    assert_eq!(color("38;5;255"), Color::Rgb(238, 238, 238));
+    assert_eq!(background("48;5;16"), Color::Rgb(0, 0, 0));
+    assert_eq!(color("38;5;256"), Color::Default);
+    // red, green and blue, also with `:`s, with a color space or none
+    assert_eq!(color("38;2;1;2;3"), Color::Rgb(1, 2, 3));
+    assert_eq!(color("38:2::1:2:3"), Color::Rgb(1, 2, 3));
+    assert_eq!(color("38:2:1:2:3"), Color::Rgb(1, 2, 3));
+    assert_eq!(color("38:5:208"), Color::Rgb(255, 135, 0));
+    assert_eq!(background("48;2;10;20;30"), Color::Rgb(10, 20, 30));
+    // what comes after one is taken too, but not its values
+    assert_eq!(
+        style("38;5;1;4"),
+        Style {
+            look: UNDERLINE,
+            ..style("31")
+        }
+    );
+    assert_eq!(style("48;2;1;2;3;1").look, BOLD);
+    assert_eq!(color("38;2;300;0;0;32"), Color::Named(2));
+    // the underline's color isn't shown
+    assert_eq!(style("58;5;1;31"), style("31"));
+    assert_eq!(style("58;2;1;2;3"), Style::default());
+    // its look, and what takes it away
+    assert_eq!(
+        style("1;2;3;4;7;9").look,
+        BOLD | DIM | ITALIC | UNDERLINE | REVERSED | STRUCK
+    );
+    assert_eq!(style("1;2;22").look, 0);
+    assert_eq!(style("3;23;4;24;7;27;9;29").look, 0);
+    assert_eq!(style("4:3").look, UNDERLINE);
+    assert_eq!(style("4;4:0").look, 0);
+    assert_eq!(style("21").look, UNDERLINE);
+    // none, or an empty one, resets it
+    assert_eq!(style("1;31;"), Style::default());
+    assert_eq!(style("1;31;0"), Style::default());
+    let mut screen = Screen::last();
+    screen.write(b"\x1b[31m\x1b[mx");
+    assert_eq!(screen.current().spans, []);
+    // a private one, or one too big, sets nothing
+    assert_eq!(style(">4;2"), Style::default());
+    assert_eq!(style("99999;31"), style("31"));
+    // as Koil is given it
+    let span = span(1, 2, style("1;38;5;196;44"));
+    let json = serde_json::to_string(&span).unwrap();
+    assert_eq!(json, r##"[1,2,"#ff0000","4",1]"##);
+}
+
 #[test]
 fn test_live() {
     let output = |reset, drop, lines: &[&str], line: &str, cut| Output {
@@ -245,6 +379,7 @@ fn test_live() {
         drop,
         lines: lines.iter().map(|l| l.to_string()).collect(),
         line: line.to_string(),
+        colors: Vec::new(),
         cut,
     };
     let mut live = Live::default();
@@ -287,6 +422,28 @@ fn test_live() {
     assert_eq!(told.lines.len(), SHOWN_LINES);
     assert_eq!(told.cut, 2 + 2 * SHOWN_LINES);
     assert_eq!(told.line, (2 * SHOWN_LINES - 1).to_string());
+    // with the colors of each line, and the line being written's, when
+    // one has any
+    let mut live = Live::default();
+    live.add(b"a\n\x1b[31mb\n\x1b[1mc");
+    let told = live.due(true).unwrap();
+    let red = style("31");
+    let both = vec![
+        vec![],
+        vec![span(0, 1, red)],
+        vec![span(0, 1, style("1;31"))],
+    ];
+    assert_eq!(told.colors, both);
+    // a line written again in another color alone is told again
+    live.add(b"\r\x1b[32mc");
+    let told = live.due(true).unwrap();
+    assert_eq!((told.lines.len(), told.line.as_str()), (0, "c"));
+    assert_eq!(told.colors, [[span(0, 1, style("1;32"))]]);
+    live.add(b"\x1b[0m\n");
+    assert_eq!(
+        live.due(true).unwrap().colors,
+        [vec![span(0, 1, style("1;32"))], vec![]]
+    );
 }
 
 #[cfg(unix)]
@@ -316,7 +473,11 @@ mod running {
         std::fs::write(temp.path().join("a b"), "").unwrap();
         let ran = run("ls; echo oops >&2; exit 3", temp.path(), None);
         assert_eq!(ran.output, "a b\noops");
+        assert_eq!(ran.colors, Vec::<Vec<Span>>::new());
         assert_eq!(ran.code, Some(3));
+        let ran = run(r"printf 'a\n\033[1mbold\033[0m\n'", temp.path(), None);
+        assert_eq!(ran.output, "a\nbold");
+        assert_eq!(ran.colors, [vec![], vec![span(0, 4, style("1"))]]);
         assert!(!ran.stopped);
         // a file, with %
         let request = Request {
@@ -357,6 +518,15 @@ mod running {
         let ran = run("tr a-z A-Z; echo note >&2", temp.path(), Some("one\ntwo\n"));
         assert_eq!(ran.output, "ONE\nTWO");
         assert_eq!(ran.errors, "note");
+        // the colors of what's shown: a filter's stderr, not its stdout
+        let ran = run(
+            r"printf '\033[31mA\n'; printf 'x\n\033[32mB' >&2",
+            temp.path(),
+            Some(""),
+        );
+        assert_eq!(ran.output, "\x1b[31mA");
+        assert_eq!(ran.errors, "x\nB");
+        assert_eq!(ran.colors, [vec![], vec![span(0, 1, style("32"))]]);
         assert_eq!(ran.code, Some(0));
         // one that doesn't read it all
         let input = "x\n".repeat(1 << 20);

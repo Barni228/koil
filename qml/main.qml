@@ -1762,11 +1762,14 @@ ApplicationWindow {
                 line: r.line,
                 // When it started; what it wrote so far, until the box
                 // shows that (see shellOutput): the lines that ended, the
-                // line being written, and how many lines came before; and
-                // whether the box shows it, or did until it was closed.
+                // line being written, the colors of each (see shell::Span)
+                // and how many lines came before; and whether the box
+                // shows it, or did until it was closed.
                 started: Date.now(),
                 lines: [],
                 current: "",
+                colors: [],
+                currentColors: [],
                 cut: 0,
                 box: false,
                 closed: false,
@@ -1824,12 +1827,18 @@ ApplicationWindow {
             help.addOutput(out);
             return;
         }
-        if (out.reset)
+        if (out.reset) {
             run.lines = [];
+            run.colors = [];
+        }
         run.lines.splice(0, out.drop);
-        for (const line of out.lines)
+        run.colors.splice(0, out.drop);
+        out.lines.forEach((line, i) => {
             run.lines.push(line);
+            run.colors.push(out.colors[i] || []);
+        });
         run.current = out.line;
+        run.currentColors = out.colors[out.lines.length] || [];
         run.cut = out.cut;
         let last = out.line;
         for (let i = run.lines.length - 1; i >= 0 && !last; i--)
@@ -1853,8 +1862,10 @@ ApplicationWindow {
         const title = ":!" + run.line;
         vim.showMessage(title);
         help.showRunning(title, run.started);
-        help.addOutput({ reset: true, drop: 0, lines: run.lines, line: run.current, cut: run.cut });
+        help.addOutput({ reset: true, drop: 0, lines: run.lines, line: run.current,
+            colors: run.colors.concat([run.currentColors]), cut: run.cut });
         run.lines = [];
+        run.colors = [];
     }
 
     // The command runShell started is done: `ran` is what it did (see
@@ -1886,17 +1897,17 @@ ApplicationWindow {
             if (exit)
                 vim.showError(title + " (" + exit + ")");
         } else if (!f) {
-            showOutput(title, ran.output, ran.cut, exit, failed, Date.now() - run.started);
+            showOutput(title, ran.output, ran.cut, exit, failed, Date.now() - run.started, ran.colors);
         } else if (exit) {
             // The lines stay.
-            showOutput(title, ran.errors, ran.cut, exit, failed, Date.now() - run.started);
+            showOutput(title, ran.errors, ran.cut, exit, failed, Date.now() - run.started, ran.colors);
         } else if (activeView !== f.view || listing !== f.listing || filePath !== f.path || scratchpad !== f.scratchpad
                 || f.view.textArea.latest.text !== f.text) {
             vim.showError("The text changed while the command ran, so its output wasn't put in");
         } else {
             vim.filterLines(f.first, f.last, ran.output, f.lines);
             if (ran.errors)
-                showOutput(title, ran.errors, ran.cut, "", "", Date.now() - run.started);
+                showOutput(title, ran.errors, ran.cut, "", "", Date.now() - run.started, ran.colors);
         }
         vim.endWait(ran.stopped, run.disk ? () => afterShell(run.disk) : null);
     }
@@ -1969,8 +1980,10 @@ ApplicationWindow {
     // kept), and why it failed (`exit`, like "shell returned 1", or as the
     // box says it, `failed`: "Exit 1"): in the status line, if it's a line
     // that fits there, else in a box over the editor (the help's, where /
-    // searches it), with how long it ran (`took`, in ms).
-    function showOutput(title, text, cut, exit, failed, took) {
+    // searches it), with how long it ran (`took`, in ms) and its colors
+    // (the spans of each line, see shell::Span), which the status line
+    // doesn't show.
+    function showOutput(title, text, cut, exit, failed, took, colors) {
         const error = exit ? title + " (" + exit + ")" : "";
         if (!text) {
             if (error)
@@ -1981,7 +1994,7 @@ ApplicationWindow {
             else
                 vim.showMessage(text);
         } else {
-            help.showText(title, text, { failed: failed, took: took, cut: cut });
+            help.showText(title, text, { failed: failed, took: took, cut: cut, colors: colors });
             if (error)
                 vim.showError(error);
         }
@@ -3982,6 +3995,7 @@ ApplicationWindow {
         theme: theme
         defaultFontFamily: root.defaultFontFamily
         regexEngine: system
+        system: system
         onAboutToHide: hadKeys = !root.activeFocusItem || holds(root.activeFocusItem)
         onClosed: {
             // Closed while the command it shows runs (something took the

@@ -425,6 +425,88 @@ protected:
   }
 };
 
+// See setOutputColors.
+class OutputHighlighter : public QSyntaxHighlighter
+{
+public:
+  using QSyntaxHighlighter::QSyntaxHighlighter;
+
+  static inline const QString name = QStringLiteral("koilOutputHighlighter");
+
+  // The bits of a span's look (see shell::Style).
+  enum Look
+  {
+    Bold = 1,
+    Dim = 2,
+    Italic = 4,
+    Underline = 8,
+    Struck = 16,
+    Reversed = 32,
+  };
+
+  struct Span
+  {
+    int start;
+    int length;
+    QString color;
+    QString background;
+    int look;
+  };
+  QStringList palette;
+  // By line.
+  QList<QList<Span>> lines;
+
+protected:
+  void highlightBlock(const QString&) override
+  {
+    const int line = currentBlock().blockNumber();
+    if (line < lines.size())
+      for (const auto& span : lines.at(line))
+        setFormat(span.start, span.length, format(span));
+  }
+
+private:
+  // `name` (see setOutputColors), or else the palette's `fallback`.
+  QColor color(const QString& name, qsizetype fallback) const
+  {
+    if (name.startsWith(u'#'))
+      return QColor(name);
+    bool number = false;
+    const int i = name.toInt(&number);
+    return palette.value(number && i >= 0 && i < 16 ? i : fallback);
+  }
+
+  QTextCharFormat format(const Span& span) const
+  {
+    QColor color = this->color(span.color, 16), background;
+    if (!span.background.isEmpty() || span.look & Reversed)
+      background = this->color(span.background, 17);
+    if (span.look & Reversed)
+      std::swap(color, background);
+    // Halfway to the background.
+    if (span.look & Dim) {
+      const QColor behind = background.isValid() ? background : this->color({}, 17);
+      color = QColor::fromRgbF((color.redF() + behind.redF()) / 2,
+                               (color.greenF() + behind.greenF()) / 2,
+                               (color.blueF() + behind.blueF()) / 2);
+    }
+    QTextCharFormat format;
+    if (!span.color.isEmpty() || span.look & (Reversed | Dim))
+      format.setForeground(color);
+    if (background.isValid())
+      format.setBackground(background);
+    if (span.look & Bold)
+      format.setFontWeight(QFont::Bold);
+    if (span.look & Italic)
+      format.setFontItalic(true);
+    if (span.look & Underline)
+      format.setFontUnderline(true);
+    if (span.look & Struck)
+      format.setFontStrikeOut(true);
+    return format;
+  }
+};
+
 // Whether a change to `document` is only to its format (see FormatOnly),
 // which leaves its text as it was.
 bool
@@ -2413,6 +2495,45 @@ setSpanColors(QObject* textDocument, const QStringList& spans)
     highlighter->spans[spans.at(i).toInt()].append(
       { spans.at(i + 1).toInt(), spans.at(i + 2).toInt(), colored(spans.at(i + 3)) });
   recolor(highlighter);
+}
+
+void
+setOutputColors(QObject* textDocument,
+                const QStringList& palette,
+                int drop,
+                int from,
+                const QStringList& spans)
+{
+  auto* highlighter = highlighterOf<OutputHighlighter>(textDocument, false);
+  const bool made = !highlighter;
+  if (made)
+    highlighter = highlighterOf<OutputHighlighter>(textDocument, true);
+  if (!highlighter)
+    return;
+  auto& lines = highlighter->lines;
+  lines.remove(0, std::min<qsizetype>(std::max(drop, 0), lines.size()));
+  if (from >= 0) {
+    lines.resize(std::min<qsizetype>(from, lines.size()));
+    for (qsizetype i = 0; i + 5 < spans.size(); i += 6) {
+      const int line = spans.at(i).toInt();
+      if (line < from)
+        continue;
+      if (line >= lines.size())
+        lines.resize(line + 1);
+      lines[line].append({ spans.at(i + 1).toInt(),
+                           spans.at(i + 2).toInt(),
+                           spans.at(i + 3),
+                           spans.at(i + 4),
+                           spans.at(i + 5).toInt() });
+    }
+  }
+  // A highlighter made for a document that has text colors it, but only
+  // once the event loop runs (QSyntaxHighlighter::setDocument), and not
+  // the edits until then: so it's made as the box opens, with no text.
+  if (made || palette != highlighter->palette) {
+    highlighter->palette = palette;
+    recolor(highlighter);
+  }
 }
 
 void

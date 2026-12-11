@@ -7128,6 +7128,81 @@ TestCase {
         verify(!help.output);
         keys("<Esc>");
         tryCompare(help, "opened", false);
+        help.lastPattern = "";
+        help.searchHistory = [];
+    }
+
+    // The output's colors (see shell::Span) go to System.setOutputColors
+    // (here, what stands for it) before the text changes, which colors
+    // the lines then: by their lines, from the first after those that
+    // stay, as the first lines go.
+    function test_helpOutputColors() {
+        const calls = [];
+        help.system = {
+            setOutputColors: (document, palette, drop, from, spans) =>
+                calls.push({ palette: palette, drop: drop, from: from, spans: spans.join(" "),
+                    text: help.outputShown() })
+        };
+        const out = (lines, line, colors, more) =>
+            Object.assign({ reset: false, drop: 0, lines: lines, line: line, colors: colors, cut: 0 }, more);
+        const red = [0, 3, "1", "", 1];
+        help.showRunning(":!make", Date.now());
+        tryCompare(help, "opened", true);
+        // none, as the box opens: the colors of all of its lines go
+        compare(calls.length, 1);
+        compare([calls[0].drop, calls[0].from, calls[0].spans], [0, 0, ""]);
+        compare(calls[0].palette.length, 18);
+        compare(calls[0].palette[1], theme.terminalColors()[1]);
+        compare(calls[0].palette[16], String(theme.text));
+        compare(calls[0].palette[17], String(theme.base));
+        // before the text changes
+        help.addOutput(out(["one", "red"], "10%", [[], [red], [[0, 2, "#ff0000", "4", 32]]]));
+        compare(help.outputShown(), "one
+red
+10%");
+        compare([calls[1].drop, calls[1].from, calls[1].spans, calls[1].text],
+            [0, 0, "1 0 3 1  1 2 0 2 #ff0000 4 32", ""]);
+        // the line being written, again when only its colors changed
+        help.addOutput(out([], "10%", [[]]));
+        compare([calls[2].drop, calls[2].from, calls[2].spans], [0, 2, ""]);
+        compare(help.outputShown(), "one
+red
+10%");
+        // from after the lines that stay, as the first go
+        help.addOutput(out(["20%"], "x", [[red], [red]], { drop: 1, cut: 1 }));
+        compare(help.outputShown(), "red
+20%
+x");
+        compare([calls[3].drop, calls[3].from, calls[3].spans], [1, 1, "1 0 3 1  1 2 0 3 1  1"]);
+        // none told: theirs stay, as the first go
+        help.addOutput(out([], "x", [], { drop: 1, cut: 2 }));
+        compare(help.outputShown(), "20%
+x");
+        compare([calls[4].drop, calls[4].from], [1, -1]);
+        // all of them go
+        help.addOutput(out(["a"], "", [], { reset: true, cut: 9 }));
+        compare(help.outputShown(), "a");
+        compare([calls[5].drop, calls[5].from, calls[5].spans], [0, 0, ""]);
+        help.endOutput("done");
+        keys("<Esc>");
+        tryCompare(help, "opened", false);
+        // one that's done: before its text is put in
+        calls.length = 0;
+        help.showText(":!ls", "a\nred", { colors: [[], [red]] });
+        tryCompare(help, "opened", true);
+        compare(calls.length, 2);
+        compare([calls[1].drop, calls[1].from, calls[1].spans, calls[1].text], [0, 0, "1 0 3 1  1", ""]);
+        compare(help.outputShown(), "a\nred");
+        // and with the theme's colors, once they change
+        calls.length = 0;
+        theme.base = theme.dark ? "#ffffff" : "#000000";
+        tryVerify(() => calls.length === 1);
+        compare([calls[0].drop, calls[0].from, calls[0].spans], [0, -1, ""]);
+        compare(calls[0].palette[17], String(theme.base));
+        theme.readPalette();
+        help.system = null;
+        keys("<Esc>");
+        tryCompare(help, "opened", false);
         // as it was, for the other tests
         help.lastPattern = "";
         help.searchHistory = [];

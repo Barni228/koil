@@ -272,6 +272,26 @@ void setPathColors(QObject* textDocument, const QString& directoryColor, const Q
 // takes the colors away.
 void setSpanColors(QObject* textDocument, const QStringList& spans);
 
+// Colors a shell command's output in a TextEdit's document (a
+// QQuickTextDocument), as a terminal would (see shell::Style), following
+// edits: first the first `drop` lines' colors go, then those from line
+// `from` (from 0; -1 for none) are `spans`'s, which holds, for each part
+// of a line with a style of its own, its line, a start and a length in it
+// (in UTF-16), its color and background ("" for the text's own, "0" to
+// "15" for one of `palette`'s first 16, or "#rrggbb"), and its look
+// (shell::Style::look's bits), in that order. `palette` has a terminal's
+// 16 colors, then the text's and the background's. It comes before the
+// edit that the lines are in, which colors them then; other lines keep
+// what they have, but for a new `palette`, which colors all of them again.
+// Made for a document with text, it colors that at once, but the edits
+// that follow only once the event loop runs: so it should be made with
+// none.
+void setOutputColors(QObject* textDocument,
+                     const QStringList& palette,
+                     int drop,
+                     int from,
+                     const QStringList& spans);
+
 // Colors a file's text in a TextEdit's document (a QQuickTextDocument),
 // with what suits any file (see syntax.rs): its strings, numbers, comments,
 // paths and URLs, in `colors`, one for each SyntaxKind, in its order (URLs

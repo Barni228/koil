@@ -114,8 +114,9 @@
   stops; `endWait` goes on), and `boxOpen` keeps the menu, drops and syncs
   from changing anything. Its stdout and stderr come through one pipe
   (`io::pipe`), in order, shown as a terminal would show them
-  (`shell::Screen`: no escapes, `\r` and backspaces writing over, tabs
-  as spaces), its last `SHOWN_LINES` (1000, as a terminal keeps the last;
+  (`shell::Screen`: no escapes but for the colors an SGR sets, `\r` and
+  backspaces writing over, tabs as spaces), its last `SHOWN_LINES`
+  (1000, as a terminal keeps the last;
   `Ran::cut` is how many came before, which the box says over them): a
   line that fits goes in the status line (`StatusLine.fits`), more in
   the output box (`help.showText`, see Output box, where `/` searches it,
@@ -143,10 +144,23 @@
   comes from then on (`help.addOutput`) until `shellDone` says how it
   ended (`help.endOutput`), after which it stays open; a command done
   sooner shows its output as before, so a quick one opens no box for a
-  line. Not a filter's, whose output is its lines. The command still
-  writes to a pipe, not a terminal: one that draws its bar only on a
-  terminal (cargo, pip, npm) shows none, and most buffer their stdout,
-  which comes in bursts (a pty would fix both). A failure
+  line. Not a filter's, whose output is its lines. Its colors (`Style`:
+  SGR's color and background, of the 16, the 256 or as red, green and
+  blue, also after `:`s, and bold, dim, italic, underlined, struck
+  through and reversed; a private one, `\e[>4;2m`, sets nothing) are the
+  `Span`s of each line (`[start, length, color, background, look]`, in
+  UTF-16 units, as Qt counts them, only those not in the default style),
+  in `Ran::colors` and `Output::colors` beside the text, an empty list if
+  no line has any (most outputs). Blanks at a line's end are still left
+  out, but not those that show (a background: `git diff`'s red trailing
+  spaces), and a tab doesn't draw the background, as it writes nothing
+  in a terminal. The status line shows none, nor `:_!`'s scratchpad nor
+  a filter's output, which are text (`as_shown`); a filter's stderr in
+  the box has them. The command still writes to a pipe, not a terminal:
+  one that draws its bar only on a terminal (cargo, pip, npm) shows
+  none, most print no colors (but with `--color=always`, or
+  `CLICOLOR_FORCE=1` for those that read it), and most buffer their
+  stdout, which comes in bursts (a pty would fix all three). A failure
   ("shell returned 1") is an error, which stops a macro. What it starts
   with `&` keeps its output open, which is read only `AFTER_EXIT` longer.
   Koil quitting stops it (`SystemRust`'s `Drop`). The Settings window's
@@ -183,3 +197,22 @@
   they are as more come (in the middle, each new line moved them all).
   The command's room in the header leaves a fixed width for the status,
   or its middle was cut elsewhere as the seconds counted.
+  Its colors (see Shell commands) are a `QSyntaxHighlighter` on the
+  text's document (`OutputHighlighter` in native.cpp,
+  `System.setOutputColors`), so the text stays plain, for search and
+  copy, and only what's added is laid out. It keeps the spans by line,
+  and `colorOutput` gives it those of the lines from where they change
+  before the edit that puts them in, which colors them as it does (the
+  first lines' go as theirs do, `drop`; the line being written is put in
+  again also when only its colors changed), all in one layout. It's made
+  as the box opens, with no text: one made for a document with text
+  colors that only once the event loop runs, and none of the edits
+  until then. The 16 colors are the theme's (`theme.terminalColors()`,
+  One Dark's and One Light's, but readable on the editor's background),
+  and the default ones the text's and `theme.base` (`outputPalette`), for
+  what's reversed; dim is halfway to the background. A new theme colors
+  all of it again (`onBaseChanged`). Bold shows as bold only in a font
+  that has a bold face: the Nerd Font Koil has is Regular alone. 1000
+  colored lines of 5 spans each took 90 ms to put in, to 60 ms plain
+  (debug build): it's the layout of lines in many formats, as making
+  each span's format once, not at each line, changed nothing.

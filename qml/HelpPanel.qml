@@ -435,6 +435,41 @@ ModalBox {
     // Esc or Ctrl-C while the command runs.
     signal stopRequested
 
+    // main.qml's System, which colors the output (see colorOutput); none in
+    // the tests.
+    property var system: null
+
+    // The colors the output's spans name (see shell::Span), as
+    // System.setOutputColors takes them: the terminal's 16, then the
+    // text's and its background's.
+    function outputPalette() {
+        return theme.terminalColors().concat([String(theme.text), String(theme.base)]);
+    }
+
+    // Colors the output's lines from `from` (-1 for none) with `colors`,
+    // the spans of each (see shell::Span), once its first `drop` lines go
+    // (see System.setOutputColors): before the edit that puts them in,
+    // which colors them as it does.
+    function colorOutput(drop, from, colors) {
+        if (!system)
+            return;
+        const spans = [];
+        colors.forEach((line, i) => {
+            for (const s of line)
+                spans.push(String(from + i), String(s[0]), String(s[1]), s[2], s[3], String(s[4]));
+        });
+        system.setOutputColors(outputText.textDocument, outputPalette(), drop, from, spans);
+    }
+
+    // The colors follow the theme's.
+    Connections {
+        target: help.theme
+
+        function onBaseChanged() {
+            Qt.callLater(help.colorOutput, 0, -1, []);
+        }
+    }
+
     // `ms` as "0.4s", "12s" or "1m 5s" (in whole seconds, if `whole`).
     function duration(ms, whole) {
         const s = ms / 1000;
@@ -458,6 +493,7 @@ ModalBox {
         outputEnd = 0;
         outputLine = "";
         outputText.clear();
+        colorOutput(0, 0, []);
         showBox(title, [], -1, -1);
         scroller.contentY = 0;
     }
@@ -465,10 +501,12 @@ ModalBox {
     // Opens the box with `title` (the command) over `text`, what it wrote,
     // as it is in the editor's font, with its line breaks. `info`, if
     // given, says more: `failed`, how it failed (like "Exit 2"), `took`,
-    // how long it ran (ms), and `cut`, how many lines before `text` aren't
-    // shown.
+    // how long it ran (ms), `cut`, how many lines before `text` aren't
+    // shown, and `colors`, the spans of each of its lines (see
+    // shell::Span).
     function showText(title, text, info) {
         openOutput(title, false);
+        colorOutput(0, 0, info?.colors ?? []);
         outputText.text = text;
         outputState = info?.failed ? "failed" : "done";
         outputLabel = info?.failed ?? "";
@@ -486,13 +524,18 @@ ModalBox {
 
     // What the command wrote since (a shell::Output): the first lines go,
     // those that ended since are put after the others, and the line being
-    // written after them, in place of what it was. The view stays at the
-    // end if it was there, else on the lines it shows.
+    // written after them, in place of what it was (also when only its
+    // colors changed). The view stays at the end if it was there, else on
+    // the lines it shows.
     function addOutput(out) {
         if (!running)
             return;
         const t = outputText;
-        if (out.reset || out.drop > 0 && out.drop >= outputLengths.length) {
+        const all = out.reset || out.drop > 0 && out.drop >= outputLengths.length;
+        const colors = out.colors ?? [];
+        const changed = out.lines.length || out.line !== outputLine || colors.length;
+        colorOutput(all ? 0 : out.drop, !changed ? -1 : all ? 0 : outputLengths.length - out.drop, colors);
+        if (all) {
             t.clear();
             outputLengths = [];
             outputEnd = 0;
@@ -508,7 +551,7 @@ ModalBox {
             if (!following)
                 scroller.scrollTo(scroller.contentY - gone);
         }
-        if (out.lines.length || out.line !== outputLine) {
+        if (changed) {
             let count = outputLengths.length, ended = "";
             for (const line of out.lines) {
                 ended += (count++ ? "\n" : "") + line;

@@ -46,7 +46,8 @@
   `Started::finish` on a thread) and stopping it (`Running::stop`), the
   environment it runs in (`environment`), its output as shown, as it
   comes (`Screen`, `as_shown`, and `Live`, which tells what's new of it
-  while it runs), and the shells installed (`shells`). Its
+  while it runs), with the colors its escapes set (`Style`, `Span`),
+  and the shells installed (`shells`). Its
   tests (`src/shell/tests.rs`) run sh on Unix.
 - `src/sizes.rs`: `Sizes`, which counts the sizes of dirs on its own
   threads and keeps them (see Kept sizes). Its tests
@@ -104,7 +105,9 @@
   Text layout, Long lines and Wrapping),
   `setText`, the listing's and path field's `QSyntaxHighlighter`, a
   file's colors (`TextColors`: `setTextColors`, with syntax.rs) and
-  `K`'s (`setSpanColors`), `redrawText`, what changed in
+  `K`'s (`setSpanColors`), a shell command's output's
+  (`OutputHighlighter`: `setOutputColors`, see Output box), `redrawText`,
+  what changed in
   a text (`TextChanges`, see Long texts), PCRE2's regular expressions
   (`regexMatches`, see Regular expressions), the event loop that
   waits for work (`waitForWork`, see Waiting), and Koil's windows

@@ -269,6 +269,9 @@ pub struct Ran {
     pub output: String,
     /// What a filter wrote to stderr, as shown.
     pub errors: String,
+    /// The colors of what's shown, `output` or a filter's `errors`: the
+    /// spans of each of its lines, or none if it has none.
+    pub colors: Vec<Vec<Span>>,
     /// How many lines of what's shown were left out, as it was too long:
     /// its first ones, as a terminal keeps the last.
     pub cut: usize,
@@ -520,11 +523,14 @@ impl Started {
                 Some(output) => output.to_string(),
                 None => output,
             };
-            (ran.errors, ran.cut) = (errors.text(), errors.cut());
+            let shown = errors.shown();
+            (ran.errors, ran.colors, ran.cut) = (text_of(&shown), colors_of(&shown), errors.cut());
         } else if self.scratchpad {
             ran.output = as_shown(kept.bytes, true);
         } else {
-            (ran.output, ran.cut) = (live.screen.text(), live.screen.cut());
+            let shown = live.screen.shown();
+            ran.colors = colors_of(&shown);
+            (ran.output, ran.cut) = (text_of(&shown), live.screen.cut());
         }
         ran
     }
@@ -571,6 +577,9 @@ pub struct Output {
     /// The line being written, as it is now (a progress bar, as `\r` wrote
     /// it last).
     pub line: String,
+    /// The colors of `lines`, then of `line`: the spans of each, or none
+    /// if none of them has any.
+    pub colors: Vec<Vec<Span>>,
     /// How many lines aren't kept in all (see `Ran::cut`).
     pub cut: usize,
 }
@@ -590,7 +599,7 @@ struct Live {
     from: usize,
     told: usize,
     /// The line being written, as told last.
-    line: String,
+    line: Line,
 }
 
 impl Live {
@@ -612,25 +621,24 @@ impl Live {
         let line = screen.current();
         let start = self.told.max(first);
         let mut end = screen.ended;
-        while line.is_empty() && end > start && screen.lines[end - 1 - first].is_empty() {
+        while line.text.is_empty() && end > start && screen.lines[end - 1 - first].text.is_empty() {
             end -= 1;
         }
+        let lines: Vec<&Line> = (start..end).map(|i| &screen.lines[i - first]).collect();
         let output = Output {
             reset: first > self.told,
             drop: first.min(self.told).saturating_sub(self.from),
-            lines: (start..end)
-                .map(|i| screen.lines[i - first].clone())
-                .collect(),
-            line,
+            lines: lines.iter().map(|line| line.text.clone()).collect(),
+            line: line.text.clone(),
+            colors: colors_of(lines.into_iter().chain([&line])),
             cut: first,
         };
-        if !output.reset && output.drop == 0 && output.lines.is_empty() && output.line == self.line
-        {
+        if !output.reset && output.drop == 0 && output.lines.is_empty() && line == self.line {
             return None;
         }
         self.from = self.from.max(first);
         self.told = end;
-        self.line.clone_from(&output.line);
+        self.line = line;
         Some(output)
     }
 }
@@ -729,14 +737,16 @@ impl Decoder {
     }
 }
 
-/// An escape sequence a `Screen` is in, which is left out.
+/// An escape sequence a `Screen` is in, which is left out, but for the
+/// colors an SGR sets (`\e[1;31m`, see `Style::set`).
 #[derive(Clone, Copy, Default)]
 enum Escape {
     #[default]
     None,
     /// After ESC.
     Started,
-    /// CSI: parameters and intermediates, then its final byte.
+    /// CSI: parameters and intermediates (`Screen::csi`), then its final
+    /// byte.
     Csi,
     /// OSC (a title, a link): up to BEL or ESC \.
     Osc,
@@ -744,12 +754,257 @@ enum Escape {
     OscEnd,
 }
 
-/// What a command wrote as a terminal would show it, as plain text, given
-/// as it comes (`write`): without what's for the terminal (colors and other
-/// escapes, the control characters), with what `\r` or a backspace went
-/// back and wrote over written over (a progress bar, a man page's bold),
-/// tabs as spaces (to every 8th column; with `tabs`, kept, each a column),
-/// and no blanks at the ends of lines.
+/// How long a CSI's parameters may be for what it sets to be taken: one
+/// longer is left out all the same, but sets nothing.
+const CSI_LENGTH: usize = 64;
+
+/// The bits of `Style::look`.
+const BOLD: u8 = 1;
+const DIM: u8 = 2;
+const ITALIC: u8 = 4;
+const UNDERLINE: u8 = 8;
+const STRUCK: u8 = 16;
+/// Its color and background swapped.
+const REVERSED: u8 = 32;
+
+/// How a part of what a command wrote looks, as its escapes set it (SGR,
+/// as a terminal takes it): its color, its background, and its `look`,
+/// the bits `BOLD`, `DIM`, `ITALIC`, `UNDERLINE`, `STRUCK` and `REVERSED`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Style {
+    pub color: Color,
+    pub background: Color,
+    pub look: u8,
+}
+
+/// A color a command's escapes ask for.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Color {
+    /// The text's, or the background's.
+    #[default]
+    Default,
+    /// One of a terminal's 16 (0 to 7, then their bright ones), which the
+    /// theme has.
+    Named(u8),
+    Rgb(u8, u8, u8),
+}
+
+impl Color {
+    /// Color `n` of a terminal's 256 (`\e[38;5;nm`): the 16 named ones,
+    /// then xterm's 6×6×6 cube and its 24 grays.
+    fn indexed(n: u16) -> Option<Color> {
+        let n = u8::try_from(n).ok()?;
+        let level = |v: u8| if v == 0 { 0 } else { 55 + v * 40 };
+        Some(match n {
+            0..16 => Color::Named(n),
+            16..232 => {
+                let n = n - 16;
+                Color::Rgb(level(n / 36), level(n / 6 % 6), level(n % 6))
+            }
+            _ => {
+                let gray = 8 + (n - 232) * 10;
+                Color::Rgb(gray, gray, gray)
+            }
+        })
+    }
+
+    /// As Koil is given it: "" (the default), "0" to "15", or "#rrggbb".
+    fn name(self) -> String {
+        match self {
+            Color::Default => String::new(),
+            Color::Named(n) => n.to_string(),
+            Color::Rgb(r, g, b) => format!("#{r:02x}{g:02x}{b:02x}"),
+        }
+    }
+}
+
+/// A parameter of an SGR: 0 if it's empty, and none of the codes if it's
+/// too big to be one.
+fn parameter(text: &str) -> u16 {
+    match text {
+        "" => 0,
+        _ => text.parse().unwrap_or(u16::MAX),
+    }
+}
+
+impl Style {
+    /// Whether a blank in it shows: with a background, or reversed,
+    /// underlined or struck through. Those that don't are left out at the
+    /// end of a line.
+    fn shows_blank(self) -> bool {
+        self.background != Color::Default || self.look & (REVERSED | UNDERLINE | STRUCK) != 0
+    }
+
+    /// Takes what an SGR (`\e[…m`) sets, as `params`: `1;31`, `38;5;208`,
+    /// `38;2;255;0;0` or `38:2::255:0:0`. None, or an empty one, is 0,
+    /// which resets it. A private one (`\e[>4;2m`) sets nothing.
+    fn set(&mut self, params: &str) {
+        if !params
+            .bytes()
+            .all(|b| b.is_ascii_digit() || b == b';' || b == b':')
+        {
+            return;
+        }
+        let mut groups = params.split(';');
+        while let Some(group) = groups.next() {
+            let parts: Vec<u16> = group.split(':').map(parameter).collect();
+            match parts[0] {
+                0 => *self = Style::default(),
+                1 => self.look |= BOLD,
+                2 => self.look |= DIM,
+                3 => self.look |= ITALIC,
+                // 4:0 is none, 4:3 a wavy one.
+                4 if parts.get(1) == Some(&0) => self.look &= !UNDERLINE,
+                4 | 21 => self.look |= UNDERLINE,
+                7 => self.look |= REVERSED,
+                9 => self.look |= STRUCK,
+                22 => self.look &= !(BOLD | DIM),
+                23 => self.look &= !ITALIC,
+                24 => self.look &= !UNDERLINE,
+                27 => self.look &= !REVERSED,
+                29 => self.look &= !STRUCK,
+                code @ 30..38 => self.color = Color::Named((code - 30) as u8),
+                39 => self.color = Color::Default,
+                code @ 40..48 => self.background = Color::Named((code - 40) as u8),
+                49 => self.background = Color::Default,
+                code @ 90..98 => self.color = Color::Named((code - 90 + 8) as u8),
+                code @ 100..108 => self.background = Color::Named((code - 100 + 8) as u8),
+                // A color of the 256 (`5;n`) or as red, green and blue
+                // (`2;r;g;b`): after `:`s, with a color space before the
+                // red one (perhaps empty), or else in the groups after it.
+                // 58 is the underline's, which isn't shown.
+                code @ (38 | 48 | 58) => {
+                    let (kind, values): (u16, Vec<u16>) = match parts.get(1) {
+                        Some(&kind) => {
+                            let values = &parts[2..];
+                            let space = kind == 2 && values.len() > 3;
+                            (kind, values[usize::from(space)..].to_vec())
+                        }
+                        None => {
+                            let kind = groups.next().map_or(0, parameter);
+                            let count = match kind {
+                                5 => 1,
+                                2 => 3,
+                                _ => 0,
+                            };
+                            (kind, groups.by_ref().take(count).map(parameter).collect())
+                        }
+                    };
+                    let rgb = |v: &[u16]| {
+                        let byte = |i: usize| v.get(i).and_then(|&v| u8::try_from(v).ok());
+                        Some(Color::Rgb(byte(0)?, byte(1)?, byte(2)?))
+                    };
+                    let color = match kind {
+                        5 => values.first().and_then(|&n| Color::indexed(n)),
+                        2 => rgb(&values),
+                        _ => None,
+                    };
+                    match (code, color) {
+                        (38, Some(color)) => self.color = color,
+                        (48, Some(color)) => self.background = color,
+                        _ => {}
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+}
+
+/// A part of a line in a style of its own (not the default), from `start`,
+/// of `length`, both in UTF-16 units, as Qt counts them. Koil is given it
+/// as `[start, length, color, background, look]`, with the colors as
+/// `Color::name` names them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Span {
+    pub start: usize,
+    pub length: usize,
+    pub style: Style,
+}
+
+impl Serialize for Span {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let Style {
+            color,
+            background,
+            look,
+        } = self.style;
+        let span = (
+            self.start,
+            self.length,
+            color.name(),
+            background.name(),
+            look,
+        );
+        span.serialize(serializer)
+    }
+}
+
+/// A line of what a command wrote, as shown, and the parts of it in a
+/// style of their own.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+struct Line {
+    text: String,
+    spans: Vec<Span>,
+}
+
+impl Line {
+    /// `cells`, each a character in its style, without the blanks at the
+    /// end that don't show.
+    fn new(cells: &[(char, Style)]) -> Line {
+        let end = cells
+            .iter()
+            .rposition(|&(c, style)| !c.is_whitespace() || style.shows_blank())
+            .map_or(0, |i| i + 1);
+        let mut line = Line::default();
+        let mut at = 0;
+        for &(c, style) in &cells[..end] {
+            let length = c.len_utf16();
+            if style != Style::default() {
+                match line.spans.last_mut() {
+                    Some(span) if span.style == style && span.start + span.length == at => {
+                        span.length += length;
+                    }
+                    _ => line.spans.push(Span {
+                        start: at,
+                        length,
+                        style,
+                    }),
+                }
+            }
+            line.text.push(c);
+            at += length;
+        }
+        line
+    }
+
+    /// About how many bytes it takes.
+    fn size(&self) -> usize {
+        self.text.len() + self.spans.len() * size_of::<Span>()
+    }
+}
+
+/// `lines`' texts, a line each.
+fn text_of(lines: &[Line]) -> String {
+    let texts: Vec<&str> = lines.iter().map(|line| line.text.as_str()).collect();
+    texts.join("\n")
+}
+
+/// The spans of each of `lines`, or none if none of them has any.
+fn colors_of<'a>(lines: impl IntoIterator<Item = &'a Line>) -> Vec<Vec<Span>> {
+    let colors: Vec<Vec<Span>> = lines.into_iter().map(|line| line.spans.clone()).collect();
+    match colors.iter().all(Vec::is_empty) {
+        true => Vec::new(),
+        false => colors,
+    }
+}
+
+/// What a command wrote as a terminal would show it, given as it comes
+/// (`write`): its text, without what's for the terminal (escapes, the
+/// control characters), and the colors its escapes set (see `Style`), with
+/// what `\r` or a backspace went back and wrote over written over (a
+/// progress bar, a man page's bold), tabs as spaces (to every 8th column;
+/// with `tabs`, kept, each a column), and no blanks at the ends of lines.
 struct Screen {
     tabs: bool,
     /// How many lines are kept at most, the last ones, and bytes of them
@@ -760,13 +1015,19 @@ struct Screen {
     width: usize,
     decoder: Decoder,
     escape: Escape,
-    /// The lines that ended, those kept, with how many bytes they have,
-    /// and how many ended in all.
-    lines: VecDeque<String>,
+    /// The parameters of the CSI being read, unless they're too long (see
+    /// `CSI_LENGTH`).
+    csi: Option<String>,
+    /// The style what's written is in.
+    pen: Style,
+    /// The lines that ended, those kept, with how many bytes they take
+    /// (see `Line::size`), and how many ended in all.
+    lines: VecDeque<Line>,
     bytes: usize,
     ended: usize,
-    /// The line being written, and where in it.
-    line: Vec<char>,
+    /// The line being written, each character in its style, and where in
+    /// it.
+    line: Vec<(char, Style)>,
     column: usize,
 }
 
@@ -786,6 +1047,8 @@ impl Screen {
             width: usize::MAX,
             decoder: Decoder::default(),
             escape: Escape::None,
+            csi: None,
+            pen: Style::default(),
             lines: VecDeque::new(),
             bytes: 0,
             ended: 0,
@@ -822,7 +1085,10 @@ impl Screen {
                 Escape::None => {}
                 Escape::Started => {
                     self.escape = match c {
-                        '[' => Escape::Csi,
+                        '[' => {
+                            self.csi = Some(String::new());
+                            Escape::Csi
+                        }
                         ']' => Escape::Osc,
                         _ => Escape::None,
                     };
@@ -830,10 +1096,17 @@ impl Screen {
                 }
                 Escape::Csi => {
                     if ('\x20'..'\x40').contains(&c) {
+                        match &mut self.csi {
+                            Some(params) if params.len() < CSI_LENGTH => params.push(c),
+                            _ => self.csi = None,
+                        }
                         continue;
                     }
                     self.escape = Escape::None;
                     if ('\x40'..'\x7f').contains(&c) {
+                        if let (Some(params), 'm') = (self.csi.take(), c) {
+                            self.pen.set(&params);
+                        }
                         continue;
                     }
                 }
@@ -851,27 +1124,29 @@ impl Screen {
                 '\n' => self.end_line(),
                 '\r' => self.column = 0,
                 '\x08' => self.column = self.column.saturating_sub(1),
+                // A terminal's tab moves past what it doesn't write, so a
+                // background isn't drawn under it.
                 '\t' if !self.tabs => {
                     for _ in 0..8 - self.column % 8 {
-                        self.put(' ');
+                        self.put(' ', Style::default());
                     }
                 }
                 '\x1b' => self.escape = Escape::Started,
                 c if c.is_control() && c != '\t' => {}
-                c => self.put(c),
+                c => self.put(c, self.pen),
             }
         }
     }
 
-    /// Writes `c` over what's there, as a terminal does.
-    fn put(&mut self, c: char) {
+    /// Writes `c` in `style` over what's there, as a terminal does.
+    fn put(&mut self, c: char, style: Style) {
         if self.column >= self.width {
             return;
         }
         if self.column < self.line.len() {
-            self.line[self.column] = c;
+            self.line[self.column] = (c, style);
         } else {
-            self.line.push(c);
+            self.line.push((c, style));
         }
         self.column += 1;
     }
@@ -880,18 +1155,17 @@ impl Screen {
         let line = self.current();
         self.line.clear();
         self.column = 0;
-        self.bytes += line.len();
+        self.bytes += line.size();
         self.lines.push_back(line);
         self.ended += 1;
         while self.lines.len() > self.keep || self.bytes > self.room && self.lines.len() > 1 {
-            self.bytes -= self.lines.pop_front().map_or(0, |line| line.len());
+            self.bytes -= self.lines.pop_front().map_or(0, |line| line.size());
         }
     }
 
     /// The line being written, as it is now.
-    fn current(&self) -> String {
-        let line: String = self.line.iter().collect();
-        line.trim_end().to_string()
+    fn current(&self) -> Line {
+        Line::new(&self.line)
     }
 
     /// How many lines ended that aren't kept any more.
@@ -901,18 +1175,23 @@ impl Screen {
 
     /// The lines kept and the one being written, without the blank lines
     /// at the end.
-    fn text(&self) -> String {
-        let mut lines: Vec<String> = self.lines.iter().cloned().collect();
+    fn shown(&self) -> Vec<Line> {
+        let mut lines: Vec<Line> = self.lines.iter().cloned().collect();
         lines.push(self.current());
-        while lines.last().is_some_and(String::is_empty) {
+        while lines.last().is_some_and(|line| line.text.is_empty()) {
             lines.pop();
         }
-        lines.join("\n")
+        lines
+    }
+
+    /// The text of what's `shown`.
+    fn text(&self) -> String {
+        text_of(&self.shown())
     }
 }
 
 /// All of `bytes` as a terminal would show it (see `Screen`), without the
-/// blank lines at the end.
+/// blank lines at the end, nor its colors.
 pub fn as_shown(bytes: Vec<u8>, tabs: bool) -> String {
     let mut screen = Screen::all(tabs);
     screen.write_text(&document::decode_lossy(bytes));

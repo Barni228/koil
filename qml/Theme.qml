@@ -190,6 +190,18 @@ QtObject {
         }[kind] || [String(text), String(text)]);
     }
 
+    // A terminal's 16 colors, for what a shell command writes (see
+    // shell::Style): black, red, green, yellow, blue, magenta, cyan and
+    // white, then their bright ones, as One Dark's and One Light's
+    // terminals have them, but readable on the editor's background (as
+    // gray, for what's dim). A function, as changeColor is.
+    function terminalColors() {
+        return dark ? ["#3f4451", "#e06c75", "#98c379", "#e5c07b", "#61afef", "#c678dd", "#56b6c2", "#d7dae0",
+            "#7f848e", "#ff7b86", "#b5e890", "#f0d197", "#7ec7ff", "#de8ef0", "#6fd3df", "#ffffff"]
+            : ["#383a42", "#e45649", "#50a14f", "#c18401", "#0184bc", "#a626a4", "#0997b3", "#6e7781",
+            "#8b949e", "#ca1243", "#3d8b37", "#986801", "#4078f2", "#c74ded", "#0e9aa7", "#a5a5a5"];
+    }
+
     // The color of a warning's or an error's squiggle, message and icon.
     function severityColor(severity) {
         return severity === "error" ? changeColor("delete") : pick(["#ff9d3b", "#e07000"]);

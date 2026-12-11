@@ -296,6 +296,17 @@ mod bridge {
         #[cxx_name = "setSpanColors"]
         unsafe fn set_span_colors(text_document: *mut QObject, spans: &QStringList);
 
+        /// Colors a shell command's output in a QQuickTextDocument (see
+        /// native.h).
+        #[cxx_name = "setOutputColors"]
+        unsafe fn set_output_colors(
+            text_document: *mut QObject,
+            palette: &QStringList,
+            drop: i32,
+            from: i32,
+            spans: &QStringList,
+        );
+
         /// Colors a file's QQuickTextDocument (see native.h).
         #[cxx_name = "setTextColors"]
         unsafe fn set_text_colors(

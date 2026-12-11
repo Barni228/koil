@@ -432,6 +432,24 @@ pub mod qobject {
         #[qinvokable]
         unsafe fn set_span_colors(self: &System, text_document: *mut QObject, spans: &QStringList);
 
+        /// Colors a shell command's output in `textDocument`, as it's
+        /// added to (see HelpPanel's addOutput): the first `drop` lines'
+        /// colors go, then those from line `from` (-1 for none) are
+        /// `spans`'s: for each, a line (from 0), a start and a length in
+        /// it (in UTF-16), a color and a background (`""`, one of
+        /// `palette`'s 16 by number, or `#rrggbb`) and a look (see
+        /// `shell::Style`). `palette` has the 16 colors, then the text's
+        /// and the background's.
+        #[qinvokable]
+        unsafe fn set_output_colors(
+            self: &System,
+            text_document: *mut QObject,
+            palette: &QStringList,
+            drop: i32,
+            from: i32,
+            spans: &QStringList,
+        );
+
         /// Colors a file's `textDocument` (see syntax.rs): `colors` has a
         /// color for each kind of part, in the order of `SyntaxKind`.
         /// `icon_colors` (the scratchpad's), `directory_color` and
@@ -819,6 +837,9 @@ impl qobject::System {
         );
         set_path_colors(text_document, directory_color: &QString, spans: &QStringList);
         set_span_colors(text_document, spans: &QStringList);
+        set_output_colors(
+            text_document, palette: &QStringList, drop: i32, from: i32, spans: &QStringList
+        );
         set_text_colors(
             text_document, colors: &QStringList, icon_colors: &QStringList,
             directory_color: &QString, executable_color: &QString
