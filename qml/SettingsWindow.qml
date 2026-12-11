@@ -148,6 +148,13 @@ Window {
         const off = files ? qsTr("Off, `:!` reads only %1.").arg(files) : qsTr("Off, `:!` gets the system's `PATH`.");
         return off + " " + qsTr("Turn it on if it can't find a command on your `PATH`, like Homebrew's.");
     }
+    // What the Terminal row says under it: what :! shows, on or off (see
+    // shell.rs's `open_terminal`).
+    function terminalNote() {
+        if (settings.shellTerminal)
+            return qsTr("`:!` shows colors and progress bars, as in a terminal.");
+        return qsTr("Off, `:!` writes to a pipe, where most commands show no colors and no progress bars.");
+    }
     // The saved settings' defaults. A function, as an object of constants
     // bound to a property came out undefined in the compiled app (see
     // Theme.changeColor).
@@ -389,7 +396,7 @@ Window {
 
                 SettingLabel {
                     text: qsTr("Font")
-                    about: qsTr("The editor's font. Only monospaced fonts are listed, as Koil lines text up in columns. Type in the field to search them.")
+                    about: qsTr("The editor's font. Only monospaced fonts are listed, as Koil lines text up in columns. Type in the field to search them. `:set guifont` changes it until Koil quits.")
                 }
                 // The installed monospaced fonts, each shown in itself. Typing in
                 // the field searches them (for every word, in any case); Up/Down
@@ -574,7 +581,7 @@ Window {
 
                 SettingLabel {
                     text: qsTr("Font size")
-                    about: qsTr("The size of the editor's text, which everything else in Koil follows. View > Zoom In and Zoom Out change it until Koil quits, and Actual Size goes back to this.")
+                    about: qsTr("The size of the editor's text, which everything else in Koil follows. View > Zoom In and Zoom Out, and `:set fontsize`, change it until Koil quits, and Actual Size goes back to this.")
                 }
                 // − size +, where the size can also be typed.
                 Rectangle {
@@ -694,7 +701,7 @@ Window {
 
                 SettingLabel {
                     text: qsTr("Theme")
-                    about: qsTr("Light or dark, or as the system is.")
+                    about: qsTr("Light or dark, or as the system is. `:set theme` changes it until Koil quits.")
                 }
                 Choice {
                     key: "colorScheme"
@@ -717,7 +724,7 @@ Window {
 
                 SettingLabel {
                     text: qsTr("Autosave")
-                    about: qsTr("Saves the file you're editing a second after each change, once you're out of insert mode, and before you leave it, quit, switch to another app or run a shell command. Not the listing, which applying saves, nor the scratchpad. `:set autosave` changes it until Koil quits.")
+                    about: qsTr("Saves the file you're editing a second after each change out of insert mode, and when you leave it, quit, switch apps or run a shell command. The listing and the scratchpad aren't saved. `:set autosave` changes it until Koil quits.")
                 }
                 OnOff {
                     key: "autoSave"
@@ -728,7 +735,7 @@ Window {
 
                 SettingLabel {
                     text: qsTr("Ask before applying")
-                    about: qsTr("Whether applying the listing's changes (`Space Space`) lists them for you to confirm first: always, only when something would be deleted, or never. `Space a` always asks.")
+                    about: qsTr("Whether applying the listing's changes (`Space Space`) lists them for you to confirm first: always, only when something would be deleted, or never. `Space a` always asks. `:set confirm` changes it until Koil quits.")
                 }
                 Choice {
                     key: "confirmChanges"
@@ -740,7 +747,7 @@ Window {
 
                 SettingLabel {
                     text: qsTr("Start in")
-                    about: qsTr("The folder Koil lists when it's opened without one, written as in the path field (a pattern works too). Empty for your home folder. Used from the next start.")
+                    about: qsTr("The folder Koil lists when it's opened without one, written as in the path field (a pattern works too). Empty for your home folder. Used from the next start. Only `:settings startdir` changes it, as there's no `:set` for what's read only at start.")
                 }
                 // The dir (or pattern) Koil lists when it's opened with no path,
                 // written as in the path field (from the home dir), or picked.
@@ -814,7 +821,7 @@ Window {
                 SettingLabel {
                     visible: !win.app.web
                     text: qsTr("Shell")
-                    about: qsTr("The shell `:!` runs commands in: a path, or a name on the `PATH`. Empty for the system's, which shows dimmed. The button lists those installed.")
+                    about: qsTr("The shell `:!` runs commands in: a path, or a name on the `PATH`. Empty for the system's, which shows dimmed. The button lists those installed. `:set shell` changes it until Koil quits.")
                 }
                 // The shell :! runs commands in: a path, or a name on the PATH,
                 // or one of those installed, which the button lists. Empty for
@@ -1063,7 +1070,7 @@ Window {
                 SettingLabel {
                     visible: win.app.macApp
                     text: qsTr("Shell environment")
-                    about: qsTr("Shell commands (`:!`) get the `PATH` and other variables your shell has in a terminal, `.zshrc`'s too, read once as Koil opens (which runs your shell): an app opened from Finder has only the system's `PATH`. Off, they run in a login shell, which reads only the profile (`.zprofile`, not `.zshrc`): turn it on if a command your terminal finds isn't found, like Homebrew's.")
+                    about: qsTr("Shell commands (`:!`) get the `PATH` and other variables your shell has in a terminal, `.zshrc`'s too, read once as Koil opens (which runs your shell): an app opened from Finder has only the system's `PATH`. Off, they run in a login shell, which reads only the profile (`.zprofile`, not `.zshrc`): turn it on if a command your terminal finds isn't found, like Homebrew's. `:set shellenv` changes it until Koil quits.")
                 }
                 // Whether :! gets the environment read from the user's shell
                 // (see shell.rs's `environment`), only on macOS, where an app
@@ -1098,7 +1105,7 @@ Window {
                 SettingLabel {
                     visible: win.app.hasShellTerminal
                     text: qsTr("Terminal")
-                    about: qsTr("Shell commands (`:!`) write to a terminal of Koil's, as big as the box that shows what they write, as they would in a terminal app: in color, with progress bars, and a line at a time. Off, they write to a pipe, where most show no colors and no progress, and some write only bursts at a time. Filters and `:_!` always write to a pipe.")
+                    about: qsTr("Shell commands (`:!`) run as in a terminal app: in color, with progress bars, and a line at a time. Off, most show no colors or progress, and some write in bursts. Filters and `:_!` always use a pipe. `:set guipty` changes it until Koil quits.")
                 }
                 // Whether :! commands write to a terminal of Koil's (see
                 // shell.rs's `open_terminal`), but on Windows.
@@ -1109,6 +1116,24 @@ Window {
                 Reset {
                     visible: win.app.hasShellTerminal
                     key: "shellTerminal"
+                }
+
+                Item {
+                    visible: win.app.hasShellTerminal
+                }
+                CodeLabel {
+                    visible: win.app.hasShellTerminal
+                    Layout.fillWidth: true
+                    Layout.preferredWidth: 0
+                    Layout.topMargin: -4 * win.zoom
+                    theme: win.theme
+                    markup: win.terminalNote()
+                    font.pixelSize: Math.round(12 * win.zoom)
+                    color: win.textColor
+                    opacity: 0.6
+                }
+                Item {
+                    visible: win.app.hasShellTerminal
                 }
             }
         }

@@ -174,7 +174,8 @@
   `TERMINALS`) writes to a pseudo-terminal of Koil's (`open_terminal`,
   `spawn_in_terminal`, as vim's GUI does: its `guipty`, which turns it
   off, as the Settings window's Terminal row does, `shellTerminal`, on at
-  first, `Request::terminal`), its stdout and stderr both. On a pipe,
+  first, `Request::terminal`; its note, `terminalNote`, says what `:!`
+  shows, on or off), its stdout and stderr both. On a pipe,
   a program shows no progress bar (cargo, pip, npm), most write no colors
   (but with `--color=always`, or `CLICOLOR_FORCE=1` for those that read
   it), and most buffer their stdout, which came in bursts, and out of
