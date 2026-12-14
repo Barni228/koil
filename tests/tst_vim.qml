@@ -3648,6 +3648,41 @@ TestCase {
         compare(parts("/a %"), []);
     }
 
+    // A pattern's parts are colored as the path field's (see
+    // Txt.patternParts), with vim's own apart: in a search, and in :s's
+    // and :g's, with :s's replacement.
+    function test_patternParts() {
+        const parts = line => vim.commandLineParts(line).map(p => line.slice(p.start, p.end) + ":" + p.kind);
+        compare(parts("/\\v(\\w+)\\s*$"), ["\\v:vim", "(:group", "\\w:escape", "+:quantifier", "):group",
+            "\\s:escape", "*:quantifier", "$:anchor"]);
+        compare(parts("?^a|[^b-d]{2,}?\\.x"), ["^:anchor", "|:group", "[^b-d]:class", "{2,}?:quantifier",
+            "\\.:escape"]);
+        compare(parts("/(?<!a)(?<n>b)\\k<n>(?i)\\p{Lu}"), ["(?<!:group", "):group", "(?<n>:group", "):group",
+            "\\k<n>:escape", "(?i):group", "\\p{Lu}:escape"]);
+        // \%V anywhere, and \v and \V only at the start, after any \%V.
+        compare(parts("/\\%V\\vfoo\\%V"), ["\\%V:vim", "\\v:vim", "\\%V:vim"]);
+        compare(parts("/a\\v\\V"), ["\\v:escape", "\\V:escape"]);
+        compare(parts("/a\\\\%V"), ["\\\\:escape"]);
+        // After \V the rest is text, but for \%V.
+        compare(parts("/\\V1.5*2\\%V\\\\%V"), ["\\V:vim", "\\%V:vim"]);
+        // One that isn't a regex yet is colored as far as it goes.
+        compare(parts("/(a"), ["(:group"]);
+        // A character in two halves is one.
+        compare(parts("/\\😀"), ["\\😀:escape"]);
+        compare(parts(":%s/\\%V(\\d+)/[&]\\1\\u\\\\x/g"), ["%:range", "s:command", "\\%V:vim", "(:group",
+            "\\d:escape", "+:quantifier", "):group", "&:group", "\\1:group", "\\u:escape", "\\\\:escape"]);
+        compare(parts(":s#a/b.#.#"), ["s:command", ".:anchor"]);
+        compare(parts(":s/a+"), ["s:command", "+:quantifier"]);
+        compare(parts(":sg"), ["sg:command"]);
+        compare(parts(":&&"), ["&&:command"]);
+        compare(parts(":g/^a.*/s/x\\+/&&/"), ["g:command", "^:anchor", ".:anchor", "*:quantifier", "s:command",
+            "\\+:escape", "&:group", "&:group"]);
+        compare(parts(":v #a?#"), ["v:command", "?:quantifier"]);
+        // In the path field's colors, and vim's own in one of theirs.
+        compare(theme.commandColor("group"), theme.patternColors.group);
+        verify(theme.commandColor("vim") !== theme.commandColor("escape"));
+    }
+
     // A filter's output in place of its lines.
     function test_filterLines() {
         load("one\ntwo\nthree\nfour");

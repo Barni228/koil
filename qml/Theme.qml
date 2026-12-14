@@ -149,12 +149,17 @@ QtObject {
 
     // The color of a kind of part of the command line (see Vim's
     // commandLineParts): "range", "command", "file" (a path, in the dirs'
-    // color), "escape" or "option".
+    // color), "option", a pattern's parts in the path field's colors
+    // (patternColors' "escape", "class", "quantifier", "group" and
+    // "anchor": a shell command's \% is an "escape" too), and "vim", vim's
+    // own in a pattern (\v, \V, \%V), which aren't PCRE2's.
     function commandColor(kind) {
         if (kind === "file")
             return String(directory);
+        if (kind !== "pattern" && patternColors[kind])
+            return patternColors[kind];
         return pick({ range: ["#d19a66", "#986801"], command: ["#c586c0", "#af00db"],
-            escape: ["#56b6c2", "#0184bc"] }[kind] || ["#9cdcfe", "#001080"]);
+            vim: ["#569cd6", "#0000ff"] }[kind] || ["#9cdcfe", "#001080"]);
     }
 
     // The color of a kind of part of what K shows (see info::Kind), like

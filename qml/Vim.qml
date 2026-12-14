@@ -7542,21 +7542,30 @@ QtObject {
         return { first: Math.min(a, b), last: Math.max(a, b), rest: c.slice(i) };
     }
 
-    // The parts of the command line `line` (with its : first) that are
-    // colored as it's typed, in order, as { start, end, kind }: its range
-    // ("range"), the name of a command runEx knows ("command", and ! and
-    // _!, and a ! after them for the last one, and _ and _put), and after
-    // it, a shell command's % and its modifiers ("file") and \% ("escape"),
-    // :set's options ("option"), and :e's path ("file"). A search (/ or ?)
-    // has none.
+    // The parts of the command line `line` (with its :, / or ? first) that
+    // are colored as it's typed, in order, as { start, end, kind }: its
+    // range ("range"), the name of a command runEx knows ("command", and !
+    // and _!, and a ! after them for the last one, and _ and _put), and
+    // after it, a shell command's % and its modifiers ("file") and \%
+    // ("escape"), :set's options ("option"), :e's path ("file"), and :s's
+    // and :g's pattern and :s's replacement. A search (/ or ?) is all
+    // pattern. A pattern's parts are vim's own and PCRE2's (see
+    // Txt.patternParts), a replacement's as Txt.replacementParts has them.
     function commandLineParts(line) {
         const parts = [];
-        if (line[0] !== ":")
-            return parts;
         const add = (start, end, kind) => {
             if (end > start)
                 parts.push({ start: start, end: end, kind: kind });
         };
+        // The parts of a pattern or a replacement that starts at `at`.
+        const addAt = (at, some) => {
+            for (const p of some)
+                add(at + p.start, at + p.end, p.kind);
+        };
+        if (line[0] === "/" || line[0] === "?")
+            addAt(1, Txt.patternParts(line.slice(1)));
+        if (line[0] !== ":")
+            return parts;
         const blanks = at => at + /^\s*/.exec(line.slice(at))[0].length;
         let i = blanks(1);
         const range = /^(?:%|[\d.$,+\-\s]*(?:'[<>][\d.$,+\-\s]*)*)/.exec(line.slice(i))[0].replace(/\s+$/, "");
@@ -7589,12 +7598,24 @@ QtObject {
             const letters = /^[a-zA-Z]*/.exec(rest)[0], sub = substituteName(rest);
             if (sub !== null) {
                 add(i, i + (sub === "&" && rest[1] === "&" ? 2 : sub.length), "command");
+                // Its pattern and replacement, after the delimiter that
+                // follows its name (see substituteParts).
+                const args = substituteNames.includes(sub) ? Txt.substituteArgs(rest.slice(sub.length)) : null;
+                if (args) {
+                    const at = i + sub.length + 1;
+                    addAt(at, Txt.patternParts(args.pattern));
+                    if (args.replacement !== null)
+                        addAt(at + args.pattern.length + 1, Txt.replacementParts(args.replacement));
+                }
                 return parts;
             }
-            // :g's name, and the command it runs, as one of its own.
+            // :g's name, its pattern, and the command it runs, as one of
+            // its own.
             const g = globalParts(rest);
             if (g) {
                 add(i, i + g.name.length, "command");
+                if (!g.error)
+                    addAt(i + g.patternAt, Txt.patternParts(g.pattern));
                 if (g.command) {
                     for (const p of commandLineParts(":" + g.command))
                         add(i + g.at + p.start - 1, i + g.at + p.end - 1, p.kind);
@@ -8007,13 +8028,13 @@ QtObject {
     // once it's done, what its :s's replaced is counted, or else how many
     // lines came or went (see globalDone).
 
-    // Ex command c (after its range) as a :g: { name, pattern, command,
-    // at, invert }: its name as typed (with :g!'s !), the pattern between
-    // the character after it (any but a letter, \, ", | and !, as in vim)
-    // and the next one, unescaped (the rest, if there's none), "" for the
-    // last search's, and the command after that, which starts at `at` in c;
-    // `invert` for :g! and :v. Null if c isn't a :g, { name, error } if it
-    // has no pattern.
+    // Ex command c (after its range) as a :g: { name, pattern, patternAt,
+    // command, at, invert }: its name as typed (with :g!'s !), the pattern
+    // between the character after it (any but a letter, \, ", | and !, as
+    // in vim) and the next one, unescaped (the rest, if there's none), ""
+    // for the last search's, which starts at `patternAt` in c, and the
+    // command after that, which starts at `at`; `invert` for :g! and :v.
+    // Null if c isn't a :g, { name, error } if it has no pattern.
     function globalParts(c) {
         const word = /^[a-zA-Z]*/.exec(c)[0];
         const v = word !== "" && "vglobal".startsWith(word);
@@ -8029,8 +8050,8 @@ QtObject {
         while (j < c.length && c[j] !== d)
             j += c[j] === "\\" ? 2 : 1;
         const after = Math.min(j + 1, c.length), at = after + /^\s*/.exec(c.slice(after))[0].length;
-        return { name: name, pattern: c.slice(i + 1, Math.min(j, c.length)), command: c.slice(at).trim(), at: at,
-            invert: v || name.endsWith("!") };
+        return { name: name, pattern: c.slice(i + 1, Math.min(j, c.length)), patternAt: i + 1,
+            command: c.slice(at).trim(), at: at, invert: v || name.endsWith("!") };
     }
 
     // Runs the :g `g` (see globalParts) over the range r (see exRange):

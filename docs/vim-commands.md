@@ -333,7 +333,8 @@
   (`UseUnicodePropertiesOption`). Of vim's own, only `\v` and `\V` at
   the start (see `Txt.searchRegExp`), and `\%V` anywhere
   (`Txt.selectionAtom`, which takes it out, as PCRE2 reads `\%` as a
-  `%`; `\\%V` is text): vim's search (`/`, `n`, `gn`, `ga`, the
+  `%`; `\\%V` is text), which the command line colors apart from
+  PCRE2's (see Command line colors): vim's search (`/`, `n`, `gn`, `ga`, the
   highlights, `:s`, `:g`: `patternRegExp`) then finds only the matches
   all in the selection, or else the marked lines, or else the last
   selection, as Find in Selection keeps to (`selectionScope`, its spans
@@ -495,7 +496,22 @@
   alone (its range too), a shell command's `%` and `<cfile>` with
   their modifiers (in the dirs' color, as a path) and `\%` and
   `\<cfile>`, `:set`'s options and `:e`'s
-  path. It's styled text (`<font color>`), a row at a time (see Long
+  path. A pattern (a search's, all of it, and `:s`'s and `:g`'s) is
+  colored as the path field colors a regex (`Txt.patternParts`, a port
+  of listing.rs's `regex_parts`, in `theme.patternColors`, which
+  `commandColor` gives for their kinds, so a shell command's `\%` is in
+  the escapes' color too), but as PCRE2 reads it (`(?<name>`, `(?i)`,
+  `(*UCP)`, `\pL`) and without `,`, which only the path's patterns
+  have; vim's own (`\%V`, and `\v` or `\V` at the start once the `\%V`
+  are out, as `Txt.selectionAtom` and `Txt.searchRegExp` read them) are
+  in a color of their own ("vim"), as they aren't PCRE2's, and after
+  `\V` nothing else is, as the rest is text. As the path field's, only
+  the syntax is read, so a pattern still being typed (`/(a`, searched
+  for as text until it's a regex) is colored as far as it goes. `:s`'s
+  replacement has its `&` and `\0` to `\9` as a group and the rest of
+  its `\` escapes as escapes (`Txt.replacementParts`). The `q/` and
+  `q?` windows are colored by the same parts (see Command-line window).
+  It's styled text (`<font color>`), a row at a time (see Long
   command lines: a part can go on to the next row), where spaces are
   `&nbsp;`, as styled text runs spaces together; the cursor block is
   measured on the plain text, which is as wide in a font of one width.

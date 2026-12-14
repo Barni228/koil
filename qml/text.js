@@ -1519,6 +1519,104 @@ function selectionAtom(pattern) {
     return { pattern: rest, inSelection: found };
 }
 
+// The parts of vim's search pattern `pattern` to color, in order, as
+// { start, end, kind }: vim's own ("vim"), as selectionAtom and
+// searchRegExp read them (\%V anywhere, and \v or \V at the start once
+// the \%V are out), and PCRE2's, as the path field colors a regex (see
+// listing.rs's regex_parts): an "escape", a "class", a "quantifier", a
+// "group" (and |) or an "anchor" (., ^ and $). After \V, which makes
+// the rest text, only \%V. Only the syntax is read, so a pattern that
+// isn't valid (yet), which is searched for as text, is colored too.
+function patternParts(pattern) {
+    const parts = [], n = pattern.length;
+    let literal = false, first = true;
+    for (let i = 0; i < n;) {
+        // Enough for a part's start (not all the rest at each character,
+        // which a long pattern would make slow).
+        const rest = pattern.slice(i, i + 256);
+        let end = i + 1, kind = "";
+        if (rest.startsWith("\\%V")) {
+            end = i + 3;
+            kind = "vim";
+        } else if (first && /^\\[vV]/.test(rest)) {
+            literal = rest[1] === "V";
+            end = i + 2;
+            kind = "vim";
+        } else if (literal) {
+            // As selectionAtom reads it: \\%V is a \ and text.
+            end = rest[0] === "\\" ? charEnd(pattern, i + 1) : i + 1;
+        } else if (rest[0] === "\\") {
+            // With a name or a number: \k<name>, \p{L}, \pL, \x41.
+            const m = /^\\(?:[xupPkgNo]\{[^}]*\}|[kg]<[^>]*>|[kg]'[^']*'|x[0-9a-fA-F]{1,2}|[pPc][^{]|[^])?/.exec(rest);
+            end = m[0].length > 1 ? charEnd(pattern, i + m[0].length - 1) : i + 1;
+            kind = "escape";
+        } else if (rest[0] === "[") {
+            end = classEnd(pattern, i);
+            kind = "class";
+        } else if (rest[0] === "(") {
+            // What starts it at once: a look around, an atomic group, a
+            // name, flags, a group again or a verb (`(?<=`, `(?>`,
+            // `(?<name>`, `(?i)`, `(?1)`, `(*UCP)`).
+            const m = /^\((?:\?(?:<[=!]|[=!>|:#]|P?<\w*>|'\w*'|P[=>]\w*\)?|[-+\w&^]*[:)])|\*\w*(?::[^)]*)?\))?/.exec(rest);
+            end = i + m[0].length;
+            kind = "group";
+        } else if (rest[0] === ")" || rest[0] === "|") {
+            kind = "group";
+        } else if (/^(?:[*+?]|\{\d+(?:,\d*)?\})/.test(rest)) {
+            // With a ? after it, it takes as little as it can; with a +,
+            // it gives nothing back.
+            end = i + /^(?:[*+?]|\{\d+(?:,\d*)?\})[?+]?/.exec(rest)[0].length;
+            kind = "quantifier";
+        } else if (/^[.^$]/.test(rest)) {
+            kind = "anchor";
+        }
+        if (kind)
+            parts.push({ start: i, end: end, kind: kind });
+        if (kind !== "vim" || rest[1] !== "%")
+            first = false;
+        i = end;
+    }
+    return parts;
+}
+
+// Where the class that starts at pattern[i] (a [) ends: after its ].
+// Classes nest, as in [a[:digit:]], and a ] first in one is in it.
+function classEnd(pattern, i) {
+    let depth = 0;
+    for (; i < pattern.length; i++) {
+        const c = pattern[i];
+        if (c === "\\") {
+            i++;
+        } else if (c === "[") {
+            depth++;
+            if (pattern[i + 1] === "^")
+                i++;
+            if (pattern[i + 1] === "]")
+                i++;
+        } else if (c === "]" && --depth === 0) {
+            return i + 1;
+        }
+    }
+    return pattern.length;
+}
+
+// The parts of :s's replacement to color, as substitution reads it: &
+// and \0 to \9 (the match and its groups) as a "group", and a backslash
+// with the character after it (\n, \u, \&) as an "escape".
+function replacementParts(replacement) {
+    const parts = [];
+    for (let i = 0; i < replacement.length; i++) {
+        if (replacement[i] === "&") {
+            parts.push({ start: i, end: i + 1, kind: "group" });
+        } else if (replacement[i] === "\\" && i + 1 < replacement.length) {
+            const end = charEnd(replacement, i + 1);
+            parts.push({ start: i, end: end, kind: /\d/.test(replacement[i + 1]) ? "group" : "escape" });
+            i = end - 1;
+        }
+    }
+    return parts;
+}
+
 // `re` (see regExp, searchRegExp) finding only its matches that are all
 // in one of `spans` (`{ start, end }` of the text it's given, in order
 // and apart), as vim's \%V keeps a search to the selection (where vim's
