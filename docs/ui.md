@@ -20,9 +20,10 @@
   values. The ones in use are vim's (`fontSize`, `fontFamily`, `number`,
   `relativeNumber`, `syntax`, `wrap`, `visualWhitespace`, `shell`,
   `dirsFirst`, `autoSave`, `colorScheme`, `confirmChanges`,
-  `shellEnvironment` and `shellTerminal`, which `:set` changes, as View >
-  Word Wrap does
-  `wrap`: `root.vimSettings`; main.qml's `colorScheme`, `confirmChanges`,
+  `shellEnvironment`, `shellTerminal` and `previewWidth`, which `:set`
+  changes, as View > Word Wrap does `wrap` (and dragging the preview
+  pane's edge `previewWidth`, which letting go saves: see Preview):
+  `root.vimSettings`; main.qml's `colorScheme`, `confirmChanges`,
   `shellEnvironment` and `shellTerminal` are bound to vim's), bound to
   the saved ones at startup. So the theme, when applying asks, the shell
   environment and the terminal (see Shell commands and Terminal) can be

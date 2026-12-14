@@ -198,5 +198,15 @@ Platform.MenuBar {
                 checked = Qt.binding(() => menus.app.wordWrap);
             }
         }
+        // Space p: the preview pane, in this window (see togglePreview).
+        Platform.MenuItem {
+            text: qsTr("Preview")
+            checkable: true
+            checked: menus.app.preview
+            onTriggered: {
+                menus.app.togglePreview();
+                checked = Qt.binding(() => menus.app.preview);
+            }
+        }
     }
 }

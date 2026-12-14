@@ -213,6 +213,11 @@ ApplicationWindow {
     readonly property int defaultFontSize: 16
     readonly property int minFontSize: 6
     readonly property int maxFontSize: 72
+    // How much of the window's width the preview pane takes, in percent
+    // (:set previewwidth): at first, and as much as it can.
+    readonly property int defaultPreviewWidth: 40
+    readonly property int minPreviewWidth: 10
+    readonly property int maxPreviewWidth: 90
     // The Nerd Font Koil ships (JetBrains Mono NL), which has the icons.
     readonly property string defaultFontFamily: system.nerdFontFamily()
     // The fonts the editor offers: the installed monospaced ones. Finding
@@ -254,7 +259,7 @@ ApplicationWindow {
     // The settings vim keeps, which :set changes (see changeSetting).
     readonly property var vimSettings: ["fontSize", "fontFamily", "number", "relativeNumber", "syntax", "wrap",
         "visualWhitespace", "shell", "dirsFirst", "autoSave", "colorScheme", "confirmChanges", "shellEnvironment",
-        "shellTerminal"]
+        "shellTerminal", "previewWidth"]
     // The shell :! runs commands in when the shell setting is empty: $SHELL,
     // or cmd.exe on Windows.
     readonly property string systemShell: system.defaultShell()
@@ -285,6 +290,8 @@ ApplicationWindow {
             own(" o", qsTr("Open the entry in its default app (in a file, the file)")),
             own(" O", qsTr("Open the entry with an app picked from those that can (in a file, the file)")),
             own("K", qsTr("Show all about the entry: size, times, permissions… (in a file, the file)")),
+            own(" p", qsTr("Show or hide the preview pane: a picture of the entry on the line"),
+                qsTr("Listing, scratchpad")),
             own(" j", qsTr("Go to a folder you were in lately, picked from those you go to most")),
             own(" q", qsTr("List your shortcuts")),
             own(" ,", qsTr("Open Settings")),
@@ -304,7 +311,7 @@ ApplicationWindow {
             own("_", qsTr("The scratchpad (in it, back)")),
             own("!", qsTr("Run a shell command on the entry"))
         // A browser runs no other programs: these only say so there.
-        ].filter(s => !web || ![" r", " o", " O", "!"].includes(s.keys));
+        ].filter(s => !web || ![" r", " o", " O", " p", "!"].includes(s.keys));
     }
     // The keys Koil's menus (and the editor's copy, paste and undo, and
     // back and forward's Cmd+[ and Cmd+]) take before vim gets them, as vim
@@ -328,6 +335,14 @@ ApplicationWindow {
     }
     // Whether the shortcuts' list shows Koil's own under the user's (saved).
     property bool showOwnShortcuts: settings.showOwnShortcuts
+    // Whether this window has the preview pane (Space p, see togglePreview),
+    // which none has as it opens, and shows it now: beside the listing and
+    // the scratchpad, but not on the web, which has no thumbnails. And
+    // what it shows (see followPreview). How wide it is is vim's
+    // previewWidth (see previewPane).
+    property bool preview: false
+    readonly property bool previewShown: preview && !web && (listing || scratchpad)
+    property string previewSpot: ""
     // What this window shows as it opens (see startUp), as JSON (a
     // cli::Start): what the command line asked a Koil running for (see
     // System.listenForRequests), or File > New Window's (see newWindow).
@@ -414,12 +429,16 @@ ApplicationWindow {
     onFilePathChanged: {
         fileChange = "";
         doc.watchFile(filePath);
-        Qt.callLater(followInfo);
+        Qt.callLater(followCursor);
     }
-    // K's box shows what's shown now (see followInfo).
-    onActiveViewChanged: Qt.callLater(followInfo)
-    onListingChanged: Qt.callLater(followInfo)
-    onScratchpadChanged: Qt.callLater(followInfo)
+    // K's box and the preview pane show what's shown now (see
+    // followCursor).
+    onActiveViewChanged: Qt.callLater(followCursor)
+    onListingChanged: Qt.callLater(followCursor)
+    onScratchpadChanged: Qt.callLater(followCursor)
+    // The preview pane, once the window settles (from the scratchpad to
+    // the listing, it's neither for a moment): see resetPreview.
+    onPreviewShownChanged: Qt.callLater(resetPreview)
 
     // Shows `text` as a new document, whose icons hide the texts in
     // `entries` (see Hidden text in Vim.qml). `path` is its file, if any:
@@ -760,6 +779,8 @@ ApplicationWindow {
         // What changed while a file was open.
         if (diskChanged)
             Qt.callLater(syncListing);
+        // Another dir can have the cursor where it was.
+        Qt.callLater(followPreview, false);
     }
 
     // Puts `path` in the path field (while vim edits the listing), unless
@@ -1268,6 +1289,7 @@ ApplicationWindow {
             openInApp: () => openInApp(),
             openWith: () => openWith(arg),
             info: () => showInfo(),
+            preview: () => togglePreview(),
             parent: () => goUp(count),
             open: () => openLine(count),
             openPath: () => openPath(),
@@ -1602,6 +1624,13 @@ ApplicationWindow {
         showInfoOf(entry, true);
     }
 
+    // Once the cursor moved, or something else is shown (a file, the path
+    // field): K's box and the preview pane show the entry it's on now.
+    function followCursor() {
+        followInfo();
+        followPreview(false);
+    }
+
     // K's box, once the cursor moved, or something else is shown (a file,
     // the path field): shows what's known of the entry it's on now, as K
     // does, reading only a new path (a dir's contents can take a while).
@@ -1643,6 +1672,76 @@ ApplicationWindow {
         infoBox.path = entry.path;
         infoBox.show(info);
         infoTimer.running = info.counting;
+    }
+
+    // Space p and :preview (and View > Preview): shows the preview pane
+    // beside the listing and the scratchpad, or hides it, in this window
+    // (see Preview). Not saved: a window opens without it, as it takes
+    // room from the listing that nobody asked it for.
+    function togglePreview() {
+        preview = !preview;
+    }
+
+    // How wide the preview pane is when it takes `percent` of the window's
+    // width: never so narrow it shows nothing, nor so wide the listing has
+    // no room, unless the window is too narrow for both: then half of it.
+    function paneWidth(percent) {
+        const w = root.width, z = theme.zoom;
+        return Math.round(Math.max(Math.min(w * percent / 100, w - 200 * z), Math.min(150 * z, w / 2)));
+    }
+
+    // The preview pane's edge, dragged: makes it `width` wide in this
+    // window, as far as it can be (see paneWidth and the option's range),
+    // to a tenth of a percent of the window's width, which letting go
+    // saves (see previewPane).
+    function resizePreview(width) {
+        const percent = paneWidth(width / root.width * 100) / root.width * 100;
+        vim.previewWidth = Math.max(minPreviewWidth, Math.min(maxPreviewWidth, Math.round(percent * 10) / 10));
+    }
+
+    // The preview pane, once the cursor moved, or something else is shown:
+    // shows the entry on the cursor's line (what K's box would, see
+    // infoSpot), a moment after the cursor stops there, so holding `j`
+    // reads the listing and makes a picture only once it stops, or with
+    // `now`, at once (shown again).
+    function followPreview(now) {
+        if (!previewShown)
+            return;
+        const spot = infoSpot();
+        if (spot === previewSpot)
+            return;
+        previewSpot = spot;
+        if (now) {
+            previewTimer.stop();
+            showPreview();
+        } else {
+            previewTimer.restart();
+        }
+    }
+
+    // Shows in the preview pane the entry on the cursor's line where it is
+    // on disk, as Space r takes it, or why there's none, in the listing (a
+    // new entry's line): not the scratchpad's, which would be vim's error
+    // on every line of text there (E447).
+    function showPreview() {
+        if (!previewShown)
+            return;
+        const entry = entryOnDisk();
+        previewPane.path = entry.path;
+        previewPane.message = scratchpad ? "" : entry.message;
+    }
+
+    // The preview pane, shown again, shows what's on the cursor's line now;
+    // hidden (in a file), it lets its picture go.
+    function resetPreview() {
+        previewSpot = "";
+        if (previewShown) {
+            followPreview(true);
+        } else {
+            previewTimer.stop();
+            previewPane.path = "";
+            previewPane.message = "";
+        }
     }
 
     // Esc: closes K's box.
@@ -3449,6 +3548,9 @@ ApplicationWindow {
         property string shortcuts: "[]"
         // Whether their list shows Koil's own too (root.showOwnShortcuts).
         property bool showOwnShortcuts: false
+        // How much of the window's width the preview pane takes, in
+        // percent (:set previewwidth), as its edge was last dragged to.
+        property real previewWidth: root.defaultPreviewWidth
     }
 
     Theme {
@@ -3592,6 +3694,15 @@ ApplicationWindow {
         onTriggered: root.pollSizes()
     }
 
+    // Shows the entry the cursor stopped on in the preview pane (see
+    // followPreview).
+    Timer {
+        id: previewTimer
+
+        interval: 50
+        onTriggered: root.showPreview()
+    }
+
     // Shows K's dir's size as it's counted (see refreshInfo).
     Timer {
         id: infoTimer
@@ -3682,6 +3793,10 @@ ApplicationWindow {
         defaultFontSize: settings.fontSize
         minFontSize: root.minFontSize
         maxFontSize: root.maxFontSize
+        previewWidth: settings.previewWidth
+        defaultPreviewWidth: settings.previewWidth
+        minPreviewWidth: root.minPreviewWidth
+        maxPreviewWidth: root.maxPreviewWidth
         fontFamily: settings.fontFamily
         defaultFontFamily: settings.fontFamily
         fontFamilies: root.fontFamilies
@@ -3731,7 +3846,9 @@ ApplicationWindow {
             " i": "importFiles",
             " I": "importFolder",
             " e": "export"
-        } : {}) : Object.assign({
+        } : {
+            " p": "preview"
+        }) : Object.assign({
             "  ": "save",
             " q": "shortcuts",
             " ,": "settings",
@@ -3756,6 +3873,8 @@ ApplicationWindow {
             "[": "leave",
             "<CR>": "open",
             "_": "scratch"
+        } : {}, !root.filePath && root.scratchpad && !root.web ? {
+            " p": "preview"
         } : {})
         // With a selection too, so the list can run a shortcut on it.
         visualCommandKeys: ({
@@ -3792,10 +3911,11 @@ ApplicationWindow {
             if (root.listing && root.activeView === editorView)
                 root.undoLast();
         }
-        // K's box follows the cursor, and Esc closes it.
+        // K's box follows the cursor, and Esc closes it; so does the
+        // preview pane, which stays.
         onCursorChanged: {
-            if (infoBox.shown)
-                Qt.callLater(root.followInfo);
+            if (infoBox.shown || root.previewShown)
+                Qt.callLater(root.followCursor);
         }
         onHighlightsCleared: root.closeInfo()
         // An entry yanked or marked is something done in its dir, which [
@@ -3945,7 +4065,7 @@ ApplicationWindow {
         // A line's height between the field and the listing's first line.
         anchors.topMargin: root.listing ? lineHeight - textArea.topPadding : 0
         anchors.left: parent.left
-        anchors.right: parent.right
+        anchors.right: root.previewShown ? previewPane.left : parent.right
         anchors.bottom: parent.bottom
         vim: vim
         findBar: findBar
@@ -3973,7 +4093,7 @@ ApplicationWindow {
             if (root.listing) {
                 checkTimer.restart();
                 Qt.callLater(root.updatePendingLines);
-                Qt.callLater(root.followInfo); // another entry can be on the line
+                Qt.callLater(root.followCursor); // another entry can be on the line
                 // Once vim has the hidden text of the editor's own edits
                 // (typing: see trackEdit), which come after this.
                 Qt.callLater(root.checkModified);
@@ -3986,6 +4106,26 @@ ApplicationWindow {
                     autoSaveTimer.restart();
             }
         }
+    }
+
+    // Beside the listing (or the scratchpad), a picture of the entry on the
+    // cursor's line (Space p, see followPreview), :set previewwidth of the
+    // window's width (see paneWidth). Its edge, dragged, resizes it, which
+    // letting go saves, and uses in every window, as the Settings window
+    // does, and a double-click puts back Koil's default there.
+    PreviewPane {
+        id: previewPane
+
+        visible: root.previewShown
+        anchors.top: editorView.top
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        width: root.paneWidth(vim.previewWidth)
+        color: (editorView.textArea.background as Rectangle).color
+        theme: theme
+        onWidthRequested: width => root.resizePreview(width)
+        onWidthChosen: root.changeSetting("previewWidth", vim.previewWidth)
+        onWidthReset: root.changeSetting("previewWidth", root.defaultPreviewWidth)
     }
 
     // Clips the find bar as it slides in from above the editor.

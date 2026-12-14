@@ -47,7 +47,8 @@
   run `Contents/MacOS/Koil` with `DYLD_PRINT_LIBRARIES=1`, and compare
   what's loaded from the bundle with and without the deletes. A new
   import (`QtQuick.Particles`), a picture (an `Image`) or a network
-  request needs what's deleted for it put back.
+  request needs what's deleted for it put back; but not the preview
+  pane's pictures, which the system makes (see Preview).
 - **Windows**: `lib.rs` sets the Fusion style (`QQuickStyle::setStyle`, unless
   `QT_QUICK_CONTROLS_STYLE` is set; setting that variable from Rust doesn't
   reach Qt, which reads the C runtime's startup copy), because the default

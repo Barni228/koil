@@ -4,8 +4,9 @@
 // shortcut, launching Koil if it isn't running; the files come on the
 // pasteboard. And what Finder says is available on a volume
 // (importantCapacity), which only Foundation tells, the apps its Open
-// With lists (appsToOpen), which only AppKit does, and mounting a share as
-// its Connect to Server does (mountShare), which only NetFS does.
+// With lists (appsToOpen), which only AppKit does, mounting a share as
+// its Connect to Server does (mountShare), which only NetFS does, and the
+// preview pane's thumbnails (makeThumbnail), which only Quick Look makes.
 
 #include "native.h"
 #include "koil/src/ffi.cxx.h"
@@ -15,9 +16,13 @@
 #include <QtCore/QJsonDocument>
 #include <QtCore/QJsonObject>
 #include <QtCore/QPointer>
+#include <QtCore/QSize>
+#include <QtGui/QColorSpace>
+#include <QtGui/QImage>
 
 #import <AppKit/AppKit.h>
 #import <NetFS/NetFS.h>
+#import <QuickLookThumbnailing/QuickLookThumbnailing.h>
 
 namespace {
 
@@ -58,6 +63,54 @@ shortcutLabel(NSString* keyEquivalent)
     { NSRightArrowFunctionKey, QStringLiteral("→") },
   };
   return label + arrows.value(c, key.toUpper());
+}
+
+// Keeps an Objective-C object (no ARC here) while a copy of it is kept,
+// so a C++ lambda can hold one.
+class Retained
+{
+public:
+  explicit Retained(id object)
+    : object([object retain])
+  {
+  }
+  Retained(const Retained& other)
+    : object([other.object retain])
+  {
+  }
+  Retained& operator=(const Retained&) = delete;
+  ~Retained() { [object release]; }
+
+  id object;
+};
+
+// `cgImage` as a QImage, its colors as sRGB's (an iPhone's photo is
+// Display P3's), which is what Qt Quick draws in: drawn into the QImage's
+// pixels, as Qt's own conversion does.
+QImage
+imageOf(CGImageRef cgImage)
+{
+  if (!cgImage)
+    return {};
+  QImage image(int(CGImageGetWidth(cgImage)), int(CGImageGetHeight(cgImage)), QImage::Format_ARGB32_Premultiplied);
+  if (image.isNull())
+    return {};
+  image.fill(Qt::transparent);
+  CGColorSpaceRef sRgb = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+  CGContextRef context = CGBitmapContextCreate(image.bits(),
+                                               image.width(),
+                                               image.height(),
+                                               8,
+                                               image.bytesPerLine(),
+                                               sRgb,
+                                               kCGImageAlphaPremultipliedFirst | kCGBitmapByteOrder32Host);
+  CGColorSpaceRelease(sRgb);
+  if (!context)
+    return {};
+  CGContextDrawImage(context, CGRectMake(0, 0, image.width(), image.height()), cgImage);
+  CGContextRelease(context);
+  image.setColorSpace(QColorSpace::SRgb);
+  return image;
 }
 
 } // namespace
@@ -211,5 +264,35 @@ mountShare(const QString& url, QString& mounted)
       CFRelease(mounts);
     }
     return error == 0 && mounted.isEmpty() ? ENOENT : error;
+  }
+}
+
+std::function<void()>
+makeThumbnail(const QString& path, const QSize& size, std::function<void(const QImage&)> done)
+{
+  @autoreleasepool {
+    NSURL* url = [NSURL fileURLWithPath:path.toNSString()];
+    // In pixels, so a scale of 1. A thumbnail alone, not the file's icon,
+    // which Quick Look gives a file it has none for (a folder): the pane
+    // says there's no preview instead.
+    QLThumbnailGenerationRequest* request =
+      [[QLThumbnailGenerationRequest alloc] initWithFileAtURL:url
+                                                         size:CGSizeMake(size.width(), size.height())
+                                                        scale:1
+                                          representationTypes:QLThumbnailGenerationRequestRepresentationTypeThumbnail];
+    const Retained kept(request);
+    [request release];
+    // On a queue of Quick Look's. Its extensions make it in processes of
+    // their own, so a file that breaks one doesn't break Koil, and it keeps
+    // what it made, so going back to a file shows it at once.
+    [QLThumbnailGenerator.sharedGenerator
+      generateBestRepresentationForRequest:request
+                         completionHandler:^(QLThumbnailRepresentation* thumbnail, NSError* error) {
+                           (void)error;
+                           @autoreleasepool {
+                             done(imageOf(thumbnail.CGImage));
+                           }
+                         }];
+    return [kept] { [QLThumbnailGenerator.sharedGenerator cancelRequest:kept.object]; };
   }
 }

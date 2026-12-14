@@ -18,7 +18,7 @@ the only record of why things are as they are. A section named elsewhere
 | File | Sections |
 |---|---|
 | `docs/layout.md` | Layout |
-| `docs/listing.md` | The listing, Prefixes, Problems, The path field, Path history, Back and forward, Recent folders, Completion, Drives, Shares, Keys, Update, Colors, Clipboard, Big dirs, Paths that aren't Unicode |
+| `docs/listing.md` | The listing, Prefixes, Problems, The path field, Path history, Back and forward, Recent folders, Completion, Drives, Shares, Keys, Preview, Update, Colors, Clipboard, Big dirs, Paths that aren't Unicode |
 | `docs/apply.md` | Apply and undo, Undo history, Deleting for good, Waiting, Changes on disk, Quitting (both) |
 | `docs/sizes.md` | Info, Sorting, Dir sizes, Kept sizes, Stale sizes |
 | `docs/files.md` | Files, `:e`, Files changed on disk, Autosave, Scratchpad, Syntax, Links, Matching brackets |
@@ -54,8 +54,9 @@ A line a file; `docs/layout.md` says what each has, by function.
 - `qml/Editor.qml`: the `TextArea` and everything drawn with it.
 - `qml/Vim.qml`: the vim emulation. `qml/text.js`: pure text helpers (`Txt`).
 - `qml/ConfirmDialog.qml` (every question), `PickList.qml`, `HelpPanel.qml`
-  + `help.js`, `FindBar.qml`, `SettingsWindow.qml`, `ShortcutsWindow.qml`,
-  `StatusLine.qml`, `Theme.qml` and the controls that share its look.
+  + `help.js`, `FindBar.qml`, `PreviewPane.qml`, `SettingsWindow.qml`,
+  `ShortcutsWindow.qml`, `StatusLine.qml`, `Theme.qml` and the controls
+  that share its look.
 - `tests/tst_vim.qml`, `tests/tst_shortcuts.qml`; Rust tests in
   `src/*/tests.rs`.
 - `scripts/`, `packaging/`, `fonts/`: bundling, icons, the Nerd Font.

@@ -174,6 +174,12 @@ mod bridge {
             serve: bool,
         ) -> bool;
 
+        /// Gives `engine` the preview pane's thumbnails, as the image
+        /// provider `thumbnail` (see native.h). Not on the web.
+        #[cfg(not(target_os = "emscripten"))]
+        #[cxx_name = "useThumbnails"]
+        fn use_thumbnails(engine: Pin<&mut QQmlApplicationEngine>);
+
         /// Has `window`, one of Koil's, take the requests for the window
         /// used last (see native.h).
         #[cxx_name = "takeRequests"]

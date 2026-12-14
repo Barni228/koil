@@ -85,6 +85,13 @@ QtObject {
     property string fontFamily: ""
     property string defaultFontFamily: ""
     property var fontFamilies: []
+    // :set previewwidth: how much of the window's width the preview pane
+    // takes, in percent (the view sizes it), with its default and range.
+    // Not a whole number after its edge is dragged (a tenth of a percent).
+    property real previewWidth: 40
+    property real defaultPreviewWidth: 40
+    property int minPreviewWidth: 10
+    property int maxPreviewWidth: 90
     // :set sidescrolloff: the columns kept in view on either side of the
     // cursor when the view scrolls sideways (see showColumn). Vim's
     // default is 0.
@@ -7417,6 +7424,9 @@ QtObject {
             { names: /^z$/, full: ["z"], keys: " j", takesArg: true, run: (arg, name) => commandKey(" j", name, arg) },
             // And K, :info.
             { names: /^inf(?:o)?$/, full: ["info"], keys: "K", run: (arg, name) => commandKey("K", name) },
+            // And Space p, :preview, the preview pane.
+            { names: /^pre(?:v|vi|vie|view)?$/, full: ["preview"], keys: " p",
+                run: (arg, name) => commandKey(" p", name) },
             { names: /^sho(?:r|rt|rtc|rtcu|rtcut|rtcuts)?$/, full: ["shortcuts"], keys: " q",
                 run: (arg, name) => commandKey(" q", name) },
             // :settings is Space , (not :se, which is :set), and with
@@ -8745,7 +8755,8 @@ QtObject {
     // hasn't. guifont is only the family (gvim's also takes a size, like
     // Menlo:h14), and shell only the program (vim's can have arguments).
     // hidden, gitignore, regex, sort, sortreverse, dirsfirst, autosave,
-    // visualwhitespace, theme, confirm and shellenv are Koil's (vim's hidden
+    // visualwhitespace, theme, confirm, shellenv and previewwidth (as vim's
+    // previewheight is its preview window's) are Koil's (vim's hidden
     // is about buffers; its sr, shiftround, Koil hasn't; autosave saves as
     // vim's autowrite and autowriteall do, and after edits; vim's confirm
     // asks rather than failing, as Koil's :confirm does), and
@@ -8761,6 +8772,8 @@ QtObject {
         { name: "wrap", property: "wrap", default: defaultWrap },
         { name: "visualwhitespace", short: "vws", property: "visualWhitespace", default: defaultVisualWhitespace },
         { name: "sidescrolloff", short: "siso", property: "sideScrollOff", default: 4, min: 0, max: 999 },
+        { name: "previewwidth", short: "pvw", property: "previewWidth", default: defaultPreviewWidth,
+            min: minPreviewWidth, max: maxPreviewWidth },
         { name: "shell", short: "sh", property: "shell", default: defaultShell, blank: systemShell },
         { name: "hidden", short: "hid", property: "showHidden", default: false },
         { name: "gitignore", short: "ignore", property: "gitignore", default: false },
@@ -8777,10 +8790,13 @@ QtObject {
 
     // An option as :set shows it, at `value`: "  nu", "nonu", "  fs=16" or
     // "  gfn=Fira Code". An empty one is its `blank`, if it has one (the
-    // system's shell).
+    // system's shell), and a number that isn't whole (a dragged
+    // previewwidth) has one decimal.
     function optionLabel(o, value) {
         if (value === "" && o.blank)
             value = o.blank;
+        if (typeof value === "number" && !Number.isInteger(value))
+            value = value.toFixed(1);
         return typeof value === "boolean" ? (value ? "  " : "no") + o.name : "  " + o.name + "=" + value;
     }
 

@@ -3,7 +3,7 @@
 - `src/lib.rs`: the crate's modules, and `run`, the startup: reads the
   command line (cli.rs), creates the app, installs the "Settings…"
   translator, the Nerd Font and the window icon, sets the Windows style,
-  loads `qml/main.qml`. Koil is a library so the web build (`web/`) can
+  gives the engine the preview pane's thumbnails, loads `qml/main.qml`. Koil is a library so the web build (`web/`) can
   link it as a static one (see Web).
 - `src/main.rs`: the desktop app, which calls `koil::run`.
 - `src/cli.rs`: the command line, with clap's builder and `arg!`
@@ -111,14 +111,17 @@
   what changed in
   a text (`TextChanges`, see Long texts), PCRE2's regular expressions
   (`regexMatches`, see Regular expressions), the event loop that
-  waits for work (`waitForWork`, see Waiting), and Koil's windows
+  waits for work (`waitForWork`, see Waiting), Koil's windows
   (`openWindow`, `RequestServer` for the command line's requests, see
-  New windows and Running Koil)).
+  New windows and Running Koil), and the preview pane's thumbnails
+  (`ThumbnailProvider`, `useThumbnails`, and `makeThumbnail` but on
+  macOS, see Preview)).
 - `cpp/finder_mac.mm`: the "Open in Koil" service on macOS (see Open in
   Koil), what Finder says is available on a volume
   (`importantCapacity`, see Info), the apps its Open With lists
-  (`appsToOpen`, see Keys), and mounting a share (`mountShare`, NetFS,
-  see Shares), Objective-C++, which `build.rs` adds only there
+  (`appsToOpen`, see Keys), mounting a share (`mountShare`, NetFS,
+  see Shares), and the preview pane's thumbnails (`makeThumbnail`, Quick
+  Look's, see Preview), Objective-C++, which `build.rs` adds only there
   (native.cpp has what the others get).
 - `cpp/apps_win.cpp`: the apps Explorer's Open With lists and opening a
   file with one (`appsToOpen`, `openWithApp`, see Keys), through the
@@ -151,6 +154,9 @@
   ID, as its path), or a warning's or error's message.
 - `qml/InfoBox.qml`: what `K` shows of an entry, in the middle of the
   window, without the keys (see Info).
+- `qml/PreviewPane.qml`: the pane right of the listing (`Space p`) with
+  a picture of the entry on the cursor's line, or why there's none (see
+  Preview).
 - `qml/CompletionList.qml`: the dirs Tab can complete the path field to, in
   a box under it, like VS Code's suggestions (see Completion), the
   words Ctrl-N and Ctrl-P go through (see Word completion), or what Tab

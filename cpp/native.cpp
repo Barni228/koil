@@ -5,6 +5,7 @@
 #include <array>
 #include <atomic>
 #include <cmath>
+#include <memory>
 #include <optional>
 
 #include <QtCore/QCoreApplication>
@@ -14,13 +15,18 @@
 #include <QtCore/QJsonDocument>
 #include <QtCore/QJsonObject>
 #include <QtCore/QMimeData>
+#include <QtCore/QMutex>
 #include <QtCore/QCache>
 #include <QtCore/QPointer>
 #include <QtCore/QRegularExpression>
 #include <QtCore/QSet>
 #include <QtCore/QThread>
+#ifndef Q_OS_WASM
+#include <QtCore/QThreadPool>
+#endif
 #include <QtCore/QTimer>
 #include <QtCore/QTranslator>
+#include <QtCore/QUrl>
 #include <QtGui/QAbstractTextDocumentLayout>
 #include <QtGui/QClipboard>
 #include <QtGui/QFileOpenEvent>
@@ -29,6 +35,7 @@
 #include <QtGui/QGuiApplication>
 #include <QtGui/QIcon>
 #include <QtGui/QImage>
+#include <QtGui/QImageReader>
 #include <QtGui/QKeyEvent>
 #include <QtGui/QMouseEvent>
 #include <QtGui/QPainter>
@@ -47,6 +54,7 @@
 #include <QtNetwork/QLocalSocket>
 #endif
 #include <QtQml/QQmlApplicationEngine>
+#include <QtQuick/QQuickImageProvider>
 #include <QtQuick/QQuickItem>
 #include <QtQuick/QQuickTextDocument>
 #include <QtQuick/QQuickWindow>
@@ -2105,6 +2113,123 @@ QString
 openWithApp(const QString&, const QString&)
 {
   return QStringLiteral("Koil can't open a file with another app here");
+}
+#endif
+
+#ifndef Q_OS_WASM
+namespace {
+
+// A thumbnail on its way (see useThumbnails), from makeThumbnail, which
+// may finish on any thread, also once Qt deleted the response (canceled,
+// or done with), so what it finishes is kept apart, and knows whether the
+// response is still there.
+class ThumbnailResponse : public QQuickImageResponse
+{
+public:
+  ThumbnailResponse(const QString& path, const QSize& size)
+    : made(std::make_shared<Made>())
+  {
+    made->response = this;
+    cancelIt = makeThumbnail(path, size, [made = made](const QImage& image) {
+      QMutexLocker lock(&made->mutex);
+      if (!made->response)
+        return;
+      made->image = image;
+      // Queued, on the response's thread (Qt's image reader's, which it
+      // was made on), so Qt has it even when makeThumbnail finishes
+      // before the response is given to it. Posted before the response
+      // can go, which then drops it.
+      QMetaObject::invokeMethod(made->response, &QQuickImageResponse::finished, Qt::QueuedConnection);
+    });
+  }
+
+  ~ThumbnailResponse() override
+  {
+    QMutexLocker lock(&made->mutex);
+    made->response = nullptr;
+  }
+
+  // None if there's no thumbnail, which the Image takes for an empty
+  // one, rather than an error, which it would write to the console for
+  // every file that has none (a folder).
+  QQuickTextureFactory* textureFactory() const override
+  {
+    QMutexLocker lock(&made->mutex);
+    return made->image.isNull() ? nullptr : QQuickTextureFactory::textureFactoryForImage(made->image);
+  }
+
+  QString errorString() const override { return {}; }
+
+  void cancel() override
+  {
+    if (cancelIt)
+      cancelIt();
+  }
+
+private:
+  struct Made
+  {
+    QMutex mutex;
+    ThumbnailResponse* response = nullptr;
+    QImage image;
+  };
+
+  std::shared_ptr<Made> made;
+  std::function<void()> cancelIt;
+};
+
+class ThumbnailProvider : public QQuickAsyncImageProvider
+{
+public:
+  QQuickImageResponse* requestImageResponse(const QString& id, const QSize& requestedSize) override
+  {
+    // Qt gives the id with some of the URL's escapes decoded (spaces),
+    // and others not (%25, %23, %3F), which this decodes: a path's `%`
+    // came as %25, as the rest of what encodeURIComponent escapes.
+    const QString path = QUrl::fromPercentEncoding(id.toUtf8());
+    // The Image's sourceSize, in pixels: Qt multiplies it by the screen's
+    // ratio for an image provider's.
+    const QSize size = requestedSize.isValid() && !requestedSize.isEmpty() ? requestedSize : QSize(512, 512);
+    return new ThumbnailResponse(path, size);
+  }
+};
+
+} // namespace
+
+void
+useThumbnails(QQmlApplicationEngine& engine)
+{
+  engine.addImageProvider(QStringLiteral("thumbnail"), new ThumbnailProvider);
+}
+#endif
+
+#if !defined(Q_OS_MACOS) && !defined(Q_OS_WASM)
+// macOS's is in finder_mac.mm. Qt's image plugins, on its pool's threads:
+// those the system's Qt has on Linux; in the Windows bundle, which leaves
+// them out, only the formats Qt Gui reads itself (PNG, BMP).
+std::function<void()>
+makeThumbnail(const QString& path, const QSize& size, std::function<void(const QImage&)> done)
+{
+  auto canceled = std::make_shared<std::atomic_bool>(false);
+  QThreadPool::globalInstance()->start([=] {
+    if (*canceled) {
+      done({});
+      return;
+    }
+    QImageReader reader(path);
+    // Upright, as a camera's EXIF says, so a turned photo fits as shown.
+    reader.setAutoTransform(true);
+    const bool turned = reader.transformation().testFlag(QImageIOHandler::TransformationRotate90);
+    // Read no bigger than it's shown (a JPEG reads at a fraction of its
+    // size much faster), and never bigger than it is. The size is the
+    // file's, before it's turned.
+    const QSize full = reader.size();
+    const QSize box = turned ? size.transposed() : size;
+    if (full.isValid() && (full.width() > box.width() || full.height() > box.height()))
+      reader.setScaledSize(full.scaled(box, Qt::KeepAspectRatio));
+    done(reader.read());
+  });
+  return [canceled] { *canceled = true; };
 }
 #endif
 

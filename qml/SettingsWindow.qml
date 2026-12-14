@@ -6,8 +6,9 @@ import QtQuick.Layouts
 
 // The Settings window (Cmd+,): font, font size, line numbers, syntax
 // colors, word wrap, whitespace in the selection, theme, whether folders
-// come first, whether files save themselves, when applying asks
-// first, the dir Koil starts in, and the shell :! runs commands in; and on
+// come first, the preview pane's width, whether files save themselves,
+// when applying asks first, the dir Koil starts in, and the shell :! runs
+// commands in; and on
 // macOS, the
 // shortcut that opens the folder selected in Finder, which System Settings
 // changes, the `koil` command, which it installs, and whether :! gets the
@@ -28,8 +29,9 @@ Window {
     // changeSetting.
     required property var app
     // The saved settings: fontSize, fontFamily, number, relativeNumber,
-    // syntax, wrap, visualWhitespace, colorScheme, dirsFirst, autoSave,
-    // confirmChanges, startDir, shell, shellEnvironment, shellTerminal.
+    // syntax, wrap, visualWhitespace, colorScheme, dirsFirst, previewWidth,
+    // autoSave, confirmChanges, startDir, shell, shellEnvironment,
+    // shellTerminal.
     required property var settings
     required property Theme theme
     // main.qml's Document, for the folder picked (a var, so this file needs
@@ -106,9 +108,6 @@ Window {
             scroller.scrollTo(top + item.height + margin - scroller.height);
     }
 
-    function setFontSize(size) {
-        app.changeSetting("fontSize", Math.max(app.minFontSize, Math.min(app.maxFontSize, size)));
-    }
     // What the Command line row says under its button.
     function commandNote() {
         if (commandError)
@@ -169,6 +168,7 @@ Window {
             visualWhitespace: true,
             colorScheme: "system",
             dirsFirst: true,
+            previewWidth: app.defaultPreviewWidth,
             autoSave: false,
             confirmChanges: "always",
             startDir: "",
@@ -201,8 +201,8 @@ Window {
             scroller.contentY = 0;
             fontSearch.focus = false;
             fontSearch.deselect();
-            sizeInput.focus = false;
-            sizeInput.deselect();
+            fontSizeSetting.unfocus();
+            previewWidthSetting.unfocus();
             startInput.focus = false;
             startInput.deselect();
             shellInput.focus = false;
@@ -309,6 +309,96 @@ Window {
         theme: win.theme
         checked: win.settings[settingCheck.key]
         onClicked: win.app.changeSetting(settingCheck.key, !settingCheck.checked)
+    }
+
+    // The number setting `key`, from `min` to `max`, as − value +, where
+    // the value can also be typed (a whole number, as it shows: the
+    // preview pane's width, dragged, has a tenth of a percent). The
+    // buttons go a `step`, to a multiple of it from between two, and are
+    // titled `less` and `more`; `unit` follows the value, and `name` is
+    // what a screen reader calls the field.
+    component NumberSetting: Rectangle {
+        id: number
+
+        required property string key
+        required property int min
+        required property int max
+        property int step: 1
+        property string less
+        property string more
+        property string unit
+        property string name
+        readonly property real value: win.settings[number.key]
+
+        function change(value) {
+            win.app.changeSetting(number.key, Math.max(number.min, Math.min(number.max, value)));
+        }
+        // Not focused nor selected, as the window opens (see open).
+        function unfocus() {
+            numberInput.focus = false;
+            numberInput.deselect();
+        }
+
+        implicitWidth: numberRow.implicitWidth + 4 * win.zoom
+        implicitHeight: 26 * win.zoom
+        radius: 4 * win.zoom
+        color: win.theme.field
+        border.color: numberInput.activeFocus ? win.accent : win.borderColor
+
+        Row {
+            id: numberRow
+
+            anchors.centerIn: parent
+
+            SettingButton {
+                iconPath: "M4 8 H12"
+                tip: number.less
+                enabled: number.value > number.min
+                onClicked: number.change(Math.ceil(number.value / number.step) * number.step - number.step)
+            }
+            TextInput {
+                id: numberInput
+
+                width: (number.unit ? 30 : 36) * win.zoom
+                height: 22 * win.zoom
+                text: Math.round(number.value)
+                font.pixelSize: Math.round(13 * win.zoom)
+                color: win.textColor
+                horizontalAlignment: number.unit ? TextInput.AlignRight : TextInput.AlignHCenter
+                verticalAlignment: TextInput.AlignVCenter
+                selectByMouse: true
+                selectionColor: win.theme.highlight
+                selectedTextColor: win.theme.highlightedText
+                // Any number it shows, clamped when it's entered.
+                validator: IntValidator {
+                    bottom: 0
+                    top: 999
+                }
+                Accessible.name: number.name
+                onActiveFocusChanged: if (activeFocus) selectAll()
+                onEditingFinished: {
+                    const value = parseInt(text);
+                    if (!isNaN(value))
+                        number.change(value);
+                    text = Qt.binding(() => Math.round(number.value));
+                }
+            }
+            Label {
+                visible: number.unit !== ""
+                height: 22 * win.zoom
+                rightPadding: 4 * win.zoom
+                verticalAlignment: Text.AlignVCenter
+                text: number.unit
+                font.pixelSize: Math.round(13 * win.zoom)
+                color: win.theme.dim
+            }
+            SettingButton {
+                iconPath: "M4 8 H12 M8 4 V12"
+                tip: number.more
+                enabled: number.value < number.max
+                onClicked: number.change(Math.floor(number.value / number.step) * number.step + number.step)
+            }
+        }
     }
 
     // Resets the setting `key`.
@@ -583,58 +673,15 @@ Window {
                     text: qsTr("Font size")
                     about: qsTr("The size of the editor's text, which everything else in Koil follows. View > Zoom In and Zoom Out, and `:set fontsize`, change it until Koil quits, and Actual Size goes back to this.")
                 }
-                // − size +, where the size can also be typed.
-                Rectangle {
-                    implicitWidth: sizeRow.implicitWidth + 4 * win.zoom
-                    implicitHeight: 26 * win.zoom
-                    radius: 4 * win.zoom
-                    color: win.theme.field
-                    border.color: sizeInput.activeFocus ? win.accent : win.borderColor
+                NumberSetting {
+                    id: fontSizeSetting
 
-                    Row {
-                        id: sizeRow
-
-                        anchors.centerIn: parent
-
-                        SettingButton {
-                            iconPath: "M4 8 H12"
-                            tip: qsTr("Smaller")
-                            enabled: win.settings.fontSize > win.app.minFontSize
-                            onClicked: win.setFontSize(win.settings.fontSize - 1)
-                        }
-                        TextInput {
-                            id: sizeInput
-
-                            width: 36 * win.zoom
-                            height: 22 * win.zoom
-                            text: win.settings.fontSize
-                            font.pixelSize: Math.round(13 * win.zoom)
-                            color: win.textColor
-                            horizontalAlignment: TextInput.AlignHCenter
-                            verticalAlignment: TextInput.AlignVCenter
-                            selectByMouse: true
-                            selectionColor: win.theme.highlight
-                            selectedTextColor: win.theme.highlightedText
-                            validator: IntValidator {
-                                bottom: 1
-                                top: 999
-                            }
-                            Accessible.name: qsTr("Font size")
-                            onActiveFocusChanged: if (activeFocus) selectAll()
-                            onEditingFinished: {
-                                const size = parseInt(text);
-                                if (!isNaN(size))
-                                    win.setFontSize(size);
-                                text = Qt.binding(() => win.settings.fontSize);
-                            }
-                        }
-                        SettingButton {
-                            iconPath: "M4 8 H12 M8 4 V12"
-                            tip: qsTr("Larger")
-                            enabled: win.settings.fontSize < win.app.maxFontSize
-                            onClicked: win.setFontSize(win.settings.fontSize + 1)
-                        }
-                    }
+                    key: "fontSize"
+                    min: win.app.minFontSize
+                    max: win.app.maxFontSize
+                    less: qsTr("Smaller")
+                    more: qsTr("Larger")
+                    name: qsTr("Font size")
                 }
                 Reset {
                     key: "fontSize"
@@ -720,6 +767,30 @@ Window {
                 }
                 Reset {
                     key: "dirsFirst"
+                }
+
+                // Not on the web, which has no preview pane.
+                SettingLabel {
+                    visible: !win.app.web
+                    text: qsTr("Preview width")
+                    about: qsTr("How much of the window's width the preview pane takes (`Space p`). Dragging its edge changes it here too, and double-clicking the edge puts it back. `:set previewwidth` changes it until Koil quits.")
+                }
+                NumberSetting {
+                    id: previewWidthSetting
+
+                    visible: !win.app.web
+                    key: "previewWidth"
+                    min: win.app.minPreviewWidth
+                    max: win.app.maxPreviewWidth
+                    step: 5
+                    less: qsTr("Narrower")
+                    more: qsTr("Wider")
+                    unit: "%"
+                    name: qsTr("Preview width")
+                }
+                Reset {
+                    visible: !win.app.web
+                    key: "previewWidth"
                 }
 
                 SettingLabel {

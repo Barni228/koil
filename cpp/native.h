@@ -6,8 +6,11 @@
 #include <QtCore/QStringList>
 
 #include <cstdint>
+#include <functional>
 
+class QImage;
 class QQmlApplicationEngine;
+class QSize;
 
 // Work on a thread of Rust's (see work.rs).
 struct Work;
@@ -136,6 +139,23 @@ QString appsToOpen(const QString& path);
 // or empty. Windows only (macOS has `open -a`); elsewhere it says it
 // can't.
 QString openWithApp(const QString& path, const QString& app);
+
+// Gives `engine` the image provider `thumbnail`, whose images are the
+// preview pane's (see Preview): `image://thumbnail/` and a path, encoded
+// as encodeURIComponent does, is a picture of that file as big as the
+// Image's sourceSize at most, or an empty one (not an error) if there's
+// none, made on a thread (see makeThumbnail). Not on the web, which has
+// no threads.
+void useThumbnails(QQmlApplicationEngine& engine);
+
+// Makes a picture of the file at `path` that fits in `size` (pixels), and
+// calls `done` with it once, on any thread, or with a null image if there
+// isn't one: on macOS the system's thumbnail (Quick Look's, as Finder
+// shows them: a photo upright, in its colors, a video's frame, a PDF's
+// first page, …, in finder_mac.mm), elsewhere the file read as an image,
+// as Qt's image plugins can. Gives what cancels it, after which `done`
+// may not be called. Not on the web.
+std::function<void()> makeThumbnail(const QString& path, const QSize& size, std::function<void(const QImage&)> done);
 
 // Sets the Qt Quick Controls style. Must run before QML is loaded.
 void setControlsStyle(const QString& style);

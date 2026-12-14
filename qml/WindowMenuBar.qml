@@ -208,6 +208,19 @@ MenuBar {
                 checked = Qt.binding(() => menus.app.wordWrap);
             }
         }
+        // Not in the web version, which has no thumbnails (see
+        // main.qml's previewShown).
+        MenuItem {
+            text: qsTr("&Preview")
+            visible: !menus.app.web
+            height: visible ? implicitHeight : 0
+            checkable: true
+            checked: menus.app.preview
+            onTriggered: {
+                menus.app.togglePreview();
+                checked = Qt.binding(() => menus.app.preview);
+            }
+        }
     }
     // On macOS, About is in the app's menu.
     Menu {

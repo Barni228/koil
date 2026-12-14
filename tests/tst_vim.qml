@@ -510,6 +510,16 @@ TestCase {
         theme: theme
     }
 
+    // The preview pane, at the window's right edge, as main.qml puts it,
+    // showing nothing.
+    Component {
+        id: previewPaneComponent
+
+        PreviewPane {
+            x: parent ? parent.width - width : 0
+        }
+    }
+
     property int defaultChunkTime
     property real defaultCharWidth
     property real defaultLineHeight
@@ -1966,6 +1976,33 @@ TestCase {
         vim.defaultAutoSave = false;
         keys(":set as&<CR>");
         verify(!vim.autoSave);
+    }
+
+    // :set previewwidth (pvw), the preview pane's share of the window's
+    // width in percent: whole numbers in its range, whatever its edge was
+    // dragged to shown with a decimal, and & the saved one.
+    function test_setPreviewWidth() {
+        load("a");
+        keys(":set pvw=30<CR>");
+        compare(vim.previewWidth, 30);
+        keys(":set pvw+=5<CR>:set pvw?<CR>");
+        compare(vim.message, "  previewwidth=35");
+        keys(":set pvw=5<CR>");
+        compare(vim.message, "E474: Invalid argument: pvw=5 (10 to 90)");
+        keys(":set pvw=37.5<CR>");
+        compare(vim.message, "E521: Number required after =: pvw=37.5");
+        compare(vim.previewWidth, 35);
+        // Dragged.
+        vim.previewWidth = 37.3;
+        keys(":set<CR>");
+        compare(vim.message, "  previewwidth=37.3");
+        vim.defaultPreviewWidth = 25;
+        keys(":set pvw&<CR>");
+        compare(vim.previewWidth, 25);
+        vim.defaultPreviewWidth = 40;
+        keys(":set previewwidth&<CR>:set<CR>");
+        compare(vim.previewWidth, 40);
+        compare(vim.message, "");
     }
 
     // The settings that aren't vim's options are :set's too, for the
@@ -4517,6 +4554,7 @@ TestCase {
             " j": "recent",
             " q": "shortcuts",
             " ,": "settings",
+            " p": "preview",
             "K": "info"
         };
         keyCommands.clear();
@@ -4531,9 +4569,12 @@ TestCase {
         keys(":settings<CR>:sett<CR>");
         // K is :info.
         keys(":info<CR>:inf<CR>");
+        // Space p is :preview, cut short to :pre.
+        keys(":preview<CR>:pre<CR>");
         compare(ran(), [["apply", 0], ["apply", 0], ["applyAsking", 0], ["applyAsking", 0], ["undoApply", 0],
             ["undoApply", 0], ["reveal", 0], ["reveal", 0], ["openInApp", 0], ["openInApp", 0],
-            ["shortcuts", 0], ["shortcuts", 0], ["settings", 0], ["settings", 0], ["info", 0], ["info", 0]]);
+            ["shortcuts", 0], ["shortcuts", 0], ["settings", 0], ["settings", 0], ["info", 0], ["info", 0],
+            ["preview", 0], ["preview", 0]]);
         compare(vim.message, "");
         // They take no range, nor an argument.
         keys(":2reveal<CR>");
@@ -4546,7 +4587,7 @@ TestCase {
         compare(vim.message, "E492: Not an editor command: i");
         keys(":settings x<CR>");
         compare(vim.message, "E518: Unknown setting: x");
-        compare(keyCommands.count, 16);
+        compare(keyCommands.count, 18);
         // The keys run it too.
         keyCommands.clear();
         keys(" ,");
@@ -9475,5 +9516,46 @@ TestCase {
         compare(ages.filter((color, i) => ages.indexOf(color) === i).length, 5);
         compare(ages[3], String(theme.dim));
         compare(ages[4], String(theme.faint));
+    }
+
+    // The preview pane's edge resizes it: a drag asks for the width that
+    // keeps the edge where it was grabbed under the pointer, letting go
+    // says it's chosen, and a double-click asks for the width it had at
+    // first.
+    function test_previewPaneEdge() {
+        // In the window's own item, as the TestCase isn't visible, so
+        // nothing in it takes a click.
+        const view = tc.Window.contentItem;
+        const pane = createTemporaryObject(previewPaneComponent, view, { theme: theme, width: 250, height: 200 });
+        const asked = [];
+        let chosen = 0, reset = 0;
+        pane.widthRequested.connect(width => {
+            asked.push(width);
+            pane.width = width;
+        });
+        pane.widthChosen.connect(() => chosen++);
+        pane.widthReset.connect(() => reset++);
+        compare(pane.x, view.width - 250);
+        // Grabbed 2 pixels into the edge, 30 to the left, then 10 back:
+        // the pane grows by 30, then shrinks by 10, as the edge moves. A
+        // move without the button held would be a hover.
+        mousePress(pane, 2, 100);
+        mouseMove(pane, -28, 100, -1, Qt.LeftButton);
+        compare(asked, [280]);
+        compare(pane.x, view.width - 280);
+        mouseMove(pane, 12, 100, -1, Qt.LeftButton);
+        compare(asked, [280, 270]);
+        compare(chosen, 0);
+        mouseRelease(pane, 2, 100);
+        compare(chosen, 1);
+        // A click isn't a drag: what :set changed for a while isn't saved.
+        mouseDoubleClickSequence(pane, 2, 100);
+        compare(reset, 1);
+        compare(chosen, 1);
+        // Not the picture: it doesn't take a drag.
+        mousePress(pane, 100, 100);
+        mouseMove(pane, 50, 100, -1, Qt.LeftButton);
+        mouseRelease(pane, 50, 100);
+        compare(asked, [280, 270]);
     }
 }

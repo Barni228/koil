@@ -48,12 +48,14 @@ fn main() {
         builder.qt_module("Network")
     };
     match std::env::var("CARGO_CFG_TARGET_OS").as_deref() {
-        // The "Open in Koil" service, the apps of Open With and mounting
-        // a share on macOS (Objective-C++, for AppKit and NetFS).
+        // The "Open in Koil" service, the apps of Open With, mounting a
+        // share and the preview pane's thumbnails on macOS (Objective-C++,
+        // for AppKit, NetFS and Quick Look's).
         Ok("macos") => {
             builder.cpp_file("cpp/finder_mac.mm").build();
             println!("cargo::rustc-link-lib=framework=AppKit");
             println!("cargo::rustc-link-lib=framework=NetFS");
+            println!("cargo::rustc-link-lib=framework=QuickLookThumbnailing");
         }
         // The apps of Explorer's Open With, through the shell's COM
         // interfaces (uuid has their IDs, as BHID_DataObject).

@@ -25,7 +25,8 @@ function sections(help) {
                 "<cr>", "cr", "path", "pattern", "glob", "folder", "dir", "undo", "tab", "<tab>", "g.", "gi",
                 "gr", "gs", "sorting", "_", ":_", ":_put", ":_pu", "_put", "_pu", "scratch", "scratchpad",
                 "reveal", "finder", "explorer", "openwith", "openw", "open-with",
-                "app", "K", "info", "inf", "stat", "permissions", "symlink", "drive", "drives"],
+                "app", "K", "info", "inf", "stat", "permissions", "symlink", "drive", "drives", "preview",
+                "pre", "thumbnail"],
             intro: "Koil shows a dir as text, a line per entry: its icon (which hides its ID), two spaces "
                 + "and its name, with `/` after a dir's. Edit a name to rename, delete lines to delete, "
                 + "copy lines to copy, and write new ones to create (`new.txt`, `new/dir/`). A line cut "
@@ -75,6 +76,14 @@ function sections(help) {
                     + " (from the path field, the open dir; in a file, the file; in the scratchpad, the "
                     + "entry pasted on the line, or the path under the cursor). The box stays while you "
                     + "move (`j`, `k`), showing the entry you're on, until `Esc`."],
+                // A browser has no thumbnails.
+                ...(web ? [] : [["`Space p`  `:preview`", "Show or hide the preview pane, right of the listing: a "
+                    + "picture of the entry on the line"
+                    + (isMac ? " as Finder shows it (a photo, a video's frame, a PDF's first page)" : "")
+                    + ", which follows the cursor (in the scratchpad, as `Space r` takes it). A window opens "
+                    + "without it (View > Preview shows it too). Drag its edge to resize it, which is saved (as "
+                    + "Settings' Preview width), or `:set pvw=30` for 30% in this window (see `:h pvw`). "
+                    + "Double-clicking the edge, `:settings pvw&` or Settings' reset button puts back 40%."]]),
                 ["`!`", "Run a shell command on the entry on the line (or the marked ones: see `:h m`): "
                     + "`!git add` or `!rm`, then `Enter` (see `:h !`)."],
                 ["`Shift+Enter`", "Vim's `Enter`: the first character of the next line."],
@@ -149,7 +158,7 @@ function sections(help) {
                 "number", "nu", "relativenumber", "rnu", "syntax", "syn", "wrap", "visualwhitespace", "vws", "whitespace",
                 "sidescrolloff", "siso", "hidden", "hid",
                 "gitignore", "ignore", "regex", "re", "sort", "sortreverse", "sr", "dirsfirst", "df", "autosave", "as",
-                "colors", "theme", "shellenv", "guipty"],
+                "colors", "theme", "shellenv", "guipty", "previewwidth", "pvw"],
             intro: "`:set` alone lists the options that aren't at their default. Several can be set at "
                 + "once: `:set nu rnu fs=18`. They last until the window closes; `:settings` saves them (see `:h settings`).",
             rows: [
@@ -181,6 +190,9 @@ function sections(help) {
                 ["`sortreverse`  `sr`", "Sort the other way round."],
                 ["`dirsfirst`  `df`", "Folders before files, else sorted with them. Sorted by size, a folder "
                     + "goes after the files until its size is counted. Default: the one in Settings (on)."],
+                ...(web ? [] : [["`previewwidth`  `pvw`", "How much of the window's width the preview pane "
+                    + "takes, in percent, 10 to 90 (see `:h preview`). Default: the one in Settings (40), which "
+                    + "dragging the pane's edge changes."]]),
                 ["`autosave`  `as`", "Save a file a second after each change made out of insert mode, and before "
                     + "it's left (where Koil would ask), the window closes or loses the keys to another app "
                     + "or Koil window, or a shell command runs. Not the "
@@ -290,8 +302,8 @@ function sections(help) {
                     + "are any list's: see `:h pick`."],
                 ["`:apply`  `:open` …", "Each key starting with `Space`, and `K`, is a command too, for a "
                     + "shortcut or `koil -c` to say what it does: `:apply`, `:confirm apply`, `:undolist`, "
-                    + "`:reveal`, `:open`, `:openwith`, `:z`, `:shortcuts`, `:settings` and `:info` (see "
-                    + "`:h space`)."],
+                    + "`:reveal`, `:open`, `:openwith`, `:preview`, `:z`, `:shortcuts`, `:settings` and "
+                    + "`:info` (see `:h space`)."],
                 ["`:norm keys`", "Press keys, as a macro does, like `:norm gss` (keys such as `<CR>` and `<Esc>` "
                     + "written as in a shortcut: see `:h keynames`). With a range, on each line, from its start (`:%norm A;`). "
                     + "`:norm!` leaves your shortcuts out."],
@@ -779,6 +791,8 @@ function sections(help) {
                 ["`Space o`  `:open`", "Open the entry on the line (in a file, the file) in its default app."],
                 ["`Space O`  `:openwith`", "Open it with an app picked from those that can, or with "
                     + "`:openwith app`, the app of that name, listed or not (see `:h openwith`)."],
+                ...(web ? [] : [["`Space p`  `:preview`", "Show or hide the preview pane: a picture of the entry "
+                    + "on the line, in the listing and the scratchpad (see `:h preview`)."]]),
                 ["`Space j`  `:z`", "Go to a recent folder, picked from those you go to most, or with `:z "
                     + "words`, the best one that has them (see `:h recent`)."],
                 ["`Space q`  `:shortcuts`", "List your shortcuts, and the built-in ones (see `:h shortcuts`)."],

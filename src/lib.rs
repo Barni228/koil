@@ -121,6 +121,11 @@ pub fn run() {
     }
 
     let mut engine = QQmlApplicationEngine::new();
+    // Before any window, whose preview pane shows them.
+    #[cfg(not(target_os = "emscripten"))]
+    if let Some(engine) = engine.as_mut() {
+        ffi::use_thumbnails(engine);
+    }
     // Before the window, which would take requests (koil -e) as it opens.
     #[cfg(not(target_os = "emscripten"))]
     if listen && let Some(engine) = engine.as_mut() {
