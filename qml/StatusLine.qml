@@ -29,21 +29,9 @@ Pane {
     readonly property real rowHeight: status.height
 
     // The command line's [from, to) as the status line shows it: in its
-    // parts' colors, as styled text, where its spaces are no-break ones,
-    // which it doesn't run together.
+    // parts' colors, as styled text (see Txt.partsHtml).
     function commandLineHtml(from, to) {
-        const line = bar.vim.commandLine;
-        const html = s => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/ /g, "&nbsp;");
-        let shown = "", at = from;
-        for (const p of bar.commandParts) {
-            const start = Math.max(p.start, at), end = Math.min(p.end, to);
-            if (start >= end)
-                continue;
-            shown += html(line.slice(at, start)) + "<font color=\"" + bar.theme.commandColor(p.kind) + "\">"
-                + html(line.slice(start, end)) + "</font>";
-            at = end;
-        }
-        return shown + html(line.slice(at, to));
+        return Txt.partsHtml(bar.vim.commandLine, bar.commandParts, kind => bar.theme.commandColor(kind), from, to);
     }
 
     // Where each row of the command line `line` starts, wrapped to `width`

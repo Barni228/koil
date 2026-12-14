@@ -576,6 +576,14 @@ FocusScope {
         property string placeholder
         property bool invalid
         default property alias tools: toolRow.data
+        // The parts of its text to color ({ start, end, kind }, kinds of
+        // theme.patternColors, see Txt.patternParts): none without a
+        // regex. It draws its text again over its own, in their colors,
+        // as a TextInput colors none, and its own is clear then
+        // (`colored`), but while an input method composes, as only it
+        // shows what's composed.
+        property var parts: []
+        readonly property bool colored: parts.length > 0 && textInput.preeditText === ""
 
         // What the field had when it was used, oldest first (see remember),
         // which Up and Down put back (see browse). Kept until Koil quits.
@@ -636,11 +644,18 @@ FocusScope {
             anchors.rightMargin: 4 * bar.zoom
             anchors.verticalCenter: parent.verticalCenter
             clip: true
-            color: bar.theme.text
+            color: field.colored ? "transparent" : bar.theme.text
+            // The editor's, as a pattern is written in it.
+            font.family: bar.theme.font.family
             font.pixelSize: Math.round(13 * bar.zoom)
             selectByMouse: true
             selectionColor: bar.theme.highlight
-            selectedTextColor: bar.theme.highlightedText
+            selectedTextColor: field.colored ? "transparent" : bar.theme.highlightedText
+            // Qt's own cursor has the text's color, which can be clear.
+            cursorDelegate: FieldCaret {
+                input: textInput
+                color: bar.theme.text
+            }
             Keys.onPressed: event => {
                 // Undo and redo the document (a replace, say), not the field.
                 if (event.matches(StandardKey.Undo) || event.matches(StandardKey.Redo))
@@ -659,6 +674,29 @@ FocusScope {
                 event.accepted = true;
             }
 
+            // Its text in its parts' colors (see `parts`), over the
+            // selection too, where it shows it, as it scrolls sideways:
+            // the cursor's place, less the text before it (a font of one
+            // width, so the colors don't move the characters), as the
+            // shortcuts window's keys.
+            Text {
+                objectName: "coloredText"
+                x: textInput.cursorRectangle.x - beforeCursor.advanceWidth
+                anchors.baseline: parent.baseline
+                visible: field.colored
+                text: field.colored ? Txt.partsHtml(textInput.text, field.parts, kind => bar.theme.patternColors[kind],
+                    0, textInput.text.length) : ""
+                font: textInput.font
+                color: bar.theme.text
+                textFormat: Text.StyledText
+
+                TextMetrics {
+                    id: beforeCursor
+
+                    font: textInput.font
+                    text: field.colored ? textInput.text.slice(0, textInput.cursorPosition) : ""
+                }
+            }
             Text {
                 anchors.fill: parent
                 visible: textInput.text === ""
@@ -726,13 +764,19 @@ FocusScope {
                 Field {
                     id: findField
 
+                    objectName: "findField"
                     Layout.preferredWidth: bar.fieldWidth
                     placeholder: qsTr("Find")
                     invalid: bar.error !== ""
+                    parts: bar.useRegex ? Txt.patternParts(bar.query, true) : []
                     onEnterPressed: modifiers => bar.enterPressed(false, modifiers)
+                    // Tab goes on to the replace field, showing it if it's
+                    // hidden, as the chevron does.
                     onTabPressed: backward => {
-                        if (bar.replaceShown && !backward)
-                            replaceField.input.forceActiveFocus();
+                        if (backward)
+                            return;
+                        bar.replaceShown = true;
+                        replaceField.input.forceActiveFocus();
                     }
 
                     BarButton {
@@ -816,8 +860,10 @@ FocusScope {
                 Field {
                     id: replaceField
 
+                    objectName: "replaceField"
                     Layout.preferredWidth: bar.fieldWidth
                     placeholder: qsTr("Replace")
+                    parts: bar.useRegex ? Txt.findReplacementParts(bar.replacement) : []
                     onEnterPressed: modifiers => bar.enterPressed(true, modifiers)
                     onTabPressed: backward => {
                         if (backward)

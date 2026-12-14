@@ -7365,6 +7365,54 @@ TestCase {
         compare(findBar.replacement, "x");
         compare(findBar.query, query);
         findBar.close();
+        // Tab goes on to the replace field while it's hidden too, showing
+        // it, and Shift+Tab back.
+        findBar.open(false);
+        verify(!findBar.replaceShown);
+        keyClick(Qt.Key_Tab);
+        verify(findBar.replaceShown);
+        verify(findChild(findBar, "replaceField").input.activeFocus);
+        keyClick(Qt.Key_Backtab);
+        verify(findChild(findBar, "findField").input.activeFocus);
+        findBar.close();
+    }
+
+    // With a regex, the find bar's fields are colored as the command
+    // line's patterns, the query with none of vim's own: their text is
+    // drawn again over their own, which is clear then, where they show it
+    // as they scroll.
+    function test_findBarColors() {
+        const parts = (s, of) => of(s).map(p => s.slice(p.start, p.end) + ":" + p.kind);
+        compare(parts("\\v\\%V(a|b)+", s => Txt.patternParts(s, true)),
+            ["\\v:escape", "\\%:escape", "(:group", "|:group", "):group", "+:quantifier"]);
+        compare(parts("$1-$<n>$&$$\\2\\n\\x$", Txt.findReplacementParts),
+            ["$1:group", "$<n>:group", "$&:group", "$$:escape", "\\2:group", "\\n:escape"]);
+        load("one two three");
+        findBar.open(true);
+        const field = findChild(findBar, "findField"), shown = findChild(field, "coloredText");
+        findBar.query = "t(w|h)";
+        verify(field.colored);
+        compare(field.input.color.a, 0);
+        verify(shown.text.includes("<font color=\"" + theme.patternColors.group + "\">(</font>"), shown.text);
+        compare(field.input.font.family, theme.font.family);
+        // Where the field shows its text, as it scrolls.
+        findBar.query = "x".repeat(300) + "(a)";
+        field.input.cursorPosition = findBar.query.length;
+        verify(field.input.positionToRectangle(0).x < 0);
+        fuzzyCompare(shown.x, field.input.positionToRectangle(0).x, 1);
+        field.input.cursorPosition = 0;
+        fuzzyCompare(shown.x, field.input.positionToRectangle(0).x, 1);
+        // Without a regex, the field's own text shows.
+        findBar.useRegex = false;
+        verify(!field.colored);
+        compare(shown.text, "");
+        compare(field.input.color, theme.text);
+        findBar.useRegex = true;
+        findBar.replacement = "[$1]";
+        verify(findChild(findBar, "replaceField").colored);
+        findBar.query = "";
+        findBar.replacement = "";
+        findBar.close();
     }
 
     // ---- Help ----------------------------------------------------------------

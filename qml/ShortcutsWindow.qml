@@ -639,32 +639,9 @@ Window {
             selectionColor: win.theme.highlight
             selectedTextColor: field.mono ? "transparent" : win.theme.highlightedText
             // Qt's own cursor has the text's color, which is clear for keys.
-            // Like it, this one blinks (but stays while it moves), and like
-            // macOS's, it hides while text is selected.
-            cursorDelegate: Rectangle {
-                id: caret
-
-                width: fieldInput.cursorRectangle.width
+            cursorDelegate: FieldCaret {
+                input: fieldInput
                 color: win.theme.windowText
-                visible: fieldInput.activeFocus && fieldInput.selectionStart === fieldInput.selectionEnd
-
-                Timer {
-                    id: blink
-
-                    interval: Qt.styleHints.cursorFlashTime / 2
-                    running: caret.visible && interval > 0
-                    repeat: true
-                    onTriggered: caret.opacity = caret.opacity ? 0 : 1
-                    onRunningChanged: caret.opacity = 1
-                }
-                Connections {
-                    target: fieldInput
-
-                    function onCursorPositionChanged() {
-                        caret.opacity = 1;
-                        blink.restart();
-                    }
-                }
             }
             Accessible.name: field.label
             Keys.onPressed: event => field.keyPressed(event)

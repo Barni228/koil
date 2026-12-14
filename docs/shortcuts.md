@@ -183,7 +183,8 @@
   cursor's place less the text before it, so it follows the field's
   scrolling (a font of one width, so the colors move nothing). Qt draws
   the cursor in the text's color, so the field has its own
-  (`cursorDelegate`), which blinks as Qt's does. The window's height is the form's, worked out before
+  (`cursorDelegate`, a `FieldCaret`, as the find bar's), which blinks as
+  Qt's does. The window's height is the form's, worked out before
   the form is first laid out, when a wrapped text is measured too tall, so
   its hint is one line.
 - **Shortcuts**: use `StandardKey` where Qt has a binding. On macOS

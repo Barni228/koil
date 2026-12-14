@@ -511,7 +511,7 @@
   replacement has its `&` and `\0` to `\9` as a group and the rest of
   its `\` escapes as escapes (`Txt.replacementParts`). The `q/` and
   `q?` windows are colored by the same parts (see Command-line window).
-  It's styled text (`<font color>`), a row at a time (see Long
+  It's styled text (`<font color>`, `Txt.partsHtml`), a row at a time (see Long
   command lines: a part can go on to the next row), where spaces are
   `&nbsp;`, as styled text runs spaces together; the cursor block is
   measured on the plain text, which is as wide in a font of one width.
@@ -643,6 +643,21 @@
   (`vim.jumpTo`, which leaves visual mode and breaks an insert); it doesn't
   select it. Its regex option (`useRegex`) is on at first, so Find's seed
   goes in escaped; a query that isn't one shows PCRE2's reason (`error`).
+  Tab in the find field goes on to the replace field, showing it if it's
+  hidden, as the chevron does, and Shift+Tab there comes back.
+  Its fields are in the editor's font, as a pattern is written in it,
+  and with a regex they're colored as the command line's patterns (see
+  Command line colors): the query as PCRE2's alone
+  (`Txt.patternParts` with `regex`, as the bar has none of vim's own),
+  the replacement's `$1`, `$&`, `$<name>` and `\1` as a group and its
+  `$$`, `\n`, `\t`, `\\` and `\u`… as escapes (`findReplacementParts`,
+  by the syntax alone, as `replacementFor` reads it). A `TextInput`
+  colors none of its text, so a `Field` draws it again over its own,
+  which is clear then, as the shortcuts window draws its keys (see
+  Shortcuts): at the cursor's place less the text before it, and with a
+  cursor of its own (`FieldCaret`), as Qt's has the text's color. While
+  an input method composes, the field shows its own text, as only it has
+  what's composed (`colored`).
   It asks for as many matches as it shows (`maxMatches`) at a time, and
   for more while whole word or the selection left some out. The current match is the one starting at the cursor
   (`currentStart`), however the cursor got there. Its matches take over the

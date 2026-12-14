@@ -1526,16 +1526,17 @@ function selectionAtom(pattern) {
 // listing.rs's regex_parts): an "escape", a "class", a "quantifier", a
 // "group" (and |) or an "anchor" (., ^ and $). After \V, which makes
 // the rest text, only \%V. Only the syntax is read, so a pattern that
-// isn't valid (yet), which is searched for as text, is colored too.
-function patternParts(pattern) {
+// isn't valid (yet), which is searched for as text, is colored too. With
+// `regex`, it's only PCRE2's, with none of vim's own (the find bar's).
+function patternParts(pattern, regex) {
     const parts = [], n = pattern.length;
-    let literal = false, first = true;
+    let literal = false, first = !regex;
     for (let i = 0; i < n;) {
         // Enough for a part's start (not all the rest at each character,
         // which a long pattern would make slow).
         const rest = pattern.slice(i, i + 256);
         let end = i + 1, kind = "";
-        if (rest.startsWith("\\%V")) {
+        if (!regex && rest.startsWith("\\%V")) {
             end = i + 3;
             kind = "vim";
         } else if (first && /^\\[vV]/.test(rest)) {
@@ -1615,6 +1616,38 @@ function replacementParts(replacement) {
         }
     }
     return parts;
+}
+
+// The parts of the find bar's replacement (with a regex) to color, as
+// its replacementFor reads it, but by the syntax alone (without a match,
+// whose groups say whether $9 is one): $& and $0 (the match), $1 to $99,
+// \0 to \9 and $<name> (its groups) as a "group", and $$, \n, \t, \\ and
+// \u, \l, \U and \L as an "escape". The rest stays as it is.
+function findReplacementParts(replacement) {
+    const parts = [], re = /\$(?:[&$]|\d\d?|<[^>]*>)|\\[0-9ntuUlL\\]/g;
+    for (let m; (m = re.exec(replacement));) {
+        const escape = m[0] === "$$" || m[0][0] === "\\" && !/\d/.test(m[0][1]);
+        parts.push({ start: m.index, end: m.index + m[0].length, kind: escape ? "escape" : "group" });
+    }
+    return parts;
+}
+
+// `text`'s [from, to) as styled text (a Text's Text.StyledText), its
+// `parts` ({ start, end, kind }, in order, see patternParts) in their
+// colors, `color(kind)`, and its spaces no-break ones, which styled text
+// doesn't run together.
+function partsHtml(text, parts, color, from, to) {
+    const html = s => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/ /g, "&nbsp;");
+    let shown = "", at = from;
+    for (const p of parts) {
+        const start = Math.max(p.start, at), end = Math.min(p.end, to);
+        if (start >= end)
+            continue;
+        shown += html(text.slice(at, start)) + "<font color=\"" + color(p.kind) + "\">"
+            + html(text.slice(start, end)) + "</font>";
+        at = end;
+    }
+    return shown + html(text.slice(at, to));
 }
 
 // `re` (see regExp, searchRegExp) finding only its matches that are all
