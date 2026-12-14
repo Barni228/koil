@@ -226,7 +226,11 @@
   then does
   its own with the rest (Enter, the answers' keys, and `Y` with
   `cursorLines`, the cursor's lines or those `v` selected). The search is
-  typed on a `ListSearch` put at the list's bottom, which takes the keys
+  typed on a `ListSearch` put at the list's bottom (a `ColoredInput`,
+  colored after `\v` or `\V` as the command line's patterns are, but
+  without `\%V`, and not at all as words: `filterParts`, see Command
+  line colors; and so is the search it keeps, `prefix`, as styled
+  text), which takes the keys
   while `filtering` and gives them back to its `owner`, by `focus`, not
   forced, as a question closed meanwhile mustn't take them from the
   editor; its Enter and Esc are the `PickList`'s

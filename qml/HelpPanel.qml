@@ -1590,18 +1590,30 @@ ModalBox {
             Text {
                 id: searchPrefix
 
+                objectName: "searchShown"
                 anchors.left: parent.left
                 anchors.leftMargin: help.codePadding
                 anchors.bottom: parent.bottom
                 width: help.searchKind ? implicitWidth : Math.min(implicitWidth, matchCount.x - x - 12 * help.zoom)
-                text: help.searchKind || help.searchMessage || (help.lastForward ? "/" : "?") + help.lastPattern
-                textFormat: Text.PlainText
+                // The last search is colored as it was typed (see
+                // searchField), but not one that found nothing, which is
+                // in the error's color, nor a message.
+                text: {
+                    const last = !help.searchKind && !help.searchMessage;
+                    const shown = help.searchKind || help.searchMessage || help.lastPattern;
+                    const parts = last && !help.searchFailed ? Txt.patternParts(shown, "search") : [];
+                    return (last ? (help.lastForward ? "/" : "?") : "")
+                        + Txt.partsHtml(shown, parts, kind => help.theme.commandColor(kind), 0, shown.length);
+                }
+                textFormat: Text.StyledText
                 elide: Text.ElideRight
                 font.family: help.monoFamily
                 font.pixelSize: Math.round(13 * help.zoom)
                 color: help.searchFailed && !help.searchKind ? help.theme.error : help.theme.text
             }
-            TextInput {
+            // Colored as vim's search (see ColoredInput), as it's read
+            // (searchRegExp: \v and \V, but no \%V).
+            ColoredInput {
                 id: searchField
 
                 anchors.left: searchPrefix.right
@@ -1609,12 +1621,10 @@ ModalBox {
                 anchors.rightMargin: 12 * help.zoom
                 anchors.baseline: searchPrefix.baseline
                 visible: help.searchKind !== ""
+                theme: help.theme
+                parts: help.searchKind ? Txt.patternParts(searchField.text, "search") : []
                 clip: true
                 font: searchPrefix.font
-                color: help.theme.text
-                selectByMouse: true
-                selectionColor: help.theme.highlight
-                selectedTextColor: help.theme.highlightedText
                 onTextChanged: {
                     if (help.searchKind)
                         help.previewSearch(text);

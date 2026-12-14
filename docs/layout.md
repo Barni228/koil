@@ -212,9 +212,10 @@
   on or off, and `Check.qml`, a checkbox, for one of two that are each on
   or off (line numbers' Absolute and Relative, a shortcut's Normal and
   Visual), rather than a choice of neither, one or both, and
-  `FieldCaret.qml`, the cursor of a field whose own text is clear, as
-  another draws it in colors over it (the find bar's, a shortcut's
-  keys). A delegate other
+  `ColoredInput.qml`, a field whose text has a pattern's colors (the
+  find bar's, the help's search, a list's), with `FieldCaret.qml`, the
+  cursor of a field whose own text is clear, as another draws it in
+  colors over it (those, and a shortcut's keys). A delegate other
   files use is a file of its own: an inline component of a file with
   `ComponentBehavior: Bound` is bound to it, and Qt makes none from
   another file (the lists were empty).

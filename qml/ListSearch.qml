@@ -2,6 +2,8 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 
+import "text.js" as Txt
+
 // The line a PickList's search is typed on, as the help's, at the bottom
 // of what draws the list (which gives it the list's width, and `inset`,
 // how far in its text is): the search being typed, else the one the list
@@ -66,17 +68,22 @@ Item {
     Text {
         id: prefix
 
+        objectName: "searchShown"
         anchors.left: parent.left
         anchors.leftMargin: line.inset
         anchors.verticalCenter: parent.verticalCenter
         width: line.picks.filtering ? implicitWidth : Math.min(implicitWidth, note.x - x - 12 * line.zoom)
-        text: "/" + (line.picks.filtering ? "" : line.picks.filter)
+        // The search the list shows the lines of, colored as it was typed
+        // (see `field`).
+        text: "/" + (line.picks.filtering ? "" : Txt.partsHtml(line.picks.filter,
+            line.picks.filterParts(line.picks.filter), kind => line.theme.commandColor(kind), 0, line.picks.filter.length))
         font: line.font
         color: line.color
-        textFormat: Text.PlainText
+        textFormat: Text.StyledText
         elide: Text.ElideRight
     }
-    TextInput {
+    // Colored after \v or \V (see PickList.filterParts).
+    ColoredInput {
         id: field
 
         anchors.left: prefix.right
@@ -84,12 +91,11 @@ Item {
         anchors.rightMargin: 12 * line.zoom
         anchors.baseline: prefix.baseline
         visible: line.picks.filtering
+        theme: line.theme
+        parts: line.picks.filtering ? line.picks.filterParts(field.text) : []
         clip: true
         font: line.font
-        color: line.color
-        selectByMouse: true
-        selectionColor: line.theme.highlight
-        selectedTextColor: line.theme.highlightedText
+        textColor: line.color
         onTextChanged: {
             if (line.picks.filtering)
                 line.picks.setFilter(text);

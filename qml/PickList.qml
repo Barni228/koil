@@ -370,6 +370,13 @@ QtObject {
         return !shown || shown[i] === true;
     }
 
+    // The parts of the search `text` to color as it's typed (see
+    // ColoredInput): a pattern's after \v or \V, as updateShown reads it,
+    // and none for words.
+    function filterParts(text) {
+        return /^\\[vV]/.test(text) ? Txt.patternParts(text, "search") : [];
+    }
+
     // Finds the lines that have `filter` (see `shown`), and what the
     // groups have of them.
     function updateShown() {

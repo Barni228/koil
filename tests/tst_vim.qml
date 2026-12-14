@@ -7383,7 +7383,7 @@ TestCase {
     // as they scroll.
     function test_findBarColors() {
         const parts = (s, of) => of(s).map(p => s.slice(p.start, p.end) + ":" + p.kind);
-        compare(parts("\\v\\%V(a|b)+", s => Txt.patternParts(s, true)),
+        compare(parts("\\v\\%V(a|b)+", s => Txt.patternParts(s, "regex")),
             ["\\v:escape", "\\%:escape", "(:group", "|:group", "):group", "+:quantifier"]);
         compare(parts("$1-$<n>$&$$\\2\\n\\x$", Txt.findReplacementParts),
             ["$1:group", "$<n>:group", "$&:group", "$$:escape", "\\2:group", "\\n:escape"]);
@@ -7391,7 +7391,7 @@ TestCase {
         findBar.open(true);
         const field = findChild(findBar, "findField"), shown = findChild(field, "coloredText");
         findBar.query = "t(w|h)";
-        verify(field.colored);
+        verify(field.input.colored);
         compare(field.input.color.a, 0);
         verify(shown.text.includes("<font color=\"" + theme.patternColors.group + "\">(</font>"), shown.text);
         compare(field.input.font.family, theme.font.family);
@@ -7404,15 +7404,73 @@ TestCase {
         fuzzyCompare(shown.x, field.input.positionToRectangle(0).x, 1);
         // Without a regex, the field's own text shows.
         findBar.useRegex = false;
-        verify(!field.colored);
+        verify(!field.input.colored);
         compare(shown.text, "");
         compare(field.input.color, theme.text);
         findBar.useRegex = true;
         findBar.replacement = "[$1]";
-        verify(findChild(findBar, "replaceField").colored);
+        verify(findChild(findBar, "replaceField").input.colored);
         findBar.query = "";
         findBar.replacement = "";
         findBar.close();
+    }
+
+    // The help's search (the output box's too) and a list's are colored as
+    // they're read: \v and \V at the start, but no \%V, and a list's only
+    // after \v or \V, as it's words without. Once done, the search shown
+    // stays so.
+    function test_searchFieldColors() {
+        const parts = (s, of) => of(s).map(p => s.slice(p.start, p.end) + ":" + p.kind);
+        compare(parts("\\v\\%V(a)", s => Txt.patternParts(s, "search")),
+            ["\\v:vim", "\\%:escape", "(:group", "):group"]);
+        compare(parts("\\%V\\Va.", s => Txt.patternParts(s, "search")), ["\\%:escape", "\\V:escape", ".:anchor"]);
+        const group = "<font color=\"" + theme.patternColors.group + "\">(</font>";
+        help.showList("Test", [["a", "one two"], ["b", "two three"]], 4);
+        tryCompare(help, "opened", true);
+        keys("/\\v(tw");
+        const helpText = findChild(help.contentItem, "coloredText");
+        verify(helpText.parent.colored);
+        verify(helpText.text.includes(group), helpText.text);
+        const vimColor = "<font color=\"" + theme.commandColor("vim") + "\">\\v</font>";
+        verify(helpText.text.startsWith(vimColor), helpText.text);
+        // Once it's done, it's shown so.
+        keys(")<CR>");
+        verify(!helpText.parent.colored);
+        const helpShown = findChild(help.contentItem, "searchShown");
+        verify(helpShown.text.startsWith("/" + vimColor), helpShown.text);
+        verify(helpShown.text.includes(group), helpShown.text);
+        // But not one that found nothing, in the error's color.
+        keys("/\\v(zz)<CR>");
+        verify(help.searchFailed);
+        verify(!helpShown.text.includes("<font"), helpShown.text);
+        help.close();
+        tryCompare(help, "opened", false);
+        // A list's.
+        compare(parts("a.b (c)", confirm.picks.filterParts), []);
+        compare(parts("\\v^(a).", confirm.picks.filterParts), ["\\v:vim", "^:anchor", "(:group", "):group", ".:anchor"]);
+        confirm.ask("Apply?", [{ text: "TRASH bob", needs: [] }, { text: "MOVE a", needs: [] }], () => {});
+        tryCompare(confirm, "opened", true);
+        keyClick(Qt.Key_Slash);
+        verify(confirm.picks.filtering);
+        const listText = findChild(confirm.contentItem, "coloredText");
+        const listShown = findChild(confirm.contentItem, "searchShown");
+        for (const c of "(b")
+            keyClick(c);
+        verify(!listText.parent.colored);
+        // Words stay plain once kept too.
+        keyClick(Qt.Key_Return);
+        compare(listShown.text, "/(b");
+        keyClick(Qt.Key_Slash);
+        listText.parent.text = "\\v(b";
+        compare(confirm.picks.filter, "\\v(b");
+        verify(listText.parent.colored);
+        verify(listText.text.includes(group), listText.text);
+        keyClick(Qt.Key_Return);
+        verify(!confirm.picks.filtering);
+        verify(listShown.text.includes(group), listShown.text);
+        keyClick(Qt.Key_Escape);
+        keyClick(Qt.Key_Escape);
+        tryCompare(confirm, "opened", false);
     }
 
     // ---- Help ----------------------------------------------------------------

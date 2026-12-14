@@ -1526,17 +1526,20 @@ function selectionAtom(pattern) {
 // listing.rs's regex_parts): an "escape", a "class", a "quantifier", a
 // "group" (and |) or an "anchor" (., ^ and $). After \V, which makes
 // the rest text, only \%V. Only the syntax is read, so a pattern that
-// isn't valid (yet), which is searched for as text, is colored too. With
-// `regex`, it's only PCRE2's, with none of vim's own (the find bar's).
-function patternParts(pattern, regex) {
+// isn't valid (yet), which is searched for as text, is colored too.
+// `reader` says what reads it, if not vim's search: "search" for
+// searchRegExp alone (the help's search, a list's after \v), which reads
+// \v and \V but no \%V, and "regex" for regExp (the find bar's), which
+// reads none of vim's own.
+function patternParts(pattern, reader) {
     const parts = [], n = pattern.length;
-    let literal = false, first = !regex;
+    let literal = false, first = reader !== "regex";
     for (let i = 0; i < n;) {
         // Enough for a part's start (not all the rest at each character,
         // which a long pattern would make slow).
         const rest = pattern.slice(i, i + 256);
         let end = i + 1, kind = "";
-        if (!regex && rest.startsWith("\\%V")) {
+        if (!reader && rest.startsWith("\\%V")) {
             end = i + 3;
             kind = "vim";
         } else if (first && /^\\[vV]/.test(rest)) {

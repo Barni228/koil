@@ -7,7 +7,12 @@
   code and on its last one makes room for the shade (and copies as
   nothing), and a code's spaces are no-break ones (copied as spaces). Its
   search is vim's (`Txt.searchRegExp`, so smart case, and PCRE2's with its
-  `regexEngine`, see Regular expressions), over each text as
+  `regexEngine`, see Regular expressions; typed, it's colored as the
+  command line's patterns, with `\v` and `\V` but no `\%V`, as it reads
+  them: a `ColoredInput`, see Command line colors, so the output box's
+  is too, and so is the last search on its line once it's done, as
+  styled text, but not one that found nothing, in the error's color, nor
+  a message), over each text as
   shown (`searchTexts`, keyed by section and part), from the match it went
   to last if that's in view, else from the top of the view; Esc clears the
   highlights before it closes the help. The top of the view is a place
