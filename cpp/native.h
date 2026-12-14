@@ -150,11 +150,12 @@ void useThumbnails(QQmlApplicationEngine& engine);
 
 // Makes a picture of the file at `path` that fits in `size` (pixels), and
 // calls `done` with it once, on any thread, or with a null image if there
-// isn't one: on macOS the system's thumbnail (Quick Look's, as Finder
-// shows them: a photo upright, in its colors, a video's frame, a PDF's
-// first page, …, in finder_mac.mm), elsewhere the file read as an image,
-// as Qt's image plugins can. Gives what cancels it, after which `done`
-// may not be called. Not on the web.
+// isn't one: the system's thumbnail, on macOS Quick Look's, as Finder
+// shows them (a photo upright, in its colors, a video's frame, a PDF's
+// first page, …, in finder_mac.mm), on Windows the shell's, as Explorer
+// does (in apps_win.cpp); elsewhere the file read as an image, as Qt's
+// image plugins can. Gives what cancels it, after which `done` may not
+// be called. Not on the web.
 std::function<void()> makeThumbnail(const QString& path, const QSize& size, std::function<void(const QImage&)> done);
 
 // Sets the Qt Quick Controls style. Must run before QML is loaded.

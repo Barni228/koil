@@ -57,11 +57,12 @@ fn main() {
             println!("cargo::rustc-link-lib=framework=NetFS");
             println!("cargo::rustc-link-lib=framework=QuickLookThumbnailing");
         }
-        // The apps of Explorer's Open With, through the shell's COM
-        // interfaces (uuid has their IDs, as BHID_DataObject).
+        // The apps of Explorer's Open With and the preview pane's
+        // thumbnails, through the shell's COM interfaces (uuid has their
+        // IDs, as BHID_DataObject), and GDI for the thumbnail's bitmap.
         Ok("windows") => {
             builder.cpp_file("cpp/apps_win.cpp").build();
-            for lib in ["shell32", "shlwapi", "ole32", "uuid"] {
+            for lib in ["shell32", "shlwapi", "ole32", "uuid", "gdi32", "user32"] {
                 println!("cargo::rustc-link-lib={lib}");
             }
         }

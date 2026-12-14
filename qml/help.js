@@ -79,7 +79,8 @@ function sections(help) {
                 // A browser has no thumbnails.
                 ...(web ? [] : [["`Space p`  `:preview`", "Show or hide the preview pane, right of the listing: a "
                     + "picture of the entry on the line"
-                    + (isMac ? " as Finder shows it (a photo, a video's frame, a PDF's first page)" : "")
+                    + (isMac ? " as Finder shows it (a photo, a video's frame, a PDF's first page)"
+                        : isWindows ? " as Explorer shows it (a photo, a video's frame)" : "")
                     + ", which follows the cursor (in the scratchpad, as `Space r` takes it). A window opens "
                     + "without it (View > Preview shows it too). Drag its edge to resize it, which is saved (as "
                     + "Settings' Preview width), or `:set pvw=30` for 30% in this window (see `:h pvw`). "

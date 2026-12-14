@@ -444,11 +444,22 @@
   the engine gets before any window (`useThumbnails`, lib.rs): on
   macOS, Quick Look's `QLThumbnailGenerator` (finder_mac.mm's
   `makeThumbnail`: a thumbnail only, not the file's icon, which it
-  gives a folder; its `CGImage` drawn into a `QImage` in sRGB);
-  elsewhere `QImageReader` on Qt's thread pool, read no bigger than
-  shown, and upright (so Linux has what its Qt's plugins read, and
-  Windows, whose bundle leaves them out, PNG and BMP, until it has the
-  shell's thumbnails, `IShellItemImageFactory`). It's made on a thread,
+  gives a folder; its `CGImage` drawn into a `QImage` in sRGB); on
+  Windows, the shell's, as Explorer has them (apps_win.cpp's
+  `makeThumbnail`: `IShellItemImageFactory::GetImage` with
+  `SIIGBF_THUMBNAILONLY`, so a text, which has only an icon, has none,
+  and no `SIIGBF_SCALEUP`, so a small picture stays small, on Qt's
+  thread pool, each in COM's apartment; a folder has none, though
+  Explorer shows its files peeking out of it, as on macOS; what covers
+  which types is what's installed: HEIC and RAW need Microsoft's Store
+  extensions, a PDF a reader that makes them, as in Explorer). Its
+  `HBITMAP` is read top down (`GetDIBits`) into a `QImage`, whose
+  alpha is premultiplied if it has one (a PNG's), opaque if it's all 0
+  (a photo's, which would be clear), or straight if a color is over it
+  (as some providers make it); untried there: CI compiles it. Elsewhere
+  (Linux, whose desktops share no one way to make thumbnails),
+  `QImageReader` on Qt's thread pool, read no bigger than shown, and
+  upright, so it has what its Qt's plugins read. It's made on a thread,
   and dropped when the cursor moves on (`cancel`), so a slow file (a
   RAW, a share whose server stopped answering) never holds the window.
   The response may finish on any thread, also after Qt deleted it, so

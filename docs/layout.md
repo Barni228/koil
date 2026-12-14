@@ -115,7 +115,7 @@
   (`openWindow`, `RequestServer` for the command line's requests, see
   New windows and Running Koil), and the preview pane's thumbnails
   (`ThumbnailProvider`, `useThumbnails`, and `makeThumbnail` but on
-  macOS, see Preview)).
+  macOS and Windows, see Preview)).
 - `cpp/finder_mac.mm`: the "Open in Koil" service on macOS (see Open in
   Koil), what Finder says is available on a volume
   (`importantCapacity`, see Info), the apps its Open With lists
@@ -124,8 +124,9 @@
   Look's, see Preview), Objective-C++, which `build.rs` adds only there
   (native.cpp has what the others get).
 - `cpp/apps_win.cpp`: the apps Explorer's Open With lists and opening a
-  file with one (`appsToOpen`, `openWithApp`, see Keys), through the
-  shell's COM interfaces, which `build.rs` adds only on Windows.
+  file with one (`appsToOpen`, `openWithApp`, see Keys), and the preview
+  pane's thumbnails (`makeThumbnail`, see Preview), through the shell's
+  COM interfaces, which `build.rs` adds only on Windows.
 - `qml/main.qml`: the window: settings, menus (`MacMenuBar.qml`, and
   `WindowMenuBar.qml` elsewhere, which run its functions), dialogs, the
   status line (`StatusLine.qml`), the path field and its option buttons,

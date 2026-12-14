@@ -2203,10 +2203,10 @@ useThumbnails(QQmlApplicationEngine& engine)
 }
 #endif
 
-#if !defined(Q_OS_MACOS) && !defined(Q_OS_WASM)
-// macOS's is in finder_mac.mm. Qt's image plugins, on its pool's threads:
-// those the system's Qt has on Linux; in the Windows bundle, which leaves
-// them out, only the formats Qt Gui reads itself (PNG, BMP).
+#if !defined(Q_OS_MACOS) && !defined(Q_OS_WIN) && !defined(Q_OS_WASM)
+// macOS's is in finder_mac.mm, Windows' in apps_win.cpp. Qt's image
+// plugins, on its pool's threads: those the system's Qt has on Linux,
+// whose desktops share no one way to make thumbnails.
 std::function<void()>
 makeThumbnail(const QString& path, const QSize& size, std::function<void(const QImage&)> done)
 {

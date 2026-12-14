@@ -1,9 +1,10 @@
 // The apps Explorer's Open With menu offers for a file, and opening the
 // file with one of them, or another app of a name or path the user typed
 // (appsToOpen and openWithApp in native.h), through the shell's
-// association handlers and ShellExecute. Windows only, which build.rs adds
-// only there (native.cpp has what the others get): apart, as windows.h's
-// macros would clash with native.cpp's names.
+// association handlers and ShellExecute; and the preview pane's
+// thumbnails, as Explorer shows them (makeThumbnail). Windows only, which
+// build.rs adds only there (native.cpp has what the others get): apart,
+// as windows.h's macros would clash with native.cpp's names.
 
 #include "native.h"
 
@@ -11,7 +12,13 @@
 #include <QtCore/QJsonArray>
 #include <QtCore/QJsonDocument>
 #include <QtCore/QJsonObject>
+#include <QtCore/QSize>
+#include <QtCore/QThreadPool>
+#include <QtGui/QImage>
 
+#include <atomic>
+#include <cstdlib>
+#include <memory>
 #include <string>
 
 #include <QtCore/qt_windows.h>
@@ -64,6 +71,60 @@ handlersOf(const std::wstring& extension)
   if (FAILED(SHAssocEnumHandlers(extension.c_str(), ASSOC_FILTER_RECOMMENDED, &handlers)))
     return nullptr;
   return handlers;
+}
+
+// `bitmap`, a thumbnail the shell made (32 bits a pixel, its rows bottom
+// up or top down), as a QImage. A thumbnail with transparency (a PNG's)
+// has its alpha premultiplied, as AlphaBlend takes it, but one without
+// (a photo's) has it all 0, which would be clear: then it's opaque. One
+// whose colors are over their alpha isn't premultiplied, as some
+// providers make it.
+QImage
+imageOf(HBITMAP bitmap)
+{
+  BITMAP info = {};
+  if (!GetObjectW(bitmap, sizeof(info), &info) || info.bmWidth <= 0 || info.bmHeight == 0)
+    return {};
+  const int width = info.bmWidth;
+  const int height = std::abs(info.bmHeight);
+  QImage image(width, height, QImage::Format_ARGB32_Premultiplied);
+  if (image.isNull())
+    return {};
+  // Top down, as a QImage's rows are, each 4 bytes a pixel, as its are
+  // (blue first, then green, red and alpha: a QRgb on Windows' x86).
+  BITMAPINFO format = {};
+  format.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+  format.bmiHeader.biWidth = width;
+  format.bmiHeader.biHeight = -height;
+  format.bmiHeader.biPlanes = 1;
+  format.bmiHeader.biBitCount = 32;
+  format.bmiHeader.biCompression = BI_RGB;
+  HDC screen = GetDC(nullptr);
+  const int rows = GetDIBits(screen, bitmap, 0, UINT(height), image.bits(), &format, DIB_RGB_COLORS);
+  ReleaseDC(nullptr, screen);
+  if (rows != height)
+    return {};
+  bool alpha = false;
+  bool straight = false;
+  for (int y = 0; y < height; ++y) {
+    const auto* line = reinterpret_cast<const QRgb*>(image.constScanLine(y));
+    for (int x = 0; x < width; ++x) {
+      const int a = qAlpha(line[x]);
+      alpha = alpha || a != 0;
+      straight = straight || qRed(line[x]) > a || qGreen(line[x]) > a || qBlue(line[x]) > a;
+    }
+  }
+  if (!alpha) {
+    for (int y = 0; y < height; ++y) {
+      auto* line = reinterpret_cast<QRgb*>(image.scanLine(y));
+      for (int x = 0; x < width; ++x)
+        line[x] |= 0xff000000;
+    }
+    image.reinterpretAsFormat(QImage::Format_RGB32);
+  } else if (straight) {
+    image.reinterpretAsFormat(QImage::Format_ARGB32);
+  }
+  return image;
 }
 
 // The executable the file type's default app runs, or empty.
@@ -146,4 +207,39 @@ openWithApp(const QString& path, const QString& app)
   if (SUCCEEDED(result))
     result = handler->Invoke(data.Get());
   return SUCCEEDED(result) ? QString() : qt_error_string(int(result)).trimmed();
+}
+
+std::function<void()>
+makeThumbnail(const QString& path, const QSize& size, std::function<void(const QImage&)> done)
+{
+  auto canceled = std::make_shared<std::atomic_bool>(false);
+  // On Qt's pool's threads, as the shell can take a while (a video's
+  // frame, a share), each in COM's apartment for the shell's objects.
+  QThreadPool::globalInstance()->start([=] {
+    // Explorer has a thumbnail of a folder (its files, peeking out), which
+    // the pane leaves out, as on macOS.
+    if (*canceled || QFileInfo(path).isDir()) {
+      done({});
+      return;
+    }
+    ComScope com;
+    const std::wstring file = QString(path).replace(u'/', u'\\').toStdWString();
+    // A thumbnail alone, not the file's icon, which the shell gives a file
+    // it has none for (a text): the pane says there's no preview instead.
+    // As big as `size` at most, in its proportions, and no bigger than the
+    // picture is (no SIIGBF_SCALEUP), as Explorer has them (a photo
+    // upright), and kept, so going back to a file shows it at once. A
+    // provider runs in a process of its own by default (dllhost), so a
+    // file that breaks one doesn't break Koil.
+    ComPtr<IShellItemImageFactory> factory;
+    HBITMAP bitmap = nullptr;
+    if (FAILED(SHCreateItemFromParsingName(file.c_str(), nullptr, IID_PPV_ARGS(&factory)))
+        || FAILED(factory->GetImage(SIZE{ size.width(), size.height() }, SIIGBF_THUMBNAILONLY, &bitmap)))
+      bitmap = nullptr;
+    const QImage image = bitmap ? imageOf(bitmap) : QImage();
+    if (bitmap)
+      DeleteObject(bitmap);
+    done(image);
+  });
+  return [canceled] { *canceled = true; };
 }
