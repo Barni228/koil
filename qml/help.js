@@ -412,7 +412,7 @@ function sections(help) {
         {
             title: "Search",
             tags: ["search", "/", "?", "regex", "regexp", "pattern", "lookbehind", "lookahead", "find", "replace", "n", "*",
-                "gn", "gN"],
+                "gn", "gN", "g/", "\\%V"],
             rows: [
                 ["`/pattern`  `?pattern`", "Search forward or backward, with regexes as Perl's (`\\bword\\b`, "
                     + "`\\d{3}`), not vim's. Case counts only if there's an uppercase letter."],
@@ -425,6 +425,13 @@ function sections(help) {
                 ["`\\V`  `\\v`", "At the start, as vim's: search for the rest as it is, not as a regex "
                     + "(`/\\V1.5*2`), or as a regex, which it is anyway (the regexes stay these). Anywhere "
                     + "else they're a line break, and any other character."],
+                ["`\\%V`", "Anywhere in it, as vim's: only the matches all in the selection, or else the "
+                    + "last one (`gv`'s), for `n`, `N`, `gn`, `ga` and `:s` too (`:%s/\\%Vfoo/bar/g`). Vim's "
+                    + "needs only the character where it is in it (`\\%Vfoo\\%V` for all of `foo`)."],
+                ["`g/`", "Search in what a motion goes over: `g//` the line (`3g//` three), `g/ip` the "
+                    + "paragraph, `g/i{` inside braces; in visual mode the selection, and the marked lines. It "
+                    + "makes that the last selection and types `/\\%V` for you, so `n` and `N` stay in it, "
+                    + "and `gv` selects it."],
                 ["`n`  `N`", "Next or previous match."],
                 ["`gn`  `gN`", "Select the match the cursor is on, or else the next (or previous) one. After an "
                     + "operator, act on it: `cgn` changes it, and `.` then changes the next one (see `:h gn`)."],
@@ -719,6 +726,7 @@ function sections(help) {
                     + "`gUiw` uppercases a word, `gUU` the line."],
                 ["`g=`", "Reindent by the lines around, for Python and YAML (see `:h g=`)."],
                 ["`g!`", "Put lines through a shell command, like `g!ip` then `sort` (see `:h !`)."],
+                ["`g/`", "Search in what a motion goes over, like `g/ip` or `g//` (see `:h g/`)."],
                 ["`g&`", "Run the last `:s` again on every line (see `:h s`)."],
                 ["`gv`", "Select the last visual selection again, or mark the last marked lines again."],
                 ["`gn`  `gN`", "Select the next (or previous) match of the last search, or act on it after an "

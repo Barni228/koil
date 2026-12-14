@@ -1499,6 +1499,87 @@ function searchRegExp(pattern, ignoreCase, engine) {
     return re;
 }
 
+// Vim's \%V in a search's pattern (anywhere, and more than once), which
+// keeps it to the selection: the pattern without it, and whether it had
+// it (`inSelection`). A \%V after a backslash (`\\%V`) is text, as in
+// vim. Not a regular expression's: PCRE2 reads \% as a %.
+function selectionAtom(pattern) {
+    let rest = "", found = false;
+    for (let i = 0; i < pattern.length; i++) {
+        if (pattern[i] !== "\\") {
+            rest += pattern[i];
+        } else if (pattern.startsWith("%V", i + 1)) {
+            found = true;
+            i += 2;
+        } else {
+            rest += pattern.slice(i, i + 2);
+            i += 1;
+        }
+    }
+    return { pattern: rest, inSelection: found };
+}
+
+// `re` (see regExp, searchRegExp) finding only its matches that are all
+// in one of `spans` (`{ start, end }` of the text it's given, in order
+// and apart), as vim's \%V keeps a search to the selection (where vim's
+// keeps only the character at it there: \%Vfoo\%V is all of foo). None
+// without spans. After a match that isn't, the next is looked for a
+// character after its start, as one in it can start in that one.
+function scopedRegExp(re, spans) {
+    // The first span that ends at `at` or after.
+    const spanFrom = at => partition(0, spans.length, i => spans[i].end < at);
+    const inside = m => {
+        const k = spanFrom(m.index);
+        return k < spans.length && spans[k].start <= m.index && m.end <= spans[k].end;
+    };
+    const nextStart = (t, m) => m.index + (isLowSurrogate(t, m.index + 1) ? 2 : 1);
+    const all = (t, from, to, limit, perLine) => {
+        from = from || 0;
+        to = to === undefined ? t.length : to;
+        limit = limit === undefined ? Infinity : limit;
+        const found = [];
+        let line = -1; // where the line of the last one found starts
+        for (let k = spanFrom(from); k < spans.length && spans[k].start <= to && found.length < limit; k++) {
+            const start = Math.max(from, spans[k].start), end = Math.min(to, spans[k].end);
+            for (let at = start, m; at <= end && found.length < limit && (m = re.first(t, at)) !== null
+                    && m.index <= end;) {
+                if (!inside(m)) {
+                    at = nextStart(t, m);
+                    continue;
+                }
+                at = afterMatch(t, m);
+                if (perLine) {
+                    // The first on its line (a span of another selection
+                    // on it can have one too), then on from the next.
+                    const ls = t.lastIndexOf("\n", m.index - 1) + 1, nl = t.indexOf("\n", m.index);
+                    at = nl < 0 ? end + 1 : Math.max(at, nl + 1);
+                    if (ls === line)
+                        continue;
+                    line = ls;
+                }
+                found.push(m);
+            }
+        }
+        return found;
+    };
+    return {
+        error: re.error,
+        source: re.source,
+        ignoreCase: re.ignoreCase,
+        first: (t, from) => all(t, from, t.length, 1)[0] || null,
+        all: all,
+        before: (t, at) => {
+            let before = -1, last = -1;
+            for (const m of all(t, 0, t.length)) {
+                if (m.index < at)
+                    before = m.index;
+                last = m.index;
+            }
+            return { before: before, last: last };
+        }
+    };
+}
+
 // ---- Code ------------------------------------------------------------------
 // `code` in the help's texts and tips, in the editor's font on a shade of
 // its own (see HelpPanel's CodeText and CodeLabel).

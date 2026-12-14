@@ -1766,6 +1766,106 @@ TestCase {
         compare(Txt.searchRegExp("a\\Vb").source, "a\\Vb");
     }
 
+    // Vim's \%V keeps a search to the selection, or else the last one:
+    // /, n and N find only the matches all in it, as the highlights, ga and
+    // :s do, and with none it finds nothing. \\%V is text, and the V
+    // doesn't make the case count.
+    function test_searchInSelection() {
+        load("foo x foo\nfoo y foo\nfoo z foo");
+        keys("/\\%Vfoo<CR>");
+        compare(vim.cursor, 0);
+        compare(vim.message, "E486: Pattern not found: \\%Vfoo");
+        // The last selection: the second line.
+        keys("jV<Esc>gg");
+        keys("/\\%Vfoo<CR>");
+        compare(vim.cursor, 10);
+        keys("n");
+        compare(vim.cursor, 16);
+        keys("n");
+        compare(vim.cursor, 10);
+        keys("N");
+        compare(vim.cursor, 16);
+        compare(vim.searchHighlights().length, 2);
+        verify(vim.highlightScope !== "");
+        // A match only partly in it isn't one.
+        keys("<Esc>0v6l<Esc>G");
+        compare(vim.highlightPattern, "");
+        keys("/\\%Vfoo<CR>");
+        compare(vim.cursor, 10);
+        keys("n");
+        compare(vim.cursor, 10);
+        // ga puts a cursor at each, and :s replaces only them.
+        keys("<Esc>ggjV<Esc>gg/\\%Vfoo<CR>ga");
+        compare(vim.message, "2 cursors");
+        compare(vim.cursors.map(c => c.pos), [16]);
+        keys("<Esc><Esc>:%s/\\%Vo/0/g<CR>");
+        compare(editor.text, "foo x foo\nf00 y f00\nfoo z foo");
+        // In the listing, its lines from their names.
+        loadListing("M  ab\nC  ab\nM  ab");
+        keys("jV<Esc>gg/\\%Vab<CR>");
+        compare(vim.cursor, editor.text.indexOf("ab", editor.text.indexOf("\n")));
+        compare(Txt.selectionAtom("\\%Va\\%V"), { pattern: "a", inSelection: true });
+        compare(Txt.selectionAtom("a\\\\%Vb"), { pattern: "a\\\\%Vb", inSelection: false });
+        compare(Txt.selectionAtom("\\Va.\\%Vb"), { pattern: "\\Va.b", inSelection: true });
+        verify(Txt.searchRegExp(Txt.selectionAtom("\\%Vfoo").pattern).ignoreCase);
+    }
+
+    // g/ is an operator: what it goes over becomes the last selection, and
+    // it types a search after \%V, which keeps to that, drawn meanwhile:
+    // g// on the line, g/ip on the paragraph, in visual mode on the
+    // selection, and on marked lines. It changes nothing, so . repeats
+    // what was before it.
+    function test_searchInSelectionOperator() {
+        load("foo a\nfoo b\nfoo c\n\nfoo d");
+        keys("jg//");
+        compare(vim.commandLine, "/\\%V");
+        verify(vim.visualShown !== null);
+        keys("foo<CR>");
+        compare(vim.cursor, 6);
+        compare(vim.visualShown, null);
+        compare(vim.lastSearch.pattern, "\\%Vfoo");
+        keys("n");
+        compare(vim.cursor, 6);
+        // gv selects what it searched.
+        keys("gv");
+        compare(vim.mode, "visualLine");
+        keys("<Esc>");
+        // Over a text object, from the cursor on.
+        keys("ggg/ipfoo<CR>");
+        compare(vim.cursor, 6);
+        keys("n");
+        compare(vim.cursor, 12);
+        keys("n");
+        compare(vim.cursor, 0);
+        // A count of lines.
+        keys("gg2g//foo<CR>");
+        compare(vim.cursor, 6);
+        keys("n");
+        compare(vim.cursor, 0);
+        // In visual mode, the selection: foo at 6 isn't all in it.
+        keys("ggvjg/");
+        compare(vim.mode, "normal");
+        compare(vim.commandLine, "/\\%V");
+        keys("foo<CR>");
+        compare(vim.cursor, 0);
+        keys("n");
+        compare(vim.cursor, 0);
+        // On marked lines, which it unmarks.
+        keys("jjmjjmg/");
+        compare(vim.marked.length, 0);
+        keys("foo<CR>");
+        compare(vim.cursor, 12);
+        keys("n");
+        compare(vim.cursor, 19);
+        // Esc leaves the search, and nothing changed: . repeats the x.
+        load("abc foo");
+        keys("x");
+        keys("g//<Esc>");
+        compare(vim.commandLine, "");
+        keys("0.");
+        compare(editor.text, "c foo");
+    }
+
     // A search reads its pattern with the u flag where it can, as the find
     // bar does: . is a whole emoji, and \u{…} is a code point. One that
     // isn't valid with it (\-) is read without it.

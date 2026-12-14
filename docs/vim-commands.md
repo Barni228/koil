@@ -321,7 +321,30 @@
   kept (`compiledRegex`), as a search asks for the same one at every key
   and scroll. `^` and `$` are a line's (`MultilineOption`), `.` is a whole
   character but no line break, and `\w`, `\d` and `\b` know every script
-  (`UseUnicodePropertiesOption`). `Txt.regExp(source, ignoreCase, engine)`
+  (`UseUnicodePropertiesOption`). Of vim's own, only `\v` and `\V` at
+  the start (see `Txt.searchRegExp`), and `\%V` anywhere
+  (`Txt.selectionAtom`, which takes it out, as PCRE2 reads `\%` as a
+  `%`; `\\%V` is text): vim's search (`/`, `n`, `gn`, `ga`, the
+  highlights, `:s`, `:g`: `patternRegExp`) then finds only the matches
+  all in the selection, or else the marked lines, or else the last
+  selection, as Find in Selection keeps to (`selectionScope`, its spans
+  where the search looks, without the prefixes), and none without one
+  (`Txt.scopedRegExp`, which wraps `first`, `all` and `before`, looking
+  in each span, and after a match not all in it a character after its
+  start, as one in it can start in that one). Vim's keeps only the
+  character where it is to the selection (`\%Vfoo\%V` keeps all of
+  `foo`), which `/\%Vfoo` rarely means. `g/` (Koil's, as vim has none)
+  is an operator for it: what it goes over (`g//` the line, `g/ip`, in
+  visual mode the selection, the marked lines) becomes the last
+  selection (`lastVisual`, which `gv` selects again), drawn while the
+  search is typed (`visualShown`), and it types `/\%V`
+  (`searchInSelection`). The cursor stays, and it changes nothing (not
+  in `isChange`, so `.` repeats what was before, and once at many
+  cursors, as `!`). Doubled it's the line, as `g??` is in vim, so it
+  takes no `/` motion (`g//foo` is the line's search for `foo`). The highlights follow the
+  selection while their search has it (`highlightScope`, an input of
+  Editor.qml's layer, a key of the selection: as `cursor` is in it,
+  they're found again as it moves then). `Txt.regExp(source, ignoreCase, engine)`
   gives `first`, `all` and `before` (a search backwards), each one call
   into C++ however many matches (`regexMatches` gives numbers: where each
   match and its groups start and end, as the bytes of an `Int32Array`,

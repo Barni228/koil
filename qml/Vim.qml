@@ -335,7 +335,7 @@ QtObject {
 
     // macOS's keys (see main.qml's isMac).
     property bool isMac: Qt.platform.os === "osx"
-    readonly property var operators: ["d", "c", "y", ">", "<", "=", "g=", "g~", "gu", "gU", "g?", "!", "g!"]
+    readonly property var operators: ["d", "c", "y", ">", "<", "=", "g=", "g~", "gu", "gU", "g?", "!", "g!", "g/"]
     readonly property var motions: ["h", "j", "k", "l", "<Left>", "<Right>", "<Up>", "<Down>", "<BS>", " ",
         "w", "W", "b", "B", "e", "E", "ge", "gE", "0", "^", "$", "<Home>", "<End>", "gg", "G", "gj", "gk",
         ";", ",", "%", "{", "}", "+", "-", "_", "<CR>", "<S-CR>", "|", "n", "N", "*", "#", "H", "M", "L",
@@ -359,7 +359,7 @@ QtObject {
     // once, S and gS surround (as "surround"), U, and @ and Q on each one.
     // The others are normal mode's, so u still undoes, and i and o type at
     // the cursor.
-    readonly property var markedActions: ["d", "c", "y", ">", "<", "=", "g=", "g~", "gu", "gU", "g?", "!", "g!", "x",
+    readonly property var markedActions: ["d", "c", "y", ">", "<", "=", "g=", "g~", "gu", "gU", "g?", "!", "g!", "g/", "x",
         "<Del>", "X", "D", "s", "C", "R", "Y", "~", "U", "r", "J", "gJ", "p", "P", "I", "A", "gI", ":", "@", "Q", "surround"]
     // Scroll the view sideways (see scrollSideways).
     readonly property var sideScrolls: ["zh", "zl", "zH", "zL", "zs", "ze"]
@@ -548,6 +548,12 @@ QtObject {
     property var searchView: null
     // The last search stays highlighted until Esc in normal mode (or :noh).
     property string highlightPattern: ""
+    // What the highlights keep to while their search has \%V (see
+    // patternRegExp), as a key they're found again by as it changes (the
+    // selection, the marked lines, the last selection); "" for one without.
+    readonly property string highlightScope: !Txt.selectionAtom(typedSearch() ?? highlightPattern).inSelection ? ""
+        : [mode, anchor, cursor, marked.join(","), lastVisual ? [lastVisual.mode, lastVisual.anchor, lastVisual.cursor,
+            (lastVisual.marked || []).join(",")].join(" ") : ""].join(" ")
     // Start of the match to show as current: the one a typed search (or
     // :s) would go to, otherwise the one under the cursor.
     readonly property int highlightTarget: commandLine[0] === "/" || commandLine[0] === "?" || substitution
@@ -2134,10 +2140,11 @@ QtObject {
         if (isVisual)
             return !cmd.motion && !cmd.textObj
                 && !["<Esc>", "<C-c>", "v", "V", "<C-v>", "o", "O", ":", "/", "?", "y", "Y", "q", "@", "Q", "!",
-                    "g!", "gf", "gx", "gn", "gN", "ga", "gA"]
+                    "g!", "g/", "gf", "gx", "gn", "gN", "ga", "gA"]
                     .includes(cmd.action);
-        // ! only types a command line, whose command may change the text.
-        return cmd.op ? !["y", "!", "g!"].includes(cmd.op) : changeActions.includes(cmd.action);
+        // ! only types a command line, whose command may change the text,
+        // and g/ a search.
+        return cmd.op ? !["y", "!", "g!", "g/"].includes(cmd.op) : changeActions.includes(cmd.action);
     }
 
     function execute(cmd) {
@@ -2170,7 +2177,7 @@ QtObject {
             macroFails();
             return;
         }
-        const changing = marking ? !["y", "Y", ":", "!", "g!", "@", "Q"].includes(cmd.action) : isChange(cmd);
+        const changing = marking ? !["y", "Y", ":", "!", "g!", "g/", "@", "Q"].includes(cmd.action) : isChange(cmd);
         const wasVisual = isVisual;
         // A selection's surround, once its tag is typed, isn't repeated, as
         // visual mode's commands aren't.
@@ -2190,7 +2197,7 @@ QtObject {
             atEveryCursor(() => surround(cmd));
         else if (cmd.surround)
             surround(cmd);
-        else if (cmd.op && cursors.length && cmd.op !== "!" && cmd.op !== "g!") {
+        else if (cmd.op && cursors.length && !["!", "g!", "g/"].includes(cmd.op)) {
             if (!atOnce(cmd))
                 atEveryCursor(() => executeOperator(cmd), cmd.op === "c");
         } else if (cmd.op)
@@ -2371,6 +2378,16 @@ QtObject {
             const first = Txt.lineOf(t, range.start), last = Txt.lineOf(t, Math.max(range.start, range.end - 1));
             setCursor(clampNormal(t, firstNonBlank(t, range.start)));
             openCommandLine(":", (last > first ? ".,.+" + (last - first) : ".") + "!");
+            break;
+        }
+        case "g/": {
+            // Koil's: a search in what it goes over, which becomes the last
+            // selection (gv's), as \%V keeps a search to that (see
+            // patternRegExp), shown while it's typed. The cursor stays.
+            const last = Math.max(range.start, range.end - 1);
+            lastVisual = range.linewise ? { mode: "visualLine", anchor: range.start, cursor: Txt.lineStart(t, last),
+                wantCol: wantCol } : { mode: "visual", anchor: range.start, cursor: Txt.charStart(t, last), wantCol: wantCol };
+            searchInSelection();
             break;
         }
         default: // g~, gu, gU
@@ -2685,6 +2702,12 @@ QtObject {
                 openCommandLine(":", "'<,'>");
             else
                 openBang("'<,'>", a === "!" ? bangEntries : "");
+            return;
+        }
+        // g/: a search in the selection (see searchInSelection).
+        if (a === "g/") {
+            leaveVisual();
+            searchInSelection();
             return;
         }
         if (a === "/" || a === "?") {
@@ -4345,7 +4368,7 @@ QtObject {
             leaveVisual();
         else if (marked.length)
             unmark(marked);
-        const re = Txt.searchRegExp(pattern, undefined, regexEngine), at = [];
+        const re = patternRegExp(pattern), at = [];
         for (const m of scoped && !region ? [] : re.all(u.text, 0, u.text.length)) {
             const r = prefixedSpan(u, m.index, m.end);
             if (region && !inRegion(region, r))
@@ -4540,6 +4563,15 @@ QtObject {
         return starts;
     }
 
+    // g/ (over a motion, in visual mode, or on marked lines, which made
+    // lastVisual what it went over): a search typed after vim's \%V, so it
+    // finds only what's in that (see patternRegExp), which is drawn as
+    // selected while it's typed (visualShown), as for :'<,'>.
+    function searchInSelection() {
+        visualShown = lastVisual;
+        openCommandLine("/", "\\%V");
+    }
+
     // : (and ! and g!) while lines are marked: a command line for them, as
     // : in visual mode, with the range '<,'>, which stands for them (see
     // exRange), and a ! if `bang`, then `entries` (a %, say) for their
@@ -4573,6 +4605,14 @@ QtObject {
         const t = bufferText(), a = cmd.action, starts = marked;
         if (a === ":" || a === "!" || a === "g!") {
             commandOnMarked(a !== ":", a === "!" ? bangEntries : "");
+            return;
+        }
+        // g/: a search in them, once they're the last selection, as a
+        // command on them makes them (see searchInSelection).
+        if (a === "g/") {
+            lastVisual = markedVisual(marked);
+            setMarked([]);
+            searchInSelection();
             return;
         }
         // @ and Q run a macro on each one, as in visual mode (see
@@ -8009,7 +8049,7 @@ QtObject {
     // match over several lines leaves out those it goes on to (vim's tries
     // each line).
     function globalLines(t, starts, pattern, invert) {
-        const u = withoutPrefixes(t), re = Txt.searchRegExp(pattern, undefined, regexEngine);
+        const u = withoutPrefixes(t), re = patternRegExp(pattern);
         const from = unprefixedAt(u, starts[0]), to = unprefixedAt(u, Txt.lineEnd(t, starts[starts.length - 1]));
         const hits = re.all(u.text, from, to, undefined, true)
             .map(m => Txt.lineStart(t, prefixedSpan(u, m.index, m.end).start));
@@ -8220,7 +8260,7 @@ QtObject {
     // (the last one).
     function substituteRegExp(pattern, flags) {
         const i = flags.lastIndexOf("i"), I = flags.lastIndexOf("I");
-        return Txt.searchRegExp(pattern, i < 0 && I < 0 ? undefined : i > I, regexEngine);
+        return patternRegExp(pattern, i < 0 && I < 0 ? undefined : i > I);
     }
 
     // The matches of `re` (see Txt.regExp) that :s replaces in t, as
@@ -9144,18 +9184,35 @@ QtObject {
         }
     }
 
-    // What a search for `pattern` looks for (see Txt.searchRegExp): from
+    // What a search for `pattern` looks for (see patternRegExp): from
     // many cursors (see searchingFromMany), the same one each time.
     function searchRe(pattern) {
         const s = manySearches;
         if (!s)
-            return Txt.searchRegExp(pattern, undefined, regexEngine);
+            return patternRegExp(pattern);
         if (s.pattern !== pattern) {
             s.pattern = pattern;
-            s.re = Txt.searchRegExp(pattern, undefined, regexEngine);
+            s.re = patternRegExp(pattern);
             s.text = null;
         }
         return s.re;
+    }
+
+    // What vim's search (/, n, gn, ga, the highlights, :s, :g) looks for
+    // with `pattern` (see Txt.searchRegExp; `ignoreCase` as there) in the
+    // buffer's text without prefixes (see withoutPrefixes), which they all
+    // search: with vim's \%V (see Txt.selectionAtom), only the matches all
+    // in the selection, or else the marked lines, or else the last
+    // selection, as Find in Selection keeps to (see selectionScope), and
+    // none without one.
+    function patternRegExp(pattern, ignoreCase) {
+        const v = Txt.selectionAtom(pattern);
+        const re = Txt.searchRegExp(v.pattern, ignoreCase, regexEngine);
+        if (!v.inSelection)
+            return re;
+        const u = withoutPrefixes(bufferText());
+        const spans = (selectionScope() || []).map(r => ({ start: unprefixedAt(u, r.start), end: unprefixedAt(u, r.end) }));
+        return Txt.scopedRegExp(re, spans);
     }
 
     // What re.before(u.text, at) gives (see Txt.searchRegExp), for a
@@ -9208,7 +9265,7 @@ QtObject {
             searchTarget = substitution.spans[substitution.target].start;
         } else {
             const t = bufferText();
-            const re = Txt.searchRegExp(pattern, undefined, regexEngine);
+            const re = patternRegExp(pattern);
             searchTarget = pattern === "" ? -1
                 : commandLine[0] === "/" ? searchForward(re, t, cursor, true) : searchBackward(re, t, cursor, true);
         }
@@ -9246,7 +9303,7 @@ QtObject {
             return [];
         const t = bufferText(), u = withoutPrefixes(t);
         const v = visibleRange(t), to = unprefixedAt(u, v.to);
-        const re = Txt.searchRegExp(pattern, undefined, regexEngine);
+        const re = patternRegExp(pattern);
         const spans = [];
         for (const m of re.all(u.text, unprefixedAt(u, v.from), to, 5000)) {
             if (m.end === m.index)
