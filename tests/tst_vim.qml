@@ -1810,6 +1810,53 @@ TestCase {
         verify(Txt.searchRegExp(Txt.selectionAtom("\\%Vfoo").pattern).ignoreCase);
     }
 
+    // / and ? after an operator are its motion: the search typed next,
+    // up to its match (exclusive, as vim's), with a count for a later one;
+    // . looks for the same again, whatever was searched for since. Esc
+    // drops the operator, and a search that finds nothing does nothing.
+    function test_operatorSearch() {
+        load("abc foo xyz");
+        keys("d/fo");
+        compare(vim.commandLine, "/fo");
+        keys("o<CR>");
+        compare(editor.text, "foo xyz");
+        compare(vim.registers["\""].text, "abc ");
+        compare(vim.lastSearch.pattern, "foo");
+        load("foo abc");
+        keys("$d?foo<CR>");
+        compare(editor.text, "c");
+        load("abc x");
+        keys("c/x<CR>Z<Esc>");
+        compare(editor.text, "Zx");
+        load("a b c b d");
+        keys("d2/b<CR>");
+        compare(editor.text, "b d");
+        // . searches for b again, not for what was searched since.
+        load("a1 b1 a2 b2 a3");
+        keys("d/b<CR>");
+        compare(editor.text, "b1 a2 b2 a3");
+        keys("/a<CR>");
+        compare(vim.cursor, 3);
+        keys(".");
+        compare(editor.text, "b1 b2 a3");
+        compare(vim.lastSearch.pattern, "b");
+        // Esc: no operator waits for the next search.
+        load("abc foo");
+        keys("d/fo<Esc>");
+        compare(vim.commandLine, "");
+        compare(vim.searchOperator, null);
+        keys("/foo<CR>");
+        compare(editor.text, "abc foo");
+        compare(vim.cursor, 4);
+        keys("0d/zz<CR>");
+        compare(editor.text, "abc foo");
+        compare(vim.message, "E486: Pattern not found: zz");
+        // y yanks up to it, and the cursor stays.
+        keys("y/foo<CR>");
+        compare(vim.registers["\""].text, "abc ");
+        compare(vim.cursor, 0);
+    }
+
     // g/ is an operator: what it goes over becomes the last selection, and
     // it types a search after \%V, which keeps to that, drawn meanwhile:
     // g// on the line, g/ip on the paragraph, in visual mode on the

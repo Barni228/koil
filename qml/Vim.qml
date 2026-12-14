@@ -589,6 +589,10 @@ QtObject {
     // the command line is open, as in vim: lastVisual, in the text as shown
     // (through a :s's preview, see previewedAt). Null otherwise.
     property var visualShown: null
+    // An operator waiting for the search typed after it (d/foo, c?bar), as
+    // parse gives it (its `searchMotion` / or ?), which Enter runs over it
+    // (see runCommandLine); dropped as the command line closes otherwise.
+    property var searchOperator: null
     // What was just yanked, which the view shows for flashTime ms, as
     // Neovim's vim.hl.on_yank does: spans of the text, as { start, end },
     // in order and apart (see flashYank). Null otherwise, and once the
@@ -607,6 +611,7 @@ QtObject {
         previewSearch();
         if (commandLine === "") {
             visualShown = null;
+            searchOperator = null;
             commandAnchor = -1;
         }
     }
@@ -1675,7 +1680,8 @@ QtObject {
         if (tok === "<Esc>" || tok === "<C-c>") {
             commandLine = "";
         } else if (tok === "<CR>") {
-            const line = commandLine;
+            // Before closing the line drops it.
+            const line = commandLine, operator = searchOperator;
             if (searchTarget >= 0)
                 searchView = null; // keep the view on the match
             commandLine = "";
@@ -1683,7 +1689,7 @@ QtObject {
             // the last one (for @: too).
             if (!globalRun())
                 addToHistory(line);
-            runCommandLine(line);
+            runCommandLine(line, operator);
         } else if (tok === "<BS>") {
             if (n === 1)
                 commandLine = ""; // backspace on an empty line leaves it
@@ -1930,6 +1936,12 @@ QtObject {
                 cmd.textObj = { match: keys[j + 1] };
                 return { status: "ok", cmd };
             }
+            // d/foo and d?foo: a search typed next is the motion (see
+            // searchOperator).
+            if (k === "/" || k === "?") {
+                cmd.searchMotion = k;
+                return { status: "ok", cmd };
+            }
             const m = parseMotion(keys, j);
             if (m.status !== "ok")
                 return m;
@@ -2166,6 +2178,12 @@ QtObject {
         // A tag to put in is asked for first, then the command runs with it.
         if (cmd.surround && (cmd.surround.with === "<" || cmd.surround.with === "t") && cmd.surround.tag === undefined) {
             askTag(cmd);
+            return;
+        }
+        // So is the search an operator goes to (d/foo, see searchOperator).
+        if (cmd.op && cmd.searchMotion) {
+            openCommandLine(cmd.searchMotion);
+            searchOperator = cmd;
             return;
         }
         // On the marked lines, but not for "." repeating a change (made at
@@ -7206,7 +7224,12 @@ QtObject {
 
     // ---- Command line ------------------------------------------------------
 
-    function runCommandLine(line) {
+    // Runs `line`, a : command or a / or ? search, which with `operator`
+    // (see searchOperator) is that operator's motion: d/foo deletes up to
+    // foo, as dn would once the search is foo's (vim's: exclusive, and
+    // fills "1). The motion keeps the search (see motion's n), so . looks
+    // for foo again, whatever was searched for since, as in vim.
+    function runCommandLine(line, operator) {
         const kind = line[0], body = line.slice(1);
         if (kind === ":") {
             runEx(body.trim());
@@ -7216,6 +7239,12 @@ QtObject {
         if (!pattern)
             return;
         lastSearch = { pattern: pattern, forward: kind === "/" };
+        if (operator) {
+            const cmd = Object.assign({}, operator, { motion: { name: "n", search: lastSearch } });
+            delete cmd.searchMotion;
+            execute(cmd);
+            return;
+        }
         moveBy({ count: 0, motion: { name: "n" } });
     }
 
@@ -8992,6 +9021,10 @@ QtObject {
             return { pos: steps(p, count, q => Txt.prevParagraph(t, q)), type: "exclusive" };
         case "n":
         case "N": {
+            // An operator's search (d/foo, see runCommandLine), which is
+            // the last one again as . repeats it.
+            if (m.search)
+                lastSearch = m.search;
             if (!lastSearch) {
                 showError("E35: No previous regular expression");
                 return null;

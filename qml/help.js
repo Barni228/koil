@@ -415,7 +415,9 @@ function sections(help) {
                 "gn", "gN", "g/", "\\%V"],
             rows: [
                 ["`/pattern`  `?pattern`", "Search forward or backward, with regexes as Perl's (`\\bword\\b`, "
-                    + "`\\d{3}`), not vim's. Case counts only if there's an uppercase letter."],
+                    + "`\\d{3}`), not vim's. Case counts only if there's an uppercase letter. After an operator, "
+                    + "up to the match: `d/foo` deletes up to `foo`, `c?bar` changes back to `bar`, and `.` "
+                    + "looks for it again."],
                 ["`(?<!a)b`  `(?<=a)b`", "A `b` that isn't after an `a`, or one that is. What it looks "
                     + "behind for can be `ab|c`, but not `a+` (in the path it can). `b(?!a)` and `b(?=a)` "
                     + "look ahead."],

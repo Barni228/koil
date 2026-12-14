@@ -75,7 +75,16 @@
   meanwhile, and `.` types its insert right after it (`repeatDot`), so
   it runs at once; `i`, `A` and the like edit nothing, and `o`, `O`,
   `c`, `cc` and `s` are planned unless they overlap.
-- **Matches** (Matches in Vim.qml): `gn` and `gN` are vim's, on the last
+- **Matches** (Matches in Vim.qml): `/` and `?` after an operator
+  (`d/foo`, `c?bar`, parse's `searchMotion`) open the search with the
+  operator waiting (`searchOperator`, dropped as the command line closes
+  otherwise), and Enter runs it over `n` with that search
+  (`runCommandLine`'s `operator`), as vim's: exclusive, a count for a
+  later match (`d2/b`), `"1` filled. The motion keeps its search
+  (`motion.search`, the last search again as it runs), so `.` looks for
+  `foo` again, whatever was searched for since. Before, `/` ended the
+  operator, and the rest ran as normal mode's keys: `d/foo` jumped
+  with `fo`, then `o` opened a line. `gn` and `gN` are vim's, on the last
   search (`matchRange`): the match the cursor is on (one starting on its
   line, at it or before, that ends after it or is empty at it, so one
   over lines from a line before isn't), or else the next one (the one
