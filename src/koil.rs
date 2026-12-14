@@ -20,6 +20,7 @@ use crate::history::History;
 use crate::info::{self, Info};
 use crate::link;
 use crate::listing::{self, Hidden, Notes};
+use crate::preview;
 use crate::recent::{self, Recent};
 use crate::sizes::{Measure, SizeOf, Sizes};
 use crate::{remote, shell, web, work};
@@ -60,6 +61,11 @@ pub mod qobject {
         /// `sync` finds (see `watch`), on the GUI thread, soon after.
         #[qsignal]
         fn changed_on_disk(self: Pin<&mut Koil>);
+
+        /// What `read_preview` read of `path`: a `preview::Preview`, as
+        /// JSON, on the GUI thread.
+        #[qsignal]
+        fn preview_read(self: Pin<&mut Koil>, path: QString, preview: QString);
 
         /// Watches what's open, and the dirs of changes made in other
         /// listings, for `changedOnDisk` (see `koil_core::Koil::watched`),
@@ -269,6 +275,14 @@ pub mod qobject {
         /// counted any more (but what's counted of it is kept).
         #[qinvokable]
         fn info_closed(self: Pin<&mut Koil>);
+
+        /// Reads what the preview pane shows of `path` (see preview.rs), a
+        /// folder with the listing's settings, on a thread of its own, as
+        /// a file can be on a share that's slow to answer, or a folder
+        /// big; `previewRead` gives it. Not on the web, which has no
+        /// threads (nor the pane).
+        #[qinvokable]
+        fn read_preview(self: Pin<&mut Koil>, path: &QString);
 
         /// What applying would do, as a list of `listing::ActionLine`s
         /// (`{ text, needs, deletes }`, `text` like `MOVE a -> b`), which
@@ -1200,6 +1214,18 @@ impl qobject::Koil {
         if self.as_mut().rust_mut().stop_inspecting() {
             self.watch();
         }
+    }
+
+    fn read_preview(self: Pin<&mut Self>, path: &QString) {
+        if cfg!(target_os = "emscripten") {
+            return;
+        }
+        let (thread, settings) = (self.qt_thread(), self.koil.settings().clone());
+        let path = path.to_string();
+        std::thread::spawn(move || {
+            let preview = to_json(&preview::read(Path::new(&path), &settings));
+            let _ = thread.queue(move |koil| koil.preview_read(QString::from(&path), preview));
+        });
     }
 
     /// `info` as QML takes it, once its dir isn't counted any more if it's

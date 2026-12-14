@@ -14,6 +14,7 @@ mod instance;
 mod koil;
 mod link;
 mod listing;
+mod preview;
 mod recent;
 mod remote;
 mod shell;

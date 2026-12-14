@@ -427,85 +427,121 @@
   which hands it to normal mode.
 - **Preview** (`PreviewPane.qml`; `:h preview`): `Space p` (`:preview`,
   View > Preview) shows a pane right of the listing and the scratchpad,
-  under the path field, with a picture of the entry
-  on the cursor's line, where it is on disk, as `Space r` takes it
-  (`entryOnDisk`; the open dir from the path field): the system's
-  thumbnail of it, as Finder makes them, rather than Qt's image plugins
-  decoding it. Those cover more (a camera's RAW, HEIC, PSD, a video's
-  frame, a PDF's first page, a text's page, what an app's Quick Look
-  extension makes), turn a photo upright as its EXIF says, and convert
-  its colors (an iPhone's Display P3) to sRGB, which Qt Quick draws in;
-  the system keeps them, so going back to a file shows it at once, and
-  makes them in processes of its own, so a broken file can't break
-  Koil; and the bundles leave Qt's image plugins out (see macOS). Not a
-  setting: Qt's way would only be worse. It's an `Image` of
-  `image://thumbnail/` and the path (encoded, as `#` and `?` would end
-  it), from native.cpp's `ThumbnailProvider`, an async image provider
-  the engine gets before any window (`useThumbnails`, lib.rs): on
-  macOS, Quick Look's `QLThumbnailGenerator` (finder_mac.mm's
-  `makeThumbnail`: a thumbnail only, not the file's icon, which it
-  gives a folder; its `CGImage` drawn into a `QImage` in sRGB); on
-  Windows, the shell's, as Explorer has them (apps_win.cpp's
-  `makeThumbnail`: `IShellItemImageFactory::GetImage` with
-  `SIIGBF_THUMBNAILONLY`, so a text, which has only an icon, has none,
-  and no `SIIGBF_SCALEUP`, so a small picture stays small, on Qt's
-  thread pool, each in COM's apartment; a folder has none, though
-  Explorer shows its files peeking out of it, as on macOS; what covers
-  which types is what's installed: HEIC and RAW need Microsoft's Store
-  extensions, a PDF a reader that makes them, as in Explorer). Its
-  `HBITMAP` is read top down (`GetDIBits`) into a `QImage`, whose
-  alpha is premultiplied if it has one (a PNG's), opaque if it's all 0
-  (a photo's, which would be clear), or straight if a color is over it
-  (as some providers make it); untried there: CI compiles it. Elsewhere
-  (Linux, whose desktops share no one way to make thumbnails),
-  `QImageReader` on Qt's thread pool, read no bigger than shown, and
-  upright, so it has what its Qt's plugins read. It's made on a thread,
-  and dropped when the cursor moves on (`cancel`), so a slow file (a
-  RAW, a share whose server stopped answering) never holds the window.
-  The response may finish on any thread, also after Qt deleted it, so
-  what it made is kept apart under a mutex, and `finished` is queued on
-  its thread: Qt has it even if the thumbnail came before it had the
-  response. No thumbnail (a folder) is an empty image, not an error,
-  which Qt writes to the console for every one: the pane says "No
-  preview". The thumbnail is made for the pane's size (`sourceSize`, in
-  steps of 128, so a window resized by dragging makes it again only now
-  and then; Qt multiplies it by the screen's ratio for an image
-  provider), and shown no bigger than it is, so a small picture stays
-  small; the last one stays until the next is made
-  (`retainWhileLoading`), and none is cached (`cache: false`), as the
-  file can change on disk, and the system's cache knows. The pane
-  follows the cursor as K's box does (`followCursor`: `followPreview`,
-  by `infoSpot`, also after `showListing`, as another dir can have the
-  cursor where it was), 50 ms after it stops (`previewTimer`), so
-  holding `j` reads the listing (`Koil.pathOnLine` parses all of it) and
-  makes a picture once. A line without an entry on disk says why (a new
-  one's "No entry on this line"), but not the scratchpad's, where each
-  line of text would be vim's E447. It's there while `root.preview` is,
-  per window, which none has as it opens: not saved, as a pane takes
-  room from the listing that nobody asked it for. Hidden in a file, it
-  lets its picture go, and shows the cursor's entry again once the
-  window settles (`resetPreview`, called later, as from the scratchpad
-  to the listing it's neither for a moment). It takes `:set
-  previewwidth` (`pvw`, Koil's, as vim's `previewheight` is its preview
-  window's) percent of the window's width, 10 to 90, 40 at first, as far
-  as `paneWidth` lets it: never under 150 pixels, nor leaving the
-  listing under 200 (at zoom 1), unless the window is too narrow for
-  both, which halves it. A saved vim setting, as the font size is (see
-  Settings): `:set pvw=30` is this window's until it closes, `:set pvw&`
-  goes back to the saved width, and `:settings pvw=30` and `:settings
-  pvw&` (Koil's 40) save it, as Settings' Preview width does (a − value
-  + of 5% steps, the font size's `NumberSetting`), whose reset button is
-  the one a user who knows no vim finds. Its edge drags (a `MouseArea` 6
-  pixels wide, in the pane, clear of the listing's scroll bar, the edge
-  in the accent's color while the pointer is on it): it asks for the
-  width that keeps where it was grabbed under the pointer
-  (`widthRequested`), which `resizePreview` makes this window's, to a
-  tenth of a percent (whole percents would move it in steps of up to 18
-  pixels: `:set` shows it with a decimal then), and letting go saves it
-  and uses it in every window, as Settings does (`changeSetting`), only
-  after a drag, as a click would save a width `:set` changed for a
-  while; a double-click puts back Koil's 40%, saved. Not on the web,
-  which has no threads (nor the key, the menu item or the setting).
+  under the path field, with what the entry on the cursor's line is,
+  where it is on disk, as `Space r` takes it (`entryOnDisk`; the open
+  dir from the path field), as `Koil.readPreview` reads it (preview.rs),
+  on a thread of its own, as a file can be on a share slow to answer, or
+  a folder big, which `previewRead` gives (only the answer for the path
+  the pane waits for, `previewRequest`: one read before the cursor moved
+  on is dropped; what the pane showed stays while it's read, unless that
+  takes 300 ms, `previewLoadTimer`, as another entry's would mislead):
+  - A text file (`Kind::Text`), as Koil would open it (UTF-8, or UTF-16
+    after a BOM, see Files; no NUL, which no text has): its first 300
+    lines (64 KB read at most, cut short where a character is, which
+    isn't taken for a file that isn't text; each line its first 500
+    characters, as a minified file's one line would have Qt lay out all
+    of it), from the top, in the editor's font a little smaller (85%),
+    its tab stops every 4 columns, as the editor's, colored as a file is
+    (`setTextColors`, with `:set syntax`), long lines wrapped with `:set
+    wrap`. Rather than Quick Look's thumbnail of it, a page whose text
+    can't be read at a pane's size (and Windows has none). It doesn't
+    scroll: the pane never takes the keys, which are the listing's, and
+    opening the file is `Enter`, with `-` back on its line; the wheel
+    would scroll only what's read. An SVG, an RTF, a PDF, PostScript or
+    Illustrator's file can be text, but its picture shows it better
+    (`PICTURES`): its thumbnail, or its text if it has none (an SVG on
+    Windows without a provider for it). Empty, it says so.
+  - A folder (`Kind::Folder`): its entries as its listing would have
+    them, with the listing's settings (hidden entries, what git ignores,
+    the sort, see Sorting), from a `koil_core::Koil` of its own, so as on
+    disk, without the changes in Koil's listings: its first 300 lines,
+    each its icon, two spaces and its name (`listing::icon`, `slashed`),
+    colored as the listing (`setListingColors`), and under them how many
+    it has ("1,234 items"). Empty, it says so. A link to one is one.
+  - A pipe, a socket or a device (`Kind::None`), which reading could
+    wait on forever, or what can't be read, which says why ("Can't read
+    it: …"): "No preview".
+  - Else (`Kind::Picture`), the system's thumbnail of it, as Finder
+    makes them, rather than Qt's image plugins decoding it. Those cover
+    more (a camera's RAW, HEIC, PSD, a video's frame, a PDF's first
+    page, what an app's Quick Look extension makes), turn a photo
+    upright as its EXIF says, and convert its colors (an iPhone's
+    Display P3) to sRGB, which Qt Quick draws in; the system keeps them,
+    so going back to a file shows it at once, and makes them in
+    processes of its own, so a broken file can't break Koil; and the
+    bundles leave Qt's image plugins out (see macOS). Not a setting:
+    Qt's way would only be worse. It's an `Image` of
+    `image://thumbnail/` and the path (encoded, as `#` and `?` would end
+    it), from native.cpp's `ThumbnailProvider`, an async image provider
+    the engine gets before any window (`useThumbnails`, lib.rs): on
+    macOS, Quick Look's `QLThumbnailGenerator` (finder_mac.mm's
+    `makeThumbnail`: a thumbnail only, not the file's icon, which it
+    gives a folder; its `CGImage` drawn into a `QImage` in sRGB); on
+    Windows, the shell's, as Explorer has them (apps_win.cpp's
+    `makeThumbnail`: `IShellItemImageFactory::GetImage` with
+    `SIIGBF_THUMBNAILONLY`, so a text, which has only an icon, has none,
+    and no `SIIGBF_SCALEUP`, so a small picture stays small, on Qt's
+    thread pool, each in COM's apartment; a folder has none, though
+    Explorer shows its files peeking out of it, as on macOS; what covers
+    which types is what's installed: HEIC and RAW need Microsoft's Store
+    extensions, a PDF a reader that makes them, as in Explorer). Its
+    `HBITMAP` is read top down (`GetDIBits`) into a `QImage`, whose
+    alpha is premultiplied if it has one (a PNG's), opaque if it's all 0
+    (a photo's, which would be clear), or straight if a color is over it
+    (as some providers make it); untried there: CI compiles it.
+    Elsewhere (Linux, whose desktops share no one way to make
+    thumbnails), `QImageReader` on Qt's thread pool, read no bigger than
+    shown, and upright, so it has what its Qt's plugins read. It's made
+    on a thread, and dropped when the cursor moves on (`cancel`), so a
+    slow file (a RAW, a share whose server stopped answering) never
+    holds the window. The response may finish on any thread, also after
+    Qt deleted it, so what it made is kept apart under a mutex, and
+    `finished` is queued on its thread: Qt has it even if the thumbnail
+    came before it had the response. No thumbnail (a folder) is an empty
+    image, not an error, which Qt writes to the console for every one:
+    the pane says "No preview". The thumbnail is made for the pane's
+    size (`sourceSize`, in steps of 128, so a window resized by dragging
+    makes it again only now and then; Qt multiplies it by the screen's
+    ratio for an image provider), and shown no bigger than it is, so a
+    small picture stays small; the last one stays until the next is made
+    (`retainWhileLoading`), and none is cached (`cache: false`), as the
+    file can change on disk, and the system's cache knows.
+  - The pane follows the cursor as K's box does (`followCursor`:
+    `followPreview`, by `infoSpot`, also after `showListing`, as another
+    dir can have the cursor where it was), 50 ms after it stops
+    (`previewTimer`), so holding `j` reads the listing
+    (`Koil.pathOnLine` parses all of it) and the entry only once. A
+    line without an entry on disk says why (a new one's "No entry on
+    this line"), but not the scratchpad's, where each line of text would
+    be vim's E447.
+  - It's there while `root.preview` is, per window, which none has as it
+    opens: not saved, as a pane takes room from the listing that nobody
+    asked it for. Hidden in a file, it lets what it showed go, and shows
+    the cursor's entry again once the window settles (`resetPreview`,
+    called later, as from the scratchpad to the listing it's neither for
+    a moment).
+  - It takes `:set previewwidth` (`pvw`, Koil's, as vim's
+    `previewheight` is its preview window's) percent of the window's
+    width, 10 to 90, 40 at first, as far as `paneWidth` lets it: never
+    under 150 pixels, nor leaving the listing under 200 (at zoom 1),
+    unless the window is too narrow for both, which halves it. A saved
+    vim setting, as the font size is (see Settings): `:set pvw=30` is
+    this window's until it closes, `:set pvw&` goes back to the saved
+    width, and `:settings pvw=30` and `:settings pvw&` (Koil's 40) save
+    it, as Settings' Preview width does (a − value + of 5% steps, the
+    font size's `NumberSetting`), whose reset button is the one a user
+    who knows no vim finds. Its edge drags (a `MouseArea` 6 pixels wide,
+    in the pane, clear of the listing's scroll bar, the edge in the
+    accent's color while the pointer is on it): it asks for the width
+    that keeps where it was grabbed under the pointer
+    (`widthRequested`), which `resizePreview` makes this window's, to a
+    tenth of a percent (whole percents would move it in steps of up to
+    18 pixels: `:set` shows it with a decimal then), and letting go
+    saves it and uses it in every window, as Settings does
+    (`changeSetting`), only after a drag, as a click would save a width
+    `:set` changed for a while; a double-click puts back Koil's 40%,
+    saved. Not on the web, which has no threads (nor the key, the menu
+    item or the setting).
 - **Update** (`updateListing`): koil reads the entries with the settings they
   were shown with, then takes vim's `:set hidden/gitignore/regex`, then opens
   the Enter/`-` target, else the path field's path if it changed (like

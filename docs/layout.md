@@ -60,6 +60,10 @@
   URLs and use a temp dir, and `KOIL_TEST_SHARE`, if set.
 - `src/work.rs`: what may take long, on a thread of its own while the
   window draws (`run`, see Waiting).
+- `src/preview.rs`: what the preview pane shows of a path (`read`, see
+  Preview): a text file's first lines, a folder's entries as its listing
+  would have them, or that its picture shows it. Its tests
+  (`src/preview/tests.rs`) use a temp dir.
 - `src/syntax.rs`: a file's colors, found without knowing its language
   (`spans`, see Syntax), which native.cpp's `TextColors` asks for a line
   at a time through ffi.rs, and the URL or path at a place (`link_at`). Its
@@ -156,7 +160,8 @@
 - `qml/InfoBox.qml`: what `K` shows of an entry, in the middle of the
   window, without the keys (see Info).
 - `qml/PreviewPane.qml`: the pane right of the listing (`Space p`) with
-  a picture of the entry on the cursor's line, or why there's none (see
+  what the entry on the cursor's line is: a text's first lines, a
+  folder's entries, a picture of the file, or why there's none (see
   Preview).
 - `qml/CompletionList.qml`: the dirs Tab can complete the path field to, in
   a box under it, like VS Code's suggestions (see Completion), the

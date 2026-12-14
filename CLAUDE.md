@@ -45,7 +45,8 @@ A line a file; `docs/layout.md` says what each has, by function.
   `sizes.rs` (dirs' sizes, on threads), `syntax.rs`, `link.rs`,
   `install.rs` (the `koil` command), `instance.rs` (one Koil at a time:
   the command line's requests), `convert.rs` (JSON and paths for QML),
-  `remote.rs` (shares), `work.rs` (what takes long, on a thread).
+  `remote.rs` (shares), `work.rs` (what takes long, on a thread),
+  `preview.rs` (what the preview pane shows).
 - `src/koil.rs`, `document.rs`, `system.rs`: the QML elements `Koil`,
   `Document` and `System`.
 - `src/ffi.rs` + `cpp/native.{h,cpp}`: the C++ helpers (text layout,

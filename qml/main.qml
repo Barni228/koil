@@ -343,6 +343,9 @@ ApplicationWindow {
     property bool preview: false
     readonly property bool previewShown: preview && !web && (listing || scratchpad)
     property string previewSpot: ""
+    // The path the pane waits for Koil.readPreview to read, whose answer
+    // alone it takes (see previewRead).
+    property string previewRequest: ""
     // What this window shows as it opens (see startUp), as JSON (a
     // cli::Start): what the command line asked a Koil running for (see
     // System.listenForRequests), or File > New Window's (see newWindow).
@@ -1720,15 +1723,33 @@ ApplicationWindow {
     }
 
     // Shows in the preview pane the entry on the cursor's line where it is
-    // on disk, as Space r takes it, or why there's none, in the listing (a
-    // new entry's line): not the scratchpad's, which would be vim's error
-    // on every line of text there (E447).
+    // on disk, as Space r takes it, once Koil has read it on a thread
+    // (see previewRead), or why there's none, in the listing (a new
+    // entry's line): not the scratchpad's, which would be vim's error on
+    // every line of text there (E447). What the pane showed stays while
+    // it's read, unless that takes a while (see previewLoadTimer).
     function showPreview() {
         if (!previewShown)
             return;
         const entry = entryOnDisk();
-        previewPane.path = entry.path;
-        previewPane.message = scratchpad ? "" : entry.message;
+        previewRequest = entry.path;
+        if (!entry.path) {
+            previewLoadTimer.stop();
+            previewPane.show({ kind: scratchpad ? "" : "none", message: entry.message });
+            return;
+        }
+        koil.readPreview(entry.path);
+        previewLoadTimer.restart();
+    }
+
+    // What Koil.readPreview read of `path` (a preview::Preview, as JSON),
+    // if it's what the pane waits for: one read before the cursor moved on
+    // is dropped.
+    function previewRead(path, json) {
+        if (!previewShown || path !== previewRequest)
+            return;
+        previewLoadTimer.stop();
+        previewPane.show(Object.assign(JSON.parse(json), { path: path }));
     }
 
     // The preview pane, shown again, shows what's on the cursor's line now;
@@ -1739,8 +1760,9 @@ ApplicationWindow {
             followPreview(true);
         } else {
             previewTimer.stop();
-            previewPane.path = "";
-            previewPane.message = "";
+            previewLoadTimer.stop();
+            previewRequest = "";
+            previewPane.show({});
         }
     }
 
@@ -3644,6 +3666,7 @@ ApplicationWindow {
             if (!syncTimer.running)
                 syncTimer.start();
         }
+        onPreviewRead: (path, preview) => root.previewRead(path, preview)
     }
 
     // Syncs the listing a moment after something changed on disk (once for
@@ -3701,6 +3724,15 @@ ApplicationWindow {
 
         interval: 50
         onTriggered: root.showPreview()
+    }
+
+    // The preview pane shows nothing while what it waits for takes a while
+    // to read (a share slow to answer), rather than another entry.
+    Timer {
+        id: previewLoadTimer
+
+        interval: 300
+        onTriggered: previewPane.show({ path: root.previewRequest })
     }
 
     // Shows K's dir's size as it's counted (see refreshInfo).
@@ -4123,6 +4155,9 @@ ApplicationWindow {
         width: root.paneWidth(vim.previewWidth)
         color: (editorView.textArea.background as Rectangle).color
         theme: theme
+        system: system
+        wrap: vim.wrap
+        syntax: vim.syntax
         onWidthRequested: width => root.resizePreview(width)
         onWidthChosen: root.changeSetting("previewWidth", vim.previewWidth)
         onWidthReset: root.changeSetting("previewWidth", root.defaultPreviewWidth)

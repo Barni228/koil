@@ -77,11 +77,13 @@ function sections(help) {
                     + "entry pasted on the line, or the path under the cursor). The box stays while you "
                     + "move (`j`, `k`), showing the entry you're on, until `Esc`."],
                 // A browser has no thumbnails.
-                ...(web ? [] : [["`Space p`  `:preview`", "Show or hide the preview pane, right of the listing: a "
-                    + "picture of the entry on the line"
+                ...(web ? [] : [["`Space p`  `:preview`", "Show or hide the preview pane, right of the listing, "
+                    + "with what the entry on the line is: a text file's first lines, a folder's entries (and how "
+                    + "many), or else a picture of it"
                     + (isMac ? " as Finder shows it (a photo, a video's frame, a PDF's first page)"
                         : isWindows ? " as Explorer shows it (a photo, a video's frame)" : "")
-                    + ", which follows the cursor (in the scratchpad, as `Space r` takes it). A window opens "
+                    + ". It follows the cursor (in the scratchpad, as `Space r` takes it), and doesn't scroll: "
+                    + "`Enter` opens the file. A window opens "
                     + "without it (View > Preview shows it too). Drag its edge to resize it, which is saved (as "
                     + "Settings' Preview width), or `:set pvw=30` for 30% in this window (see `:h pvw`). "
                     + "Double-clicking the edge, `:settings pvw&` or Settings' reset button puts back 40%."]]),
@@ -792,8 +794,9 @@ function sections(help) {
                 ["`Space o`  `:open`", "Open the entry on the line (in a file, the file) in its default app."],
                 ["`Space O`  `:openwith`", "Open it with an app picked from those that can, or with "
                     + "`:openwith app`, the app of that name, listed or not (see `:h openwith`)."],
-                ...(web ? [] : [["`Space p`  `:preview`", "Show or hide the preview pane: a picture of the entry "
-                    + "on the line, in the listing and the scratchpad (see `:h preview`)."]]),
+                ...(web ? [] : [["`Space p`  `:preview`", "Show or hide the preview pane: what the entry on the "
+                    + "line is (its text, its entries or a picture), in the listing and the scratchpad (see "
+                    + "`:h preview`)."]]),
                 ["`Space j`  `:z`", "Go to a recent folder, picked from those you go to most, or with `:z "
                     + "words`, the best one that has them (see `:h recent`)."],
                 ["`Space q`  `:shortcuts`", "List your shortcuts, and the built-in ones (see `:h shortcuts`)."],

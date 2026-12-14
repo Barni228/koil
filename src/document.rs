@@ -824,7 +824,7 @@ unsafe fn as_document<'a>(object: *mut cxx_qt::QObject) -> Option<Pin<&'a mut qo
 
 /// How a file's text is stored, so saving it writes it back the same way.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-enum Encoding {
+pub(crate) enum Encoding {
     #[default]
     Utf8,
     /// UTF-8 after a BOM.
@@ -848,7 +848,7 @@ impl Encoding {
 
     /// How `bytes` are stored, by the BOM they start with, which is taken
     /// off them.
-    fn take(bytes: &mut Vec<u8>) -> Encoding {
+    pub(crate) fn take(bytes: &mut Vec<u8>) -> Encoding {
         let encoding = [Encoding::Utf8Bom, Encoding::Utf16Le, Encoding::Utf16Be]
             .into_iter()
             .find(|encoding| bytes.starts_with(encoding.bom()))
@@ -858,7 +858,7 @@ impl Encoding {
     }
 
     /// How two bytes make a unit of UTF-16, or None for UTF-8.
-    fn unit(self) -> Option<fn([u8; 2]) -> u16> {
+    pub(crate) fn unit(self) -> Option<fn([u8; 2]) -> u16> {
         match self {
             Encoding::Utf8 | Encoding::Utf8Bom => None,
             Encoding::Utf16Le => Some(u16::from_le_bytes),

@@ -9558,4 +9558,34 @@ TestCase {
         mouseRelease(pane, 50, 100);
         compare(asked, [280, 270]);
     }
+
+    // What the preview pane shows of what Koil.readPreview read: a text's
+    // lines, a folder's entries and how many, or what it says when
+    // there's nothing to show.
+    function test_previewPaneShows() {
+        const pane = createTemporaryObject(previewPaneComponent, tc.Window.contentItem,
+            { theme: theme, width: 250, height: 200 });
+        pane.show({ path: "/a.txt", kind: "text", text: "one\ntwo" });
+        verify(pane.showsText);
+        compare(pane.note, "");
+        pane.show({ path: "/empty.txt", kind: "text", text: "" });
+        verify(!pane.showsText);
+        compare(pane.note, "Empty file");
+        pane.show({ path: "/dir", kind: "folder", text: "x  a/\nx  b", count: 1200, colors: { x: ["red", "blue"] } });
+        verify(!pane.showsText);
+        compare(pane.note, "");
+        compare(pane.colors.x[0], "red");
+        pane.show({ path: "/empty", kind: "folder", text: "", count: 0 });
+        compare(pane.note, "Empty folder");
+        // Why there's none, or that there's none.
+        pane.show({ path: "/locked", kind: "none", message: "Can't read it: Permission denied" });
+        compare(pane.note, "Can't read it: Permission denied");
+        pane.show({ path: "/fifo", kind: "none" });
+        compare(pane.note, "No preview");
+        // Nothing at all, as while it's read, or on a line of text in the
+        // scratchpad: what was shown is gone.
+        pane.show({});
+        compare([pane.path, pane.kind, pane.text, pane.count, pane.note], ["", "", "", 0, ""]);
+        verify(!pane.showsText);
+    }
 }
