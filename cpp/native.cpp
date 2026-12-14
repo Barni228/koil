@@ -2096,6 +2096,23 @@ importantCapacity(const QString&)
 {
   return -1;
 }
+
+bool
+quickLook(const QString&)
+{
+  return false;
+}
+
+void
+closeQuickLook()
+{
+}
+
+bool
+quickLookShown()
+{
+  return false;
+}
 #endif
 
 #if !defined(Q_OS_MACOS) && !defined(Q_OS_WIN)

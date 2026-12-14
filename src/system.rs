@@ -93,6 +93,22 @@ pub mod qobject {
         #[qinvokable]
         fn reveal(self: &System, path: &QString) -> QString;
 
+        /// Space P: shows `path` in full, as Finder's Space does: in Quick
+        /// Look's panel on macOS, opening it if it's closed (see native.h),
+        /// and on Windows in PowerToys' Peek, or else QuickLook (see
+        /// `previewer`), which are other apps. Returns why it can't, or "".
+        #[qinvokable]
+        fn quick_look(self: &System, path: &QString) -> QString;
+
+        /// Closes Quick Look's panel, if it shows what Koil gave it.
+        #[qinvokable]
+        fn close_quick_look(self: &System);
+
+        /// Whether Quick Look's panel is open, showing what Koil gave it,
+        /// which its own button and keys can close, so it's asked.
+        #[qinvokable]
+        fn quick_look_shown(self: &System) -> bool;
+
         /// Opens `path` as a double-click in Finder or Explorer does (a
         /// file in its default app, a dir in the file manager, an app
         /// launched), for Space o, without waiting for it. Returns why it
@@ -572,6 +588,31 @@ impl qobject::System {
         ffi::monospace_families()
     }
 
+    fn quick_look(&self, path: &QString) -> QString {
+        let file = PathBuf::from(path.to_string());
+        if let Some(why) = gone(&file) {
+            return QString::from(why.as_str());
+        }
+        let shown = listing::show_path(&file);
+        let looked = if cfg!(target_os = "macos") {
+            match ffi::quick_look(path) {
+                true => Ok(()),
+                false => Err(format!("Quick Look can't show “{shown}”")),
+            }
+        } else {
+            peek(&file)
+        };
+        QString::from(looked.err().unwrap_or_default().as_str())
+    }
+
+    fn close_quick_look(&self) {
+        ffi::close_quick_look();
+    }
+
+    fn quick_look_shown(&self) -> bool {
+        ffi::quick_look_shown()
+    }
+
     fn nerd_font_family(&self) -> QString {
         ffi::nerd_font_family()
     }
@@ -892,6 +933,69 @@ impl qobject::System {
 fn gone(path: &Path) -> Option<String> {
     let shown = listing::show_path(path);
     (path.symlink_metadata().is_err()).then(|| format!("“{shown}” isn't on disk any more"))
+}
+
+/// Where PowerToys' Peek and QuickLook (QL-Win) are installed, which show a
+/// file in full on Windows, as Quick Look does on macOS, in the order
+/// they're tried: Peek for the user (`local`, `%LOCALAPPDATA%`) and for
+/// all (`programs`, `%ProgramFiles%`), then QuickLook, likewise.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn previewers(local: Option<&Path>, programs: Option<&Path>) -> Vec<PathBuf> {
+    // A part at a time, with the system's separators (`\` on Windows).
+    let at = |dir: &Path, parts: &[&str]| {
+        parts
+            .iter()
+            .fold(dir.to_path_buf(), |path, part| path.join(part))
+    };
+    let peek = ["PowerToys", "WinUI3Apps", "PowerToys.Peek.UI.exe"];
+    let mut found: Vec<PathBuf> = [local, programs]
+        .into_iter()
+        .flatten()
+        .map(|dir| at(dir, &peek))
+        .collect();
+    found.extend(local.map(|dir| at(dir, &["Programs", "QuickLook", "QuickLook.exe"])));
+    found.extend(programs.map(|dir| at(dir, &["QuickLook", "QuickLook.exe"])));
+    found
+}
+
+/// The first of `previewers` that's installed.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn previewer(local: Option<&Path>, programs: Option<&Path>) -> Option<PathBuf> {
+    previewers(local, programs)
+        .into_iter()
+        .find(|program| program.is_file())
+}
+
+/// Space P away from macOS: `path` in PowerToys' Peek, or else QuickLook
+/// (see `previewer`), with the path as their argument, without waiting for
+/// it. Neither can be told what to show once it's open, nor closed: they
+/// take the keys, which close them (Esc), and don't follow the cursor.
+/// Why it can't, if it can't.
+fn peek(path: &Path) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        let dir = |name: &str| std::env::var_os(name).map(PathBuf::from);
+        let local = dir("LOCALAPPDATA");
+        let programs = dir("ProgramFiles");
+        let Some(program) = previewer(local.as_deref(), programs.as_deref()) else {
+            return Err(
+                "Space P shows files with PowerToys' Peek or QuickLook: install one".into(),
+            );
+        };
+        let path = path.to_string_lossy().replace('/', "\\");
+        // Windows has no zombies: what it starts needn't be waited for.
+        Command::new(&program)
+            .arg(path)
+            .stdout(Stdio::null())
+            .spawn()
+            .map(drop)
+            .map_err(|why| format!("Can't start {}: {why}", program.display()))
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = path;
+        Err("Koil can't show a file in full here".into())
+    }
 }
 
 /// Shows `path` selected in the dir it's in, in Finder or Explorer, or

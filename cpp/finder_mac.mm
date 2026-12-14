@@ -6,7 +6,8 @@
 // (importantCapacity), which only Foundation tells, the apps its Open
 // With lists (appsToOpen), which only AppKit does, mounting a share as
 // its Connect to Server does (mountShare), which only NetFS does, and the
-// preview pane's thumbnails (makeThumbnail), which only Quick Look makes.
+// preview pane's thumbnails (makeThumbnail), which only Quick Look makes,
+// as its panel shows a file (quickLook, Space P).
 
 #include "native.h"
 #include "koil/src/ffi.cxx.h"
@@ -22,6 +23,8 @@
 
 #import <AppKit/AppKit.h>
 #import <NetFS/NetFS.h>
+#import <Quartz/Quartz.h>
+#import <objc/runtime.h>
 #import <QuickLookThumbnailing/QuickLookThumbnailing.h>
 
 namespace {
@@ -295,4 +298,170 @@ makeThumbnail(const QString& path, const QSize& size, std::function<void(const Q
                          }];
     return [kept] { [QLThumbnailGenerator.sharedGenerator cancelRequest:kept.object]; };
   }
+}
+
+// Quick Look's panel's data source and delegate (see quickLook): what it
+// shows, and whether Koil wants to show it, which NSApplication's
+// category below tells the panel, as the panel asks the responder chain
+// for an object to control it.
+@interface KoilQuickLook : NSObject <QLPreviewPanelDataSource, QLPreviewPanelDelegate>
+{
+@public
+  NSArray<NSURL*>* items;
+  BOOL wanted;
+}
+@end
+
+@implementation KoilQuickLook
+- (NSInteger)numberOfPreviewItemsInPreviewPanel:(QLPreviewPanel*)panel
+{
+  return NSInteger(items.count);
+}
+
+- (id<QLPreviewItem>)previewPanel:(QLPreviewPanel*)panel previewItemAtIndex:(NSInteger)index
+{
+  return index >= 0 && NSUInteger(index) < items.count ? items[NSUInteger(index)] : nil;
+}
+
+// A key the panel doesn't take itself (it takes Esc and Space, which close
+// it, and the arrows), once it has the keys (it was clicked): Koil's window
+// takes them back, with this one, so `j` moves the cursor on, as in Koil.
+- (BOOL)previewPanel:(QLPreviewPanel*)panel handleEvent:(NSEvent*)event
+{
+  NSWindow* window = NSApp.mainWindow;
+  if (event.type != NSEventTypeKeyDown || !window || window == panel)
+    return NO;
+  [window makeKeyWindow];
+  [window sendEvent:event];
+  return YES;
+}
+@end
+
+namespace {
+
+// The panel's one controller, for every window of Koil's.
+KoilQuickLook*
+quickLooker()
+{
+  static KoilQuickLook* looker = [[KoilQuickLook alloc] init];
+  return looker;
+}
+
+// Has the windows of `window`'s class (Qt's, QNSWindow) answer the panel,
+// which asks the key window's responder chain for an object to control
+// it (the view with the keys, its superviews, then the window): Koil
+// controls it while it wants to show something (quickLook), and gives it
+// its items. Added to Qt's class as it runs, as Koil makes none of its
+// own; once.
+void
+controlQuickLookFrom(NSWindow* window)
+{
+  Class windows = window.class;
+  if (!windows || class_respondsToSelector(windows, @selector(acceptsPreviewPanelControl:)))
+    return;
+  const std::string accepts = std::string(@encode(BOOL)) + "@:@";
+  class_addMethod(windows,
+                  @selector(acceptsPreviewPanelControl:),
+                  imp_implementationWithBlock(^BOOL(id, QLPreviewPanel*) {
+                    return quickLooker()->wanted;
+                  }),
+                  accepts.c_str());
+  class_addMethod(windows,
+                  @selector(beginPreviewPanelControl:),
+                  imp_implementationWithBlock(^(id, QLPreviewPanel* panel) {
+                    panel.dataSource = quickLooker();
+                    panel.delegate = quickLooker();
+                  }),
+                  "v@:@");
+  class_addMethod(windows,
+                  @selector(endPreviewPanelControl:),
+                  imp_implementationWithBlock(^(id, QLPreviewPanel* panel) {
+                    quickLooker()->wanted = NO;
+                    panel.dataSource = nil;
+                    panel.delegate = nil;
+                  }),
+                  "v@:@");
+}
+
+// Gives the keys back to Koil's window whenever the panel takes them by
+// itself, as it does as it shows (after quickLook returns, as it's drawn),
+// not for a click on it: then it keeps them (to scroll a PDF with the
+// arrows), and the keys it doesn't take go back (see
+// previewPanel:handleEvent:). Once.
+void
+keepKeysFrom(QLPreviewPanel* panel)
+{
+  static bool watching = false;
+  if (watching)
+    return;
+  watching = true;
+  [NSNotificationCenter.defaultCenter
+    addObserverForName:NSWindowDidBecomeKeyNotification
+                object:panel
+                 queue:nil
+            usingBlock:^(NSNotification*) {
+              NSEvent* event = NSApp.currentEvent;
+              const bool clicked = event.window == panel
+                                   && (event.type == NSEventTypeLeftMouseDown || event.type == NSEventTypeRightMouseDown
+                                       || event.type == NSEventTypeOtherMouseDown);
+              NSWindow* koil = NSApp.mainWindow;
+              if (!clicked && koil && koil != panel && quickLookShown())
+                [koil makeKeyWindow];
+            }];
+}
+
+} // namespace
+
+bool
+quickLook(const QString& path)
+{
+  @autoreleasepool {
+    KoilQuickLook* looker = quickLooker();
+    NSArray<NSURL*>* items = @[ [NSURL fileURLWithPath:path.toNSString()] ];
+    [looker->items release];
+    looker->items = [items retain];
+    looker->wanted = YES;
+    NSWindow* koil = NSApp.keyWindow ?: NSApp.mainWindow;
+    // While the panel has the keys, Koil's window is still the main one.
+    if ([koil isKindOfClass:QLPreviewPanel.class])
+      koil = NSApp.mainWindow;
+    controlQuickLookFrom(koil);
+    QLPreviewPanel* panel = QLPreviewPanel.sharedPreviewPanel;
+    keepKeysFrom(panel);
+    if (!panel.isVisible)
+      [panel orderFront:nil];
+    // It asks for its controller once it's shown.
+    [panel updateController];
+    if (panel.dataSource != looker) {
+      looker->wanted = NO;
+      [panel orderOut:nil];
+      return false;
+    }
+    // It takes the keys as it shows, now or as it's drawn: they go back to
+    // Koil's window (see keepKeysFrom).
+    if (NSApp.keyWindow != koil)
+      [koil makeKeyWindow];
+    [panel reloadData];
+    return true;
+  }
+}
+
+// Not while it goes away, as it does for a moment after closeQuickLook
+// (or its own Esc), which no longer wants it.
+bool
+quickLookShown()
+{
+  if (![QLPreviewPanel sharedPreviewPanelExists])
+    return false;
+  QLPreviewPanel* panel = QLPreviewPanel.sharedPreviewPanel;
+  return quickLooker()->wanted && panel.isVisible && panel.dataSource == quickLooker();
+}
+
+void
+closeQuickLook()
+{
+  if (!quickLookShown())
+    return;
+  quickLooker()->wanted = NO;
+  [QLPreviewPanel.sharedPreviewPanel orderOut:nil];
 }

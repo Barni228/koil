@@ -407,7 +407,7 @@
   `:z` (Space j, which takes words: see Recent folders),
   `:shortcuts` (`:sho`), `:settings` (`:sett`, as `:se` is `:set`; with
   arguments, `:set` for the saved settings: see Settings), `:preview`
-  (`:pre`, Space p, see Preview), and
+  (`:pre`, Space p, see Preview), `:quicklook` (`:ql`, Space P), and
   `K`'s, `:info` (`:inf`). It looks its keys
   up in `commandKeys` and emits
   `keyCommand` as if they were typed, with no count, so it does what they
@@ -542,6 +542,50 @@
     `:set` changed for a while; a double-click puts back Koil's 40%,
     saved. Not on the web, which has no threads (nor the key, the menu
     item or the setting).
+  - `Space P` (`:quicklook`, `:ql`, File > Quick Look, on macOS Finder's
+    Cmd+Y, which `menuShortcuts` keeps from the user's shortcuts; in a
+    file the file and in the scratchpad as `Space r` takes it; a key
+    only on macOS and Windows, `hasQuickLook`) shows the entry in full,
+    for what a picture in the pane can't do: play a video, page through
+    a PDF, zoom, full screen (`System.quickLook`, which says why it
+    can't). On macOS in Quick Look's panel, as Finder's Space does.
+    `Space P` again, `Esc` (`highlightsCleared`) or `Space` alone closes
+    it, as do its own button and, once it has the keys, its Esc and
+    Space. `Space` closes it at once, as in Finder, rather than waiting
+    for the key after it (Space j would list the recent folders):
+    main.qml's `quickLookKey`, which vim asks first about a key typed in
+    normal mode with nothing typed before it (`Vim.keyFilter`, in
+    `handleKey`, so not a macro's, nor a motion's, as `d` Space). The
+    `P` of a `Space P` that closes it that way is dropped, if it comes
+    within a second, as it would paste. It counts as closed as soon as
+    it's asked to close, not once it's gone (`wanted`), so a second
+    Space isn't taken too. It follows the cursor at once, as Finder's
+    follows the selection (`followQuickLook`, by `infoSpot`), as Koil
+    keeps the keys: the panel takes them as it shows (also as it's
+    drawn, after `quickLook` returns), so finder_mac.mm's `keepKeysFrom`
+    gives them back to the main window whenever it becomes key, but for
+    a click on it: then it keeps them, to scroll a PDF, and a key it
+    doesn't take goes back with them (`previewPanel:handleEvent:`;
+    untried with a real click). It's `QLPreviewPanel`, in Koil's process
+    (Quartz), not `qlmanage -p`, a debugging tool in a process of its
+    own, which takes the keys and shows one file until it's closed. The
+    panel takes a data source only from its controller, an object in the
+    key window's responder chain that answers
+    `acceptsPreviewPanelControl:`, which it asks only once it's shown
+    (`updateController` after `orderFront:`); not the app (a category on
+    NSApplication was never asked), so `controlQuickLookFrom` adds the
+    three methods to Qt's window class (`QNSWindow`) as Koil runs. Its
+    reload of what it shows comes a moment later. Whether it's open is
+    asked each time (`System.quickLookShown`), as its own keys close it.
+    On Windows, in PowerToys' Peek, or else QuickLook (QL-Win), the
+    first installed of system.rs's `previewers` (Peek in
+    `%LOCALAPPDATA%\PowerToys\WinUI3Apps`, then `%ProgramFiles%`'s, then
+    QuickLook's in `%LOCALAPPDATA%\Programs\QuickLook` and
+    `%ProgramFiles%`), started with the path (`peek`), or a message that
+    says to install one: other apps, which can't be told what to show
+    once open, nor closed, so they take the keys (their Esc closes
+    them), and don't follow the cursor; untried there: CI compiles it.
+    Nothing elsewhere (Linux, the web).
 - **Update** (`updateListing`): koil reads the entries with the settings they
   were shown with, then takes vim's `:set hidden/gitignore/regex`, then opens
   the Enter/`-` target, else the path field's path if it changed (like

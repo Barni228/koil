@@ -112,6 +112,12 @@ QtObject {
     // change(property, value), which saves it and uses it now; and
     // defaultOf(property), Koil's own default, which & goes back to.
     property var savedSettings: null
+    // A function of main.qml's that can take a key typed (its token, like
+    // " " for Space) before vim does, in normal mode with nothing typed
+    // before it (not a macro's, nor one in the command line), returning
+    // whether it took it: Space closes Quick Look's panel, as in Finder.
+    // Null for none.
+    property var keyFilter: null
     // Koil's :set hidden, gitignore and regex: show hidden entries, hide
     // what git ignores, and read the path to open as a regex (see Settings
     // in koil-core). The view applies them to the listing.
@@ -690,6 +696,9 @@ QtObject {
                 stopRun();
             return true;
         }
+        if (keyFilter && mode === "normal" && pendingKeys === "" && commandLine === "" && !confirming
+                && keyFilter(tok))
+            return true;
         // However many edits the key makes, the editor gets one.
         return batched(() => keyPressed(tok, event));
     }
@@ -7427,6 +7436,9 @@ QtObject {
             // And Space p, :preview, the preview pane.
             { names: /^pre(?:v|vi|vie|view)?$/, full: ["preview"], keys: " p",
                 run: (arg, name) => commandKey(" p", name) },
+            // And Space P, :quicklook (:ql), Quick Look's panel.
+            { names: /^(?:ql|quickl(?:o|oo|ook)?)$/, full: ["quicklook"], keys: " P",
+                run: (arg, name) => commandKey(" P", name) },
             { names: /^sho(?:r|rt|rtc|rtcu|rtcut|rtcuts)?$/, full: ["shortcuts"], keys: " q",
                 run: (arg, name) => commandKey(" q", name) },
             // :settings is Space , (not :se, which is :set), and with

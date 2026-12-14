@@ -180,6 +180,19 @@ mod bridge {
         #[cxx_name = "useThumbnails"]
         fn use_thumbnails(engine: Pin<&mut QQmlApplicationEngine>);
 
+        /// Shows `path` in Quick Look's panel, opening it (see native.h).
+        /// False where there's none: only macOS has it.
+        #[cxx_name = "quickLook"]
+        fn quick_look(path: &QString) -> bool;
+
+        /// Closes Quick Look's panel, if it shows what Koil gave it.
+        #[cxx_name = "closeQuickLook"]
+        fn close_quick_look();
+
+        /// Whether Quick Look's panel is open, showing what Koil gave it.
+        #[cxx_name = "quickLookShown"]
+        fn quick_look_shown() -> bool;
+
         /// Has `window`, one of Koil's, take the requests for the window
         /// used last (see native.h).
         #[cxx_name = "takeRequests"]

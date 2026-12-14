@@ -101,7 +101,9 @@
   (`runShell`, `stopShell`, `shellDone`), and Koil's other windows
   (`openWindow`, `callWindows`, `deleteWhenClosed`, see New windows).
   Its methods that only hand a QML item to native.cpp are made by
-  `forward!`.
+  `forward!`. Space P's full preview (`quickLook`: Quick Look on macOS,
+  through native.h, PowerToys' Peek or QuickLook on Windows,
+  `previewer`).
 - `src/ffi.rs` + `cpp/native.{h,cpp}`: the C++ helpers behind `System` and
   `lib.rs` (menu title translator, Controls style, clipboard, fonts, the
   Nerd Font, the window icon, files macOS asks to open, Cmd+Backspace in
@@ -125,8 +127,9 @@
   (`importantCapacity`, see Info), the apps its Open With lists
   (`appsToOpen`, see Keys), mounting a share (`mountShare`, NetFS,
   see Shares), and the preview pane's thumbnails (`makeThumbnail`, Quick
-  Look's, see Preview), Objective-C++, which `build.rs` adds only there
-  (native.cpp has what the others get).
+  Look's, see Preview) and Quick Look's panel (`quickLook`, Space P),
+  Objective-C++, which `build.rs` adds only there (native.cpp has what
+  the others get).
 - `cpp/apps_win.cpp`: the apps Explorer's Open With lists and opening a
   file with one (`appsToOpen`, `openWithApp`, see Keys), and the preview
   pane's thumbnails (`makeThumbnail`, see Preview), through the shell's

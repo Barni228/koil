@@ -26,7 +26,7 @@ function sections(help) {
                 "gr", "gs", "sorting", "_", ":_", ":_put", ":_pu", "_put", "_pu", "scratch", "scratchpad",
                 "reveal", "finder", "explorer", "openwith", "openw", "open-with",
                 "app", "K", "info", "inf", "stat", "permissions", "symlink", "drive", "drives", "preview",
-                "pre", "thumbnail"],
+                "pre", "thumbnail", "quicklook", "ql", "quick look"],
             intro: "Koil shows a dir as text, a line per entry: its icon (which hides its ID), two spaces "
                 + "and its name, with `/` after a dir's. Edit a name to rename, delete lines to delete, "
                 + "copy lines to copy, and write new ones to create (`new.txt`, `new/dir/`). A line cut "
@@ -87,6 +87,16 @@ function sections(help) {
                     + "without it (View > Preview shows it too). Drag its edge to resize it, which is saved (as "
                     + "Settings' Preview width), or `:set pvw=30` for 30% in this window (see `:h pvw`). "
                     + "Double-clicking the edge, `:settings pvw&` or Settings' reset button puts back 40%."]]),
+                // Quick Look is macOS's; Windows has other apps for it.
+                ...(isMac && !web ? [["`Space P`  `:quicklook`", "Show the entry on the line in Quick Look, as "
+                    + "Finder's `Space` does (in a file, the file; in the scratchpad, as `Space r`): to play a "
+                    + "video, page through a PDF, zoom or go full screen. It shows the entry you move to (`j`, `k`), "
+                    + "as Koil keeps the keys, until `Space`, `Esc` or `Space P` again (`:ql` is short for it, "
+                    + "and File > Quick Look, `" + cmdKey + "Y`, does it too)."]]
+                    : isWindows && !web ? [["`Space P`  `:quicklook`", "Show the entry on the line (in a file, the "
+                    + "file; in the scratchpad, as `Space r`) in PowerToys' Peek, or in QuickLook, whichever is "
+                    + "installed, to play a video or page through a PDF (File > Quick Look does it too). They're "
+                    + "apps of their own: `Esc` there closes them."]] : []),
                 ["`!`", "Run a shell command on the entry on the line (or the marked ones: see `:h m`): "
                     + "`!git add` or `!rm`, then `Enter` (see `:h !`)."],
                 ["`Shift+Enter`", "Vim's `Enter`: the first character of the next line."],
@@ -305,8 +315,8 @@ function sections(help) {
                     + "are any list's: see `:h pick`."],
                 ["`:apply`  `:open` …", "Each key starting with `Space`, and `K`, is a command too, for a "
                     + "shortcut or `koil -c` to say what it does: `:apply`, `:confirm apply`, `:undolist`, "
-                    + "`:reveal`, `:open`, `:openwith`, `:preview`, `:z`, `:shortcuts`, `:settings` and "
-                    + "`:info` (see `:h space`)."],
+                    + "`:reveal`, `:open`, `:openwith`, `:preview`, " + ((isMac || isWindows) && !web ? "`:quicklook`, " : "")
+                    + "`:z`, `:shortcuts`, `:settings` and `:info` (see `:h space`)."],
                 ["`:norm keys`", "Press keys, as a macro does, like `:norm gss` (keys such as `<CR>` and `<Esc>` "
                     + "written as in a shortcut: see `:h keynames`). With a range, on each line, from its start (`:%norm A;`). "
                     + "`:norm!` leaves your shortcuts out."],
@@ -797,6 +807,10 @@ function sections(help) {
                 ...(web ? [] : [["`Space p`  `:preview`", "Show or hide the preview pane: what the entry on the "
                     + "line is (its text, its entries or a picture), in the listing and the scratchpad (see "
                     + "`:h preview`)."]]),
+                ...(isMac && !web ? [["`Space P`  `:quicklook`", "Show the entry on the line (in a file, the file) "
+                    + "in Quick Look, which follows the cursor, or close it, as `Space` does (see `:h quicklook`)."]]
+                    : isWindows && !web ? [["`Space P`  `:quicklook`", "Show the entry on the line (in a file, the "
+                    + "file) in PowerToys' Peek, or QuickLook (see `:h quicklook`)."]] : []),
                 ["`Space j`  `:z`", "Go to a recent folder, picked from those you go to most, or with `:z "
                     + "words`, the best one that has them (see `:h recent`)."],
                 ["`Space q`  `:shortcuts`", "List your shortcuts, and the built-in ones (see `:h shortcuts`)."],

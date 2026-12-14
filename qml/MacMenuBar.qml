@@ -84,6 +84,14 @@ Platform.MenuBar {
             shortcut: StandardKey.SaveAs
             onTriggered: menus.app.saveAs()
         }
+        // Space P: the entry on the cursor's line (the file, in one) in
+        // Quick Look, or it closed, on Finder's Cmd+Y.
+        Platform.MenuItem {
+            text: qsTr("Quick Look")
+            enabled: !menus.app.boxOpen
+            shortcut: "Ctrl+Y" // Qt maps Ctrl to Cmd
+            onTriggered: menus.app.toggleQuickLook()
+        }
         // The web version's, which never has this menu bar (see
         // WindowMenuBar), but would show them here.
         Platform.MenuSeparator {

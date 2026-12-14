@@ -158,6 +158,20 @@ void useThumbnails(QQmlApplicationEngine& engine);
 // be called. Not on the web.
 std::function<void()> makeThumbnail(const QString& path, const QSize& size, std::function<void(const QImage&)> done);
 
+// Quick Look's panel, as Finder's Space shows it, for Space P (see
+// Preview): shows the file or folder at `path` in it, opening it if it's
+// closed, in front of Koil's window, which keeps the keys, so the cursor
+// can move on to show another. False where there's no Quick Look: only
+// macOS has it, in finder_mac.mm.
+bool quickLook(const QString& path);
+
+// Closes Quick Look's panel, if it shows what Koil gave it.
+void closeQuickLook();
+
+// Whether Quick Look's panel is open, showing what Koil gave it (it can
+// be closed with its own button, or its Esc).
+bool quickLookShown();
+
 // Sets the Qt Quick Controls style. Must run before QML is loaded.
 void setControlsStyle(const QString& style);
 

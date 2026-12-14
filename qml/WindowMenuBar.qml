@@ -85,6 +85,17 @@ MenuBar {
             shortcut: StandardKey.SaveAs
             onTriggered: menus.app.saveAs()
         }
+        // Space P: the entry in PowerToys' Peek, or QuickLook (see
+        // System.quickLook), only on Windows, with no shortcut: Ctrl+Y is
+        // vim's. Hidden items keep their height in a menu, so it loses it
+        // too.
+        MenuItem {
+            text: qsTr("&Quick Look")
+            visible: menus.app.hasQuickLook
+            height: visible ? implicitHeight : 0
+            enabled: !menus.app.boxOpen
+            onTriggered: menus.app.toggleQuickLook()
+        }
         // The web version's: files in and out of the browser's storage
         // (see main.qml's importFiles and exportEntry). Hidden items keep
         // their height in a menu, so they lose it too.

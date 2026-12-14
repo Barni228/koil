@@ -227,4 +227,6 @@
   added, but also as the location changes (the one open is left out),
   as macOS's Help menu searches the menus without opening them. While
   there are none, or a box is open, the submenu is off (a Controls
-  `Menu`'s `enabled` is the item's that opens it).
+  `Menu`'s `enabled` is the item's that opens it). File > Quick Look is
+  Space P (see Preview): Cmd+Y on macOS, as Finder's; on Windows, with no
+  shortcut (Ctrl+Y is vim's), and hidden elsewhere (`hasQuickLook`).

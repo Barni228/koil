@@ -561,6 +561,7 @@ TestCase {
         vim.commandKeys = {};
         vim.visualCommandKeys = {};
         vim.ownKeys = [];
+        vim.keyFilter = null;
         vim.shortcuts = [];
         vim.completer = null;
         vim.wordSources = null;
@@ -4555,6 +4556,7 @@ TestCase {
             " q": "shortcuts",
             " ,": "settings",
             " p": "preview",
+            " P": "quickLook",
             "K": "info"
         };
         keyCommands.clear();
@@ -4569,12 +4571,14 @@ TestCase {
         keys(":settings<CR>:sett<CR>");
         // K is :info.
         keys(":info<CR>:inf<CR>");
-        // Space p is :preview, cut short to :pre.
+        // Space p is :preview, cut short to :pre, and Space P :quicklook,
+        // or :ql.
         keys(":preview<CR>:pre<CR>");
+        keys(":quicklook<CR>:ql<CR>");
         compare(ran(), [["apply", 0], ["apply", 0], ["applyAsking", 0], ["applyAsking", 0], ["undoApply", 0],
             ["undoApply", 0], ["reveal", 0], ["reveal", 0], ["openInApp", 0], ["openInApp", 0],
             ["shortcuts", 0], ["shortcuts", 0], ["settings", 0], ["settings", 0], ["info", 0], ["info", 0],
-            ["preview", 0], ["preview", 0]]);
+            ["preview", 0], ["preview", 0], ["quickLook", 0], ["quickLook", 0]]);
         compare(vim.message, "");
         // They take no range, nor an argument.
         keys(":2reveal<CR>");
@@ -4587,7 +4591,7 @@ TestCase {
         compare(vim.message, "E492: Not an editor command: i");
         keys(":settings x<CR>");
         compare(vim.message, "E518: Unknown setting: x");
-        compare(keyCommands.count, 18);
+        compare(keyCommands.count, 20);
         // The keys run it too.
         keyCommands.clear();
         keys(" ,");
@@ -9587,5 +9591,41 @@ TestCase {
         pane.show({});
         compare([pane.path, pane.kind, pane.text, pane.count, pane.note], ["", "", "", 0, ""]);
         verify(!pane.showsText);
+    }
+
+    // A key typed in normal mode with nothing typed before it goes to
+    // keyFilter first (main.qml's, where Space closes Quick Look), which
+    // can take it; not one after another key (d Space deletes), nor one
+    // typed in insert mode.
+    function test_keyFilter() {
+        load("abc def");
+        vim.commandKeys = { " r": "reveal" };
+        const seen = [];
+        let take = true;
+        vim.keyFilter = tok => {
+            seen.push(tok);
+            return take && tok === " ";
+        };
+        keyCommands.clear();
+        // Taken: Space doesn't wait for a key after it.
+        keys(" ");
+        compare(vim.pendingKeys, "");
+        keys("l");
+        compare(vim.cursor, 1);
+        compare(seen, [" ", "l"]);
+        // Not taken: Space r is Koil's, and its r isn't asked about.
+        take = false;
+        keys(" r");
+        compare(keyCommands.signalArguments.map(a => a[0]), ["reveal"]);
+        compare(seen, [" ", "l", " "]);
+        // After d, Space is its motion.
+        take = true;
+        keys("d ");
+        compare(vim.editor.text, "ac def");
+        compare(seen, [" ", "l", " ", "d"]);
+        // In insert mode, it's typed.
+        keys("i <Esc>");
+        compare(vim.editor.text, "a c def");
+        compare(seen, [" ", "l", " ", "d", "i"]);
     }
 }

@@ -104,3 +104,33 @@ fn apps_not_listed() {
     );
     assert_eq!(named(&[], "Preview"), [app("Preview", "Preview", false)]);
 }
+
+/// Space P on Windows: PowerToys' Peek for the user, then for all, then
+/// QuickLook likewise, the first installed.
+#[test]
+fn previewer_found() {
+    let local = tempfile::tempdir().unwrap();
+    let programs = tempfile::tempdir().unwrap();
+    let (local, programs) = (Some(local.path()), Some(programs.path()));
+    assert_eq!(previewer(local, programs), None);
+    assert_eq!(previewer(None, None), None);
+    let install = |dir: Option<&Path>, path: &str| {
+        let program = dir.unwrap().join(path);
+        std::fs::create_dir_all(program.parent().unwrap()).unwrap();
+        std::fs::write(&program, "").unwrap();
+        program
+    };
+    let quick_look = install(programs, "QuickLook/QuickLook.exe");
+    assert_eq!(previewer(local, programs), Some(quick_look));
+    let peek = install(programs, "PowerToys/WinUI3Apps/PowerToys.Peek.UI.exe");
+    assert_eq!(previewer(local, programs), Some(peek));
+    let users_peek = install(local, "PowerToys/WinUI3Apps/PowerToys.Peek.UI.exe");
+    assert_eq!(previewer(local, programs), Some(users_peek));
+    // Only where it's looked for.
+    assert_eq!(
+        previewer(None, programs).unwrap().parent(),
+        programs
+            .map(|dir| dir.join("PowerToys/WinUI3Apps"))
+            .as_deref()
+    );
+}
