@@ -8,10 +8,13 @@ import QtQuick
 // shows the lines of, how many lines those are, and how many picked ones
 // aren't among them. It shows only while there's a search. It has the keys
 // while the search is typed (/ starts it: PickList.startFilter), and gives
-// them back to `owner`, which has the list's, once it's done: Enter keeps
-// the search, Esc puts back the one before, Backspace with nothing typed
-// ends it, and Up and Down move the list's cursor meanwhile (PageDown
-// and PageUp a page).
+// them back to `owner`, which has the list's, once it's done: Enter or
+// Esc keeps the search, Backspace with nothing typed ends it, as vim's /
+// does (a list that starts with its search has its own Enter and Esc:
+// see PickList's `searchFirst`), and Up and Down,
+// Ctrl-N and Ctrl-P, or Ctrl-J and Ctrl-K move the list's cursor
+// meanwhile (PageDown and PageUp a page), and Tab picks the line it's on
+// and moves down, as fzf's (Shift-Tab up; see PickList.pickAndMove).
 Item {
     id: line
 
@@ -33,16 +36,20 @@ Item {
         font: line.font
     }
 
-    // Typing starts from the search there is, selected, so it's replaced.
-    // The keys go back by `focus`, not forced: a question closed while
-    // its search was typed mustn't take them from the editor.
+    // Typing starts from the search there is, selected, so it's replaced
+    // (or after it, for i). The keys go back by `focus`, not forced: a
+    // question closed while its search was typed mustn't take them from
+    // the editor.
     Connections {
         target: line.picks
 
         function onFilteringChanged() {
             if (line.picks.filtering) {
                 field.text = line.picks.filter;
-                field.selectAll();
+                if (line.picks.filterAppend)
+                    field.cursorPosition = field.text.length;
+                else
+                    field.selectAll();
                 field.forceActiveFocus();
             } else {
                 line.owner.focus = true;
@@ -91,24 +98,28 @@ Item {
         // them): the search stays as typed.
         onFocusChanged: {
             if (!focus)
-                line.picks.finishFilter(true);
+                line.picks.finishFilter();
         }
         Keys.onPressed: event => {
-            if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter)
-                line.picks.finishFilter(true);
-            else if (event.key === Qt.Key_Escape)
-                line.picks.finishFilter(false);
-            else if (event.key === Qt.Key_Backspace && text === "")
-                line.picks.finishFilter(true);
-            else if (event.key === Qt.Key_Down)
-                line.picks.moveRow(1);
-            else if (event.key === Qt.Key_Up)
-                line.picks.moveRow(-1);
-            else if (event.key === Qt.Key_PageDown)
-                line.picks.movePage(1);
-            else if (event.key === Qt.Key_PageUp)
-                line.picks.movePage(-1);
-            else if (event.key !== Qt.Key_Tab && event.key !== Qt.Key_Backtab)
+            const picks = line.picks, k = event.key;
+            const ctrl = (event.modifiers & ~Qt.KeypadModifier) === picks.ctrlKey;
+            if (k === Qt.Key_Return || k === Qt.Key_Enter)
+                picks.enterFilter();
+            else if (k === Qt.Key_Escape)
+                picks.escapeFilter();
+            else if (k === Qt.Key_Backspace && text === "")
+                picks.finishFilter();
+            else if (k === Qt.Key_Down || ctrl && (k === Qt.Key_N || k === Qt.Key_J))
+                picks.moveRow(1);
+            else if (k === Qt.Key_Up || ctrl && (k === Qt.Key_P || k === Qt.Key_K))
+                picks.moveRow(-1);
+            else if (k === Qt.Key_PageDown)
+                picks.movePage(1);
+            else if (k === Qt.Key_PageUp)
+                picks.movePage(-1);
+            else if (k === Qt.Key_Tab || k === Qt.Key_Backtab)
+                picks.pickAndMove(k === Qt.Key_Tab ? 1 : -1);
+            else
                 return;
             event.accepted = true;
         }

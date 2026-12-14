@@ -15,7 +15,16 @@
   do. Yes is in the accent's color, and Enter answers it, always: h, l
   and Tab moved a highlight through the buttons at first, which was
   little use, and they're the undo history's keys now (see below), so
-  nothing moves it, and in a list without groups they do nothing. With
+  nothing moves it, and in a list without groups they do nothing. Its
+  button shows `↵` for that, not `y`, which still answers it (`Choice`'s
+  `showsEnter`): Enter is the key a default button has, and a menu's
+  showed a dimmed `y` while its search was typed, which read as if Open
+  couldn't be done, though Enter did it. `↵`, not "Enter" as a tip has
+  it, keeps the button as wide as with `y`, and is what marks the row
+  Enter takes (see below). But in a list to pick several from (apply,
+  the undo history: not a menu, which takes the current row), it shows
+  `y`, as `y` there does with the picked lines what `Y` does with the
+  cursor's, as `d` and `D` (the button apart's keys) do. With
   lines to pick from and none picked, Yes is off, unless the question
   has it take the current row then, as `Y` does (`ask`'s `current`,
   `takesCurrent`: the registers, the recent folders, Open With), and
@@ -126,13 +135,75 @@
   takes), and a group has only its lines that show (`shownItems`, in
   place of `groupItems` for the rows, the cursor, a heading's box and
   Space, Y and D on it, what a closed one shows and counts; one with
-  none has no heading), as Select All has. Enter keeps it, with the
-  cursor shown (Up and Down move it meanwhile), Esc puts the one
-  before back, and Esc in the list clears it before it cancels. The
+  none has no heading), as Select All has. Enter or Esc keeps it, with
+  the cursor shown, and Esc in the list clears it before it cancels:
+  Esc put the one before back at first, as vim's `/` does, which was
+  little use, and Esc is the same in every list's search now (see
+  below). Meanwhile Up and Down, Ctrl-N and
+  Ctrl-P, or Ctrl-J and Ctrl-K move the cursor (fzf's and Telescope's),
+  and Tab picks its line and moves down, Shift-Tab up (`pickAndMove`,
+  fzf's; not with groups, where Tab goes into one). The
   list stays as tall as it was (`heldHeight`), so the box doesn't
   change its size at every key. Asked again (`place`'s `filter`), it's
   searched for still, unless no line has it. A row's index isn't its
   line's then, also without groups (`rowFrom`, `place`'s `line`).
+  A list can start with its search typed (`ask`'s `search`,
+  `searchFirst`: the menus, those that take the current row, the
+  recent folders, Open With and the registers, so they all have the same
+  keys), as a menu to type in, like Telescope's: `Space j koil
+  Enter` goes to a folder, where the search had to be started with `/`
+  first, the letters being the list's keys till then (nor could they
+  start it: `koil` starts with `k`, which moves). `ask` starts it once
+  it's open (the field takes the keys then), with the list's height
+  without a search, which the search holds, as tall as all its lines
+  take (`restHeight` = `listHeight`, exact for lines on one line,
+  `cut`): it isn't laid out yet, and never without a search after, so
+  `restHeight` would be the last question's, a taller list's. As it
+  changes, the cursor goes to the first line that has it (`setFilter`),
+  as such a list is best first, and Enter answers Yes with that line
+  (the list's `entered`): it can't in a list to pick several from, as
+  Yes takes the picked lines, hidden ones too (an apply's start picked),
+  so `/foo` and Enter there would apply them all. Esc keeps the search,
+  with the keys the list's (Telescope's normal mode), as in any list,
+  where `i` types more of it, after it (`filterAppend`; `/` selects
+  it); but with nothing typed it cancels at once (`dismissed`), as
+  there's nothing to go back to, and one Esc closed the list before. A
+  registers' line has its name (`"a`), which the search finds it by,
+  and what it holds. Backspace with
+  nothing typed ends it, as in any list (vim's `/` and `:` end so),
+  which shows all the lines with the list's keys. At first it stayed in
+  it, as a Backspace held past the start then has the letters typed
+  after it be the list's keys (`d` forgets a folder), but that left no
+  way to the list's keys without typing something first; vim's command
+  line has the same (a held Backspace, then `dd`). Asked
+  again (after a forget, which the list's keys did), the keys are the
+  list's. While a search is typed, the buttons' keys, which type into
+  it, are dimmed (`TextButton`'s `keysOff`), and so is Yes's `y` in a
+  list to pick several from, whose Enter keeps the search; but not a
+  menu's `↵`, which answers it. A list can also have its
+  own test of the words (`ask`'s `match`, `matcher`): the recent
+  folders' is `:z`'s (`Koil.recentMatches`, `recent::matches`), so
+  `koil Enter` goes where `:z koil` would; the words' own test takes
+  them anywhere, in any order, so `/hello/src`, ranked first, would
+  take `hello Enter` from `/foo/hello`. Not for a regex. What matched
+  is found once in all of a line (`marksIn`), as the search found it,
+  and each part a row draws (a keyword, a lead's parts, the rest, each
+  line of its text: `rowParts`' `at`) underlines what's in it
+  (`withMarks`' `from` and `marks`): each part was matched alone at
+  first, so `\v^.` underlined each one's first character, though the
+  line matched only at its start, and `\vmove a`, across a keyword and
+  the rest, underlined nothing. A line can have the search go through
+  parts of its text alone (`searchIn`, `[start, end]` pairs, each a
+  line of its own to a regex, so `^` and `$` are a part's start and
+  end; `searched` puts them together, `searchText` is it, and nothing
+  is underlined elsewhere), and a list can rank the lines the search leaves
+  (`ask`'s `rank`, `ranker`, `rankOf`: lower first, the rest in their
+  order, without groups), which the cursor then goes to the first of:
+  the registers' (see Registers' list). The rows aren't in their lines'
+  order then, so a line's row is found by its line (`rowFrom`: the row
+  of the line, or of the first one after it that shows), not as the
+  first row past it, which put the cursor on the top one when the list
+  was asked again.
 - **Lists to pick from** (PickList.qml, ListSearch.qml): the keys of the
   undo history's list are every such list's, whatever it looks like. A
   `PickList` is the list without a look (a `QtObject`): its lines
@@ -143,7 +214,8 @@
   keys do with those. What draws one makes its rows from that, its own
   way (ConfirmDialog's `ListRow`, ShortcutsWindow's `ExportRow`), and
   gives each key event it gets to `key`, which says whether it was the
-  list's (`j`, `k`, `g`, `G`, Space, `x`, `a`, `v`, `/`, with groups `l`,
+  list's (`j`, `k`, `g`, `G`, Space, `x`, `a`, `v`, `/`, `i` in one that
+  starts with its search, with groups `l`,
   `h` and Tab, and Esc while it ends something, `stepBack`; and vim's
   scrolling keys, which move the cursor, as the view follows it: Ctrl-D
   and Ctrl-U half a page, Ctrl-F and Ctrl-B, or PageDown and PageUp, a
@@ -157,7 +229,10 @@
   typed on a `ListSearch` put at the list's bottom, which takes the keys
   while `filtering` and gives them back to its `owner`, by `focus`, not
   forced, as a question closed meanwhile mustn't take them from the
-  editor. A list tells what draws it that its rows were made again
+  editor; its Enter and Esc are the `PickList`'s
+  (`enterFilter`, `escapeFilter`), which in a list that
+  starts with its search are the list's Enter and Esc (`entered`,
+  `dismissed`, which what draws it answers). A list tells what draws it that its rows were made again
   (`replacing` before, to keep how far it's scrolled, and `replaced`
   after, to scroll back there or to the top), and the cursor moving is
   `rowChanged`. So a new list to pick from is a `PickList`,
@@ -184,7 +259,20 @@
   other control characters are written as `^M`; lines don't show the
   line break they end with, so characters that end with one show it
   (`^J`, which every line break was at first, each register on one
-  line). None is picked, and the cursor is shown. Yes is Paste (`y` the picked ones, `Y` the current row's
+  line). None is picked, and the cursor is shown. It starts with its
+  search typed, as the other menus (`search`, see Questions), which
+  goes through a register's name (`"a`) and each line it holds, each a
+  line of its own (a line's `searchIn`), so `\v^r` finds those with a
+  line that starts with `r`: not its type, as `l` found every linewise
+  register, and `c` every characterwise one, nor the spaces its lines
+  are in by, nor how many more it has. The name was in one text with
+  what it holds at first (`"a  cherry`), so a regex's `^` was before
+  the name, and `\v^r` found none. The register whose name is typed (`a` or
+  `"a`, `"` the unnamed one) comes first (`rank`), the cursor on it,
+  then the others that have it in their order, so `a Enter` pastes `a`,
+  where it was below every register holding an `a` (in `""` and `"0`,
+  first, most often). A name is one character, so more of them ranks
+  none: what they hold, in their order. Yes is Paste (`y` the picked ones, `Y` the current row's
   or those `v` selected, and so does Enter while none is picked: `ask`'s
   `current`, as going to a register and pressing Enter is what's wanted
   most): `Vim.putRegisters` pastes them after the cursor as `p` does,

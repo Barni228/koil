@@ -8,8 +8,9 @@ import QtQuick.Layouts
 // buttons, Yes, No and Cancel, each with the key that answers it: y answers
 // yes, n no, and c or Esc cancels. Yes and No are named by what they do, if
 // the question says (Apply, Don't Save), with the same keys. Yes is in the
-// accent's color, and Enter answers it: no key makes another button the
-// one Enter clicks (h, l and Tab moved a highlight through them at first,
+// accent's color, and Enter answers it, which its button shows (↵; but y
+// in a list to pick several from, see Choice): no key makes another
+// button the one Enter clicks (h, l and Tab moved a highlight through them at first,
 // which was little use). It keeps the keys itself: no button takes them. The question is in the window's font, with `code` in
 // backquotes as the help shows it. Under it there can be a list (what
 // applying would do, say), in the editor's font, a row a line, which
@@ -53,6 +54,8 @@ import QtQuick.Layouts
 // a list to pick from: only the lines with what's typed show, with what
 // matched underlined, in a color of its own (`markColor`), and the
 // search's line (a ListSearch) says how many picked lines aren't shown.
+// A list can start with its search typed, as a menu to type in (ask's
+// `search`): Enter there answers Yes, and Esc with nothing typed cancels.
 ModalBox {
     id: dialog
 
@@ -88,6 +91,9 @@ ModalBox {
         pickBlocked: dialog.extra !== null
         pageRows: Math.max(1, Math.floor(list.height / dialog.rowStep))
         onScroll: rows => list.scrollBy(rows * dialog.rowStep)
+        // Typed in a search the list started with (see ask's `search`).
+        onEntered: dialog.answer("yes")
+        onDismissed: dialog.answer("cancel")
         onReplacing: keptY = list.contentY - list.originY
         onReplaced: top => {
             const y = top ? 0 : keptY;
@@ -244,7 +250,8 @@ ModalBox {
     // `lead`, `{ length, color }`: that many characters at its text's start
     // are in that color (when an apply was made, by how old it is), or a
     // list of those, each after the one before (a register's type, then
-    // its name), and
+    // its name); `searchIn`, the parts of its text the search goes
+    // through, if not all of it (see PickList.load); and
     // `group`, the index of the group it's in (see `groups`): then
     // `question` can be a function of how many are picked (and the list of
     // whether each is), and `yes` gets the indexes of the picked ones.
@@ -286,7 +293,17 @@ ModalBox {
     // (its button, y and Enter) take the current line, or the lines v
     // selected, while none is picked, as Y does, so Enter on a line does
     // it (pasting a register); and `cut`, to show each line to pick from
-    // on one line, cut off where the box ends, not wrapped.
+    // on one line, cut off where the box ends, not wrapped; `search`, to
+    // start with the list's search typed, unless it's asked again, as a
+    // menu to type in (those that take the current row: the recent
+    // folders, Open With, the registers): the cursor on the first line
+    // that has it, Enter answers Yes, and Esc with nothing typed cancels
+    // (see PickList's `searchFirst`); and
+    // `match`, a function of the search's words that gives whether each
+    // line has them, in place of the words' own test (see PickList's
+    // `matcher`); and `rank`, a function of the search that gives each
+    // line's rank among those it leaves, lower first (see PickList's
+    // `ranker`).
     function ask(question, details, yes, no, after, options) {
         options = options || {};
         // Before they're replaced.
@@ -303,7 +320,8 @@ ModalBox {
         // The keys are the question's, not a search's that was typed.
         content.focus = true;
         heldHeight = 0;
-        picks.load(pick ? details : [], { groups: options.groups, was: was, row: options.row, showRow: options.showRow });
+        picks.load(pick ? details : [], { groups: options.groups, was: was, row: options.row, showRow: options.showRow,
+            search: options.search, match: options.match, rank: options.rank });
         dialog.details = pick ? "" : details || "";
         let most = 0, count = 0;
         const counts = [];
@@ -338,6 +356,16 @@ ModalBox {
             showRow();
         });
         open();
+        // Once it's open, which gives the search's field the keys. The
+        // list is as tall with no search as all its lines take (each line
+        // of text on one, as such a list has them, `cut`), which the
+        // search holds: it
+        // isn't laid out yet, and it's never without a search after, so
+        // how tall it was would be the last question's.
+        if (options.search && !was && picks.items.length) {
+            restHeight = listHeight;
+            picks.startFilter(false);
+        }
     }
 
     // The keywords the lines `lines` start with and how many do, most
@@ -360,9 +388,11 @@ ModalBox {
     }
 
     // `text` as styled text with what the search matched in it underlined,
-    // in `markColor`, or "" if nothing did.
-    function withMarks(text) {
-        return picks.withMarks(text, markColor);
+    // in `markColor`, or "" if nothing did: the part at `from` of a line
+    // whose `marks` they are (see PickList.marksIn), or without them, a
+    // line of its own.
+    function withMarks(text, from, marks) {
+        return picks.withMarks(text, markColor, from, marks);
     }
 
     // What the row for a closed group's other lines says.
@@ -387,31 +417,36 @@ ModalBox {
     }
 
     // The lines of text of a row of the list (a line to pick from, a
-    // group's heading, or a line of `details`), each as `{ word, rest, color, error }`: the
-    // keyword it starts with, with the spaces after it, and its color (or
-    // none of both), what's after it, and whether it says why the line
-    // can't be done (see ask's `blocked`). A line to pick from with a
+    // group's heading, or a line of `details`), each as `{ word, rest,
+    // color, error, at }`: the keyword it starts with, with the spaces
+    // after it, and its color (or none of both), what's after it, whether
+    // it says why the line can't be done (see ask's `blocked`), and where
+    // it starts in the row's text, which what the search matched is told
+    // by (see withMarks). A line to pick from with a
     // `lead` starts with that, as its first line's word, in its color;
     // with a lead of several, in the last one's, and `leads` has each
-    // part's `{ text, color }` (see leadText).
+    // part's `{ text, color, at }` (see leadText).
     function rowParts(row) {
         const pick = typeof row !== "string";
         const why = pick && typeof row.blocked === "string" ? row.blocked : "";
         const lead = pick && row.lead ? row.lead : null;
+        let start = 0;
         return (pick ? row.text : row).split("\n").map((line, i) => {
+            const at = start;
+            start += line.length + 1;
             if (lead && i === 0) {
                 const several = Array.isArray(lead), parts = several ? lead : [lead];
                 const length = parts.reduce((sum, part) => sum + part.length, 0);
                 // With the spaces after it, as a keyword.
                 const end = length + /^\s*/.exec(line.slice(length))[0].length;
                 const first = { word: line.slice(0, end), rest: line.slice(end),
-                    color: parts[parts.length - 1].color, error: false };
+                    color: parts[parts.length - 1].color, error: false, at: at };
                 if (several) {
-                    let at = 0;
+                    let to = 0;
                     first.leads = parts.map((part, n) => {
-                        const from = at;
-                        at = n === parts.length - 1 ? end : at + part.length;
-                        return { text: line.slice(from, at), color: String(part.color) };
+                        const from = to;
+                        to = n === parts.length - 1 ? end : to + part.length;
+                        return { text: line.slice(from, to), color: String(part.color), at: at + from };
                     });
                 }
                 return first;
@@ -423,22 +458,24 @@ ModalBox {
                 word: colored ? m[1] + m[2] : "",
                 rest: colored ? m[3] : line,
                 color: colored ? theme.changeColor(kind) : "",
-                error: why !== "" && line.endsWith(why)
+                error: why !== "" && line.endsWith(why),
+                at: at
             };
         });
     }
 
     // The word of a line of a row (see rowParts) as styled text, if its
     // parts are in colors of their own (`leads`), each with what the search
-    // matched in it underlined; else "". Styled text runs spaces together,
-    // so one before another is a no-break one.
-    function leadText(part) {
+    // matched in it underlined (`marks`, the row's, see withMarks); else
+    // "". Styled text runs spaces together, so one before another is a
+    // no-break one.
+    function leadText(part, marks) {
         if (!part.leads)
             return "";
         const escaped = text => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
             .replace(/ (?= )/g, "&nbsp;");
         return part.leads.map(lead => "<font color=\"" + lead.color + "\">"
-            + (withMarks(lead.text) || escaped(lead.text)) + "</font>").join("");
+            + (withMarks(lead.text, lead.at, marks) || escaped(lead.text)) + "</font>").join("");
     }
 
     // What Copy copies: the rows v selected, or all of the list (of what
@@ -584,13 +621,23 @@ ModalBox {
     // Enter answers it.
     component Choice: TextButton {
         required property var modelData
+        // Yes shows Enter's key, which answers it in every question, but
+        // in a list to pick several from (not a menu, which takes the
+        // current row: `takesCurrent`), where it shows y, as y does with
+        // the picked lines what Y does with the cursor's (d and D too).
+        readonly property bool showsEnter: modelData.answer === "yes"
+            && (!dialog.picks.items.length || dialog.takesCurrent)
 
+        objectName: "choice-" + modelData.answer
         theme: dialog.theme
         focusPolicy: Qt.NoFocus
         primary: modelData.answer === "yes"
         enabled: dialog.canAnswer(modelData.answer)
         text: modelData.label
-        keys: modelData.keys
+        keys: showsEnter ? "↵" : modelData.keys
+        // While a search is typed, the keys type into it, and Enter keeps
+        // it, but in a list that started with it, where it answers Yes.
+        keysOff: dialog.picks.filtering && !(showsEnter && dialog.picks.searchFirst)
         onClicked: dialog.answer(modelData.answer)
     }
 
@@ -628,6 +675,9 @@ ModalBox {
         // Enter takes: the cursor's, or those v selected.
         readonly property bool taken: item !== null && !dialog.showsBoxes
             && (dialog.picks.anchor >= 0 ? selected : isCurrent)
+        // Where what the search matched is in its text, which its parts
+        // underline each where they are (see PickList.marksIn).
+        readonly property var marks: isMore ? [] : dialog.picks.marksIn(item ?? group)
         // Whether a click at `x` is on the box's column (see clickRow).
         function onBox(x) {
             return x < boxX + dialog.boxSize + dialog.textGap / 2;
@@ -799,8 +849,8 @@ ModalBox {
                     Text {
                         id: word
 
-                        readonly property string marks: listRow.isMore ? "" : dialog.leadText(line.modelData)
-                            || dialog.withMarks(line.modelData.word)
+                        readonly property string marks: dialog.leadText(line.modelData, listRow.marks)
+                            || dialog.withMarks(line.modelData.word, line.modelData.at, listRow.marks)
 
                         width: line.modelData.word.length * dialog.charWidth
                         text: marks || line.modelData.word
@@ -811,7 +861,8 @@ ModalBox {
                     Text {
                         id: rest
 
-                        readonly property string marks: listRow.isMore ? "" : dialog.withMarks(line.modelData.rest)
+                        readonly property string marks: dialog.withMarks(line.modelData.rest,
+                            line.modelData.at + line.modelData.word.length, listRow.marks)
 
                         x: word.width
                         width: line.width - x

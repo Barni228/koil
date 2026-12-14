@@ -369,6 +369,12 @@ pub mod qobject {
         #[qinvokable]
         fn recent_folders(self: Pin<&mut Koil>, words: &QString, most: i32) -> QString;
 
+        /// Whether each of the recent folders `dirs` (a list of their
+        /// `dir`s) has the words in `words`, as `:z` takes them (see
+        /// `recent::matches`): a list of bools, for the list's search.
+        #[qinvokable]
+        fn recent_matches(self: &Koil, dirs: &QString, words: &QString) -> QString;
+
         /// Forgets the recent folders `dirs` (a list of their `dir`s), also
         /// in other sessions.
         #[qinvokable]
@@ -1489,6 +1495,17 @@ impl qobject::Koil {
             most,
             recent::now(),
         ))
+    }
+
+    fn recent_matches(&self, dirs: &QString, words: &QString) -> QString {
+        let dirs: Vec<String> = from_json(dirs);
+        let words = words.to_string();
+        let words: Vec<&str> = words.split_whitespace().collect();
+        let found: Vec<bool> = dirs
+            .iter()
+            .map(|dir| recent::matches(dir, &words))
+            .collect();
+        to_json(&found)
     }
 
     fn forget_folders(self: Pin<&mut Self>, dirs: &QString) {

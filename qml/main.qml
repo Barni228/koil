@@ -904,7 +904,9 @@ ApplicationWindow {
     // Space j and :z: lists the recent folders (see Koil.recentFolders),
     // best first, but the one open, to go to one (Enter on it, see
     // goToFolder), or forget them (d the picked ones, D the cursor's); y
-    // with several picked opens each in a window of its own. With `words`
+    // with several picked opens each in a window of its own. It starts
+    // with its search typed, which finds them as :z does, so `koil Enter`
+    // goes where `:z koil` would. With `words`
     // (:z koil), goes to the best of them that has those, at once, as
     // zoxide's z does. `again` is ConfirmDialog.ask's, after a forget.
     function recentFolders(words, again) {
@@ -931,6 +933,7 @@ ApplicationWindow {
             : count === 1 ? "Go to the picked folder?"
             : web ? "Go to the first of the " + count + " picked folders?"
             : "Open the " + count + " picked folders, each in a window of its own?";
+        const dirs = JSON.stringify(found.map(f => f.dir));
         confirmDialog.ask(question, lines, picked => {
             for (const i of picked.slice(1))
                 newWindow(found[i].dir);
@@ -941,6 +944,8 @@ ApplicationWindow {
             showRow: true,
             current: true,
             cut: true,
+            search: true,
+            match: words => JSON.parse(koil.recentMatches(dirs, words.join(" "))),
             again: again,
             extra: { label: "Forget", key: Qt.Key_D, action: picked => forgetFolders(picked.map(i => found[i])) }
         });
@@ -1733,7 +1738,8 @@ ApplicationWindow {
             cancel: true,
             showRow: true,
             current: true,
-            cut: true
+            cut: true,
+            search: true
         });
     }
 
@@ -2561,7 +2567,11 @@ ApplicationWindow {
     // :reg: lists the registers `names` (all of them if blank) that hold
     // something to pick from, as the undo history's list, each with the
     // lines it holds under each other (its first ones, then how many more
-    // it has: see Vim.registerList), with
+    // it has: see Vim.registerList), its search typed at once, as the
+    // other menus have it: it goes through a register's name and what it
+    // holds, not its type (`l` would find every linewise one), and the one
+    // whose name is typed (`a` or `"a`) goes first, where the cursor is,
+    // then the others that have it, so `a Enter` pastes a; with
     // its keys: Yes pastes the picked ones after the cursor (y; Y the
     // current row's, or those of the rows v selected, as Enter does while
     // none is picked), several as one (see Vim.putRegisters), and Clear (d,
@@ -2573,16 +2583,34 @@ ApplicationWindow {
             return;
         // Its type, dimmed, and its name, which is what's colored
         // (theme.registerName), so it stands out, then what it holds, its
-        // other lines under its first.
+        // other lines under its first. The search goes through its name
+        // (`"a`) and each line it holds, each a line of its own, so `\v^r`
+        // finds a line that starts with r; not its type, nor how many more
+        // lines it has.
         const lines = rows.map(row => {
             const head = row.type + "  \"" + row.name + "  ";
-            const more = row.more ? ["… " + row.more + (row.more === 1 ? " more line" : " more lines")] : [];
+            const searchIn = [[3, 4 + row.name.length]];
+            let text = head;
+            row.lines.forEach((line, i) => {
+                if (i)
+                    text += "\n" + " ".repeat(head.length);
+                searchIn.push([text.length, text.length + line.length]);
+                text += line;
+            });
+            if (row.more)
+                text += "\n" + " ".repeat(head.length) + "… " + row.more + (row.more === 1 ? " more line" : " more lines");
             return {
-                text: head + row.lines.concat(more).join("\n" + " ".repeat(head.length)),
+                text: text,
+                searchIn: searchIn,
                 picked: false,
                 lead: [{ length: 3, color: theme.dim }, { length: 2, color: theme.registerName }]
             };
         });
+        // The register the search names (`a`, `"a`), first.
+        const rank = typed => {
+            const name = typed.trim().replace(/^"(?=.)/, "");
+            return rows.map(row => row.name === name ? 0 : 1);
+        };
         const named = picked => picked.map(i => rows[i].name);
         const question = count => !count ? "Paste a register after the cursor, or clear it"
             : count === 1 ? "Paste the picked register after the cursor?"
@@ -2593,6 +2621,8 @@ ApplicationWindow {
             showRow: true,
             current: true,
             cut: true,
+            search: true,
+            rank: rank,
             again: again,
             extra: { label: "Clear", key: Qt.Key_D, action: picked => clearRegisters(names, named(picked)) }
         });

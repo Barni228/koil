@@ -196,7 +196,10 @@
   lose an apply). The list is a question with lines to pick from, as
   `:reg`'s (see Registers' list): best first, but not the dir open,
   which there's no going to, each the path as shown, with `~`, its dir
-  dimmed (`lead`), so the name stands out, on one line (`cut`). Enter
+  dimmed (`lead`), so the name stands out, on one line (`cut`). It
+  starts with its search typed (`search`, see Questions), which finds
+  them as `:z` does (`match`: `Koil.recentMatches`, `matches`), so
+  `koil Enter` goes where `:z koil` would. Enter
   (Yes, with `current`) goes to the one the cursor is on; with several
   picked, `y` opens each but the first in a window of its own
   (`newWindow(dir)`; on the web, which has one window, only the first,
@@ -333,7 +336,8 @@
   one picked, once its copies are asked about, as Space o (`openWith`: a
   question with a list to pick from, see Questions; `current`, so Enter
   opens it with the app on the cursor's row, and `y` with each one
-  picked). The system says which apps (native.h's `appsToOpen`): on macOS
+  picked; `search`, so what's typed searches them at once, and `koil
+  Enter` opens it with Koil). The system says which apps (native.h's `appsToOpen`): on macOS
   NSWorkspace's `URLsForApplicationsToOpenURL` (finder_mac.mm), its
   names as Finder shows them (`displayNameAtPath`, without `.app`), and
   `open -a` opens it (`System.openWith`, on a thread, as Space o's

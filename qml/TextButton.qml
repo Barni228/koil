@@ -11,8 +11,11 @@ AbstractButton {
     required property Theme theme
     // The default one, which Enter clicks (Save), in the accent's color.
     property bool primary
-    // The key that does the same, if any, shown as code after the label.
+    // The key that does the same, if any, shown as code after the label,
+    // dimmed while it doesn't (`keysOff`: a question's, as its search is
+    // typed).
     property string keys
+    property bool keysOff
     readonly property color textColor: primary ? theme.highlightedText : theme.windowText
 
     implicitWidth: implicitContentWidth + 24 * theme.zoom
@@ -53,6 +56,7 @@ AbstractButton {
                 visible: textButton.keys !== ""
                 theme: textButton.theme
                 text: textButton.keys
+                opacity: textButton.keysOff ? 0.4 : 1
                 fontSize: Math.round(11 * textButton.theme.zoom)
                 textColor: textButton.textColor
                 // On the accent's color, a shade that shows on it.

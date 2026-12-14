@@ -23,7 +23,9 @@ import "text.js" as Txt
 // or none if all are. v
 // selects rows, from the current one to where j and k take it, and Space
 // or x then picks them all, or leaves them all out if they're all picked,
-// which ends the selection, as Esc and v do. / searches (see Search). The
+// which ends the selection, as Esc and v do. / searches (see Search), and
+// a list can start with its search typed, as a menu to type in (see
+// `searchFirst`). The
 // current row is shown only once one of those keys is used (the first j
 // or k shows it where it is, on the first row), unless the list shows it
 // at once (see load). A line can be one that can't be done (`blocked`),
@@ -55,25 +57,48 @@ QtObject {
     property int inside: -1
     // ---- Search ----
     // / types a search (on a ListSearch): only the lines that have each of
-    // its words show (in their text, or their group's heading, so a path's
+    // its words show (in their text, or the parts of it it says, see
+    // load's `searchIn`, or their group's heading, so a path's
     // dir can be one word and its name another), whatever the case, unless
     // a letter of it is uppercase (smart case). One that starts with \v is
     // a regex (PCRE2's, as vim's search: see Txt.searchRegExp), all of
     // what's after it, spaces too, and one that starts with \V all of that
     // as it is: only the lines it matches (or their group's heading)
     // show. It's shown as it's typed;
-    // Enter keeps it, and the keys are the list's again, on the lines left
-    // (Space on a heading picks those of its lines that show, and a all
-    // that show), and Esc puts back what was searched for before. Esc in
-    // the list then shows all of it again. It only says what shows: a line
+    // Enter or Esc keeps it, and the keys are the list's again, on the
+    // lines left (Space on a heading picks those of its lines that show,
+    // and a all that show), as Backspace with nothing typed does, with all
+    // of them. Esc in the list then shows all of it again. It only says
+    // what shows: a line
     // that's picked stays picked, shown or not. `filter` is the search
     // (what's typed, while `filtering`), `shown` whether each line has it
     // (null with no search), and `shownItems` each group's lines that do,
     // which is what a group has for the rows, the cursor and the picks
-    // from its heading.
+    // from its heading. `filterAppend`: typing goes on after the search
+    // there is (i), rather than replacing it (/).
     property string filter: ""
     property bool filtering: false
-    property string filterBefore: ""
+    property bool filterAppend: false
+    // A list that starts with its search typed (load's `search`: the
+    // menus, the recent folders, Open With and the registers), as a menu
+    // to type in: the cursor goes to the first line that has it as it
+    // changes (the best: such a list is best first), Enter there is the
+    // list's Enter (`entered`), and Esc with nothing typed is the list's
+    // Esc (`dismissed`), which closes it, as there's nothing to go back
+    // to. In the list, i types more of it.
+    property bool searchFirst: false
+    // What finds the lines that have the search's words, if not the
+    // words themselves (load's `match`): a function of the words, as
+    // typed, that gives whether each line has them (the recent folders',
+    // as :z takes them). Not for a regex.
+    property var matcher: null
+    // What puts some of the lines the search leaves first (load's
+    // `rank`): a function of the search, as typed, that gives each line's
+    // rank, lower first, the others in their order (the registers', where
+    // the one whose name is typed goes first); and each line's rank, as
+    // it gave it (null without a search). Not with groups.
+    property var ranker: null
+    property var rankOf: null
     property var shown: null
     property var shownItems: []
     readonly property int shownCount: shown ? shown.filter(s => s).length : items.length
@@ -136,13 +161,22 @@ QtObject {
     // Ctrl-E and Ctrl-Y: what draws the rows scrolls them that many rows
     // down (or up, if it's less than 0), with the cursor where it is.
     signal scroll(int rows)
+    // Enter, and Esc with nothing to end, typed in the search of a list
+    // that starts with it (see `searchFirst`): what draws the list does
+    // what its own Enter and Esc do (a question answers Yes, or cancels).
+    signal entered
+    signal dismissed
 
     // Takes the lines `lines` to pick from, `{ text, needs }` each: its
     // text, which the search goes through (and which tells it apart, see
     // `was`), and the indexes of the lines it can't go without, if any. A
     // line can also have `picked: false` (left out at first; else it's
     // picked), `blocked` (it can't be done, nor then a line that needs it:
-    // it starts left out, and can be picked only with `pickBlocked`), and
+    // it starts left out, and can be picked only with `pickBlocked`),
+    // `searchIn`, the parts of its text the search goes through, if not
+    // all of it, as `[start, end]` pairs, each a line of its own to a
+    // regex's ^ and $ (a register's name and each line it holds, not its
+    // type nor the spaces they're in by), and
     // `group`, the index of the group it's in. `options` can have
     // `groups`, which the lines are in (each has its `group`, a group's
     // lines one after another, in the groups' order), `{ key, text, open }`
@@ -158,7 +192,11 @@ QtObject {
     // the cursor is in the group it was in, the current row stays on its
     // line (or goes to the next one left, or else the last), shown if it
     // was, with what was searched for, if a line still has it; and `row`,
-    // the current row's index instead.
+    // the current row's index instead; `search`, a list that starts with
+    // its search (see `searchFirst`, which what has the keys starts);
+    // `match`, what finds the lines that have the search's words (see
+    // `matcher`); and `rank`, what puts some of them first (see
+    // `ranker`).
     function load(lines, options) {
         options = options || {};
         const was = options.was || null;
@@ -190,6 +228,9 @@ QtObject {
         neededBy = by;
         // What was searched for, unless no line has it now.
         filtering = false;
+        searchFirst = !!options.search;
+        matcher = options.match || null;
+        ranker = options.rank || null;
         filter = items.length && was?.filter || "";
         updateShown();
         if (shown && !shownCount) {
@@ -220,9 +261,10 @@ QtObject {
     // field's: j, k, Up and Down (moveRow), g, G, Home and End
     // (moveToEnd), PageDown and PageUp, and with Ctrl alone D, U, F and B
     // (movePage), E and Y (scroll), Space and x (toggleSelected), v, a
-    // (pickAll), / (startFilter), with groups l, h, Left, Right and Tab
-    // (goIn, goOut), and Esc, if it ends something (see stepBack). No
-    // other key with a modifier but Shift is one.
+    // (pickAll), / (startFilter), and in a list that starts with its
+    // search i, with groups l, h, Left, Right and Tab (goIn, goOut), and
+    // Esc, if it ends something (see stepBack). No other key with a
+    // modifier but Shift is one.
     function key(event) {
         if (filtering || !items.length)
             return false;
@@ -249,7 +291,9 @@ QtObject {
         if (event.modifiers & ~(Qt.ShiftModifier | Qt.KeypadModifier))
             return false;
         if (k === Qt.Key_Slash || event.text === "/") {
-            startFilter();
+            startFilter(false);
+        } else if (searchFirst && k === Qt.Key_I && !(event.modifiers & Qt.ShiftModifier)) {
+            startFilter(true);
         } else if (groups.length && (k === Qt.Key_L || k === Qt.Key_Right)) {
             goIn();
         } else if (groups.length && (k === Qt.Key_H || k === Qt.Key_Left)) {
@@ -283,13 +327,16 @@ QtObject {
         return true;
     }
 
-    // Esc: ends the search being typed, putting the one before back, else
-    // the rows v selected, else shows all the lines again; and says
-    // whether there was any of those to end (if not, Esc is for what has
-    // the list: it cancels).
+    // Esc: ends the search being typed, keeping it (but in a list that
+    // starts with its search, with nothing typed), else the rows v
+    // selected, else shows all the lines again; and says whether there was
+    // any of those to end (if not, Esc is for what has the list: it
+    // cancels).
     function stepBack() {
+        if (filtering && searchFirst && filter === "")
+            return false;
         if (filtering)
-            finishFilter(false);
+            finishFilter();
         else if (anchor >= 0)
             anchor = -1;
         else if (filter !== "")
@@ -331,10 +378,11 @@ QtObject {
         // While it's typed, a regex may be none yet (`\va(`): then it's
         // searched for as it is.
         const regex = filter.startsWith("\\v") || filter.startsWith("\\V") ? filter : null;
-        const words = regex !== null ? [] : filter.split(/\s+/).filter(word => word !== "")
-            .map(word => Txt.escapeRegExp(word));
+        const typed = regex !== null ? [] : filter.split(/\s+/).filter(word => word !== "");
+        const words = typed.map(word => Txt.escapeRegExp(word));
         if ((regex !== null ? regex.length === 2 : !words.length) || !items.length) {
             shown = null;
+            rankOf = null;
             shownItems = groupItems;
             markSource = "";
             return;
@@ -357,14 +405,19 @@ QtObject {
             markSource = words.slice().sort((a, b) => b.length - a.length).join("|");
             markIgnoreCase = flags !== "";
         }
-        const inHeading = groups.map(group => has.map(test => test(group.text)));
-        shown = items.map(item => has.every((test, w) => (groups.length && inHeading[item.group][w]) || test(item.text)));
+        const inHeading = groups.map(group => has.map(test => test(searchText(group))));
+        const found = regex === null && matcher ? matcher(typed) : null;
+        shown = found ? items.map((item, i) => found[i] === true)
+            : items.map(item => has.every((test, w) => (groups.length && inHeading[item.group][w])
+                || test(searchText(item))));
+        rankOf = ranker && !groups.length ? ranker(filter) : null;
         shownItems = groupItems.map(lines => lines.filter(i => shown[i]));
     }
 
     // Searches for `text`: shows only the lines that have it, with the
     // cursor on the row it was on, if that still shows, else in its group,
-    // or on the first row.
+    // or on the first row; and on that, while a list that starts with its
+    // search has it typed (see `searchFirst`), as the first is the best.
     function setFilter(text) {
         if (text === filter || !items.length)
             return;
@@ -376,7 +429,7 @@ QtObject {
             inside = -1;
         anchor = -1;
         updateRows();
-        let to = rows.findIndex(other => rowKey(other) === key);
+        let to = searchFirst && filtering ? 0 : rows.findIndex(other => rowKey(other) === key);
         if (to < 0 && group >= 0)
             to = inside >= 0 ? headingRow(inside) + 1 : headingRow(group);
         row = Math.max(0, to);
@@ -384,26 +437,53 @@ QtObject {
     }
 
     // /: types a search (its ListSearch takes the keys), starting from
-    // the one there is.
-    function startFilter() {
+    // the one there is, selected, so typing replaces it; or with `append`
+    // (i), after it.
+    function startFilter(append) {
         if (!items.length || filtering)
             return;
-        filterBefore = filter;
+        filterAppend = !!append;
         filtering = true;
     }
 
-    // Enter in the search (`accept`), which keeps it, with the cursor
-    // shown, on a line that has it; or Esc, which puts the one before
-    // back. The keys are the list's again.
-    function finishFilter(accept) {
+    // Enter in the search: keeps it (see finishFilter); in a list that
+    // starts with its search, it's the list's (`entered`).
+    function enterFilter() {
+        if (searchFirst)
+            entered();
+        else
+            finishFilter();
+    }
+
+    // Esc in the search (see stepBack), and if that ends nothing (in a
+    // list that starts with its search, with nothing typed), the list's
+    // (`dismissed`).
+    function escapeFilter() {
+        if (!stepBack())
+            dismissed();
+    }
+
+    // Tab in the search (Shift-Tab: `step` -1), as fzf's: picks the
+    // cursor's line, or leaves it out, and moves to the next. Not with
+    // groups, where Tab goes into one.
+    function pickAndMove(step) {
+        if (groups.length || !rows.length)
+            return;
+        rowShown = true;
+        anchor = -1;
+        toggleSelected();
+        moveRow(step);
+    }
+
+    // Ends the search being typed (Enter, Esc), keeping it, with the
+    // cursor shown, on a line that has it. The keys are the list's again.
+    function finishFilter() {
         if (!filtering)
             return;
         filtering = false;
-        if (!accept)
-            setFilter(filterBefore);
         if (!shown)
             clearFilter();
-        else if (accept && rows.length)
+        else if (rows.length)
             rowShown = true;
     }
 
@@ -412,22 +492,70 @@ QtObject {
         setFilter("");
     }
 
+    // What the search goes through in `line` (a line to pick from, or a
+    // group's heading): its text, or the parts of it its `searchIn` says
+    // (see load), each a line of its own; and where each part is, there
+    // (`at`) and in its text (`from`), and how long it is.
+    function searched(line) {
+        const ranges = line.searchIn || [[0, line.text.length]];
+        let text = "";
+        const parts = ranges.map(([from, to], k) => {
+            if (k)
+                text += "\n";
+            const part = { at: text.length, from: from, length: to - from };
+            text += line.text.slice(from, to);
+            return part;
+        });
+        return { text: text, parts: parts };
+    }
+
+    // The text the search goes through in `line` (see searched).
+    function searchText(line) {
+        return line.searchIn ? searched(line).text : line.text;
+    }
+
+    // Where what the search matched is in `line`'s text (see searched),
+    // as `[start, end]` pairs, in order: found once in all it goes
+    // through, so a regex's ^ is where that starts, whatever a row draws
+    // apart (a keyword, a lead), and a match across two parts is a pair
+    // for each. None for a match of nothing (`\va*`), which has nothing to
+    // underline, nor without a search or a line.
+    function marksIn(line) {
+        if (markSource === "" || !line)
+            return [];
+        const where = searched(line), marks = [];
+        for (const m of Txt.regExp(markSource, markIgnoreCase, regexEngine).all(where.text)) {
+            for (const part of where.parts) {
+                const from = Math.max(m.index, part.at), to = Math.min(m.end, part.at + part.length);
+                if (from < to)
+                    marks.push([part.from + from - part.at, part.from + to - part.at]);
+            }
+        }
+        return marks;
+    }
+
     // `text` as styled text with what the search matched in it underlined,
-    // in `color`, or "" if nothing did. Styled text runs spaces together,
-    // so one before another is a no-break one.
-    function withMarks(text, color) {
+    // in `color`, or "" if nothing did: `marks` (see marksIn) of the line
+    // whose text it's the part at `from` of, or without them, of `text` as
+    // a line of its own. Styled text runs spaces together, so one before
+    // another is a no-break one.
+    function withMarks(text, color, from, marks) {
         if (markSource === "" || text === "")
             return "";
+        if (marks === undefined) {
+            from = 0;
+            marks = marksIn({ text: text });
+        }
         const escaped = part => part.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
             .replace(/ (?= )/g, "&nbsp;");
         let styled = "", at = 0;
-        // A match of nothing (`\va*`) has nothing to underline.
-        for (const m of Txt.regExp(markSource, markIgnoreCase, regexEngine).all(text)) {
-            if (m.end === m.index)
+        for (const [start, end] of marks) {
+            const first = Math.max(start - from, at), last = Math.min(end - from, text.length);
+            if (first >= last)
                 continue;
-            styled += escaped(text.slice(at, m.index)) + "<u><font color=\"" + color + "\">" + escaped(m[0])
-                + "</font></u>";
-            at = m.end;
+            styled += escaped(text.slice(at, first)) + "<u><font color=\"" + color + "\">"
+                + escaped(text.slice(first, last)) + "</font></u>";
+            at = last;
         }
         return at ? styled + escaped(text.slice(at)) : "";
     }
@@ -435,14 +563,27 @@ QtObject {
     // ---- Rows ----
 
     // The row of line `line` without groups, or of the first line after
-    // it that shows, or else the last row.
+    // it that shows, or else of the last line: not by the rows' order,
+    // which a search can rank otherwise (see `ranker`).
     function rowFrom(line) {
-        const r = rows.findIndex(at => at.item >= line);
-        return r >= 0 ? r : Math.max(0, rows.length - 1);
+        let after = -1, last = -1;
+        rows.forEach((at, r) => {
+            if (at.item >= line && (after < 0 || at.item < rows[after].item))
+                after = r;
+            if (last < 0 || at.item > rows[last].item)
+                last = r;
+        });
+        return after >= 0 ? after : Math.max(0, last);
+    }
+
+    // Line `i`'s rank (see `ranker`): lower first.
+    function rankOfLine(i) {
+        return Number(rankOf[i]) || 0;
     }
 
     // What the list shows: its lines (those that have what's searched
-    // for, see `filter`), or with groups, each one's heading, and its
+    // for, see `filter`, those it ranks first first, see `ranker`), or
+    // with groups, each one's heading, and its
     // lines, or of a closed one only some of them (see previewOf) and a
     // row for the others.
     function shownRows() {
@@ -452,6 +593,9 @@ QtObject {
                 if (isShown(i))
                     list.push({ item: i });
             });
+            // Those the search ranks first, then in their order.
+            if (rankOf)
+                list.sort((a, b) => rankOfLine(a.item) - rankOfLine(b.item) || a.item - b.item);
         } else {
             groups.forEach((group, g) => {
                 // Not a group the search leaves no line of.

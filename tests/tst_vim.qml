@@ -7855,6 +7855,10 @@ TestCase {
         tryCompare(confirm, "opened", true);
         compare(confirm.choices.map(c => c.label), ["Save", "Don't Save", "Cancel"]);
         compare(confirm.choices.map(c => c.keys), ["y", "n", "c"]);
+        // Yes's button shows Enter's key, which answers it too; y still
+        // does.
+        compare(findChild(confirm.contentItem, "choice-yes").keys, "↵");
+        compare(findChild(confirm.contentItem, "choice-no").keys, "n");
         keyClick(Qt.Key_Y);
         verify(saved);
         // The one that isn't Yes too, or it's Cancel.
@@ -8305,8 +8309,7 @@ TestCase {
 
     // / searches a list to pick from: only the lines with every word typed
     // show, as it's typed, whatever their case unless one is uppercase.
-    // Enter keeps it, Esc puts the one before back, and Esc in the list
-    // shows all of it again. Picks stay, shown or not, and Select All is
+    // Enter or Esc keeps it, and Esc in the list shows all of it again. Picks stay, shown or not, and Select All is
     // of the lines that show.
     function test_confirmSearch() {
         const lines = () => ["TRASH bob", "MOVE a -> Bob2", "CREATE alice", "TRASH docs/bob  & <x>"]
@@ -8322,6 +8325,11 @@ TestCase {
         compare(confirm.picks.row, 2);
         keyClick(Qt.Key_Slash);
         verify(confirm.picks.filtering);
+        // In a list to pick several from, Yes shows y, as Y is the
+        // cursor's; Enter keeps the search, so it's dimmed, as the others'.
+        const yes = findChild(confirm.contentItem, "choice-yes");
+        compare(yes.keys, "y");
+        verify(yes.keysOff);
         // The keys are the search's: b isn't a key of the list's.
         keyClick(Qt.Key_B, Qt.NoModifier);
         keyClick(Qt.Key_O);
@@ -8370,12 +8378,13 @@ TestCase {
         compare(confirm.picks.filter, "B");
         compare(shown(), [1]);
         compare(confirm.picks.hiddenPicked, 2);
-        // Esc puts the one before back.
+        // Esc keeps it too.
         keyClick(Qt.Key_Escape);
         verify(confirm.opened);
         verify(!confirm.picks.filtering);
-        compare(confirm.picks.filter, "bob t");
-        compare(shown(), [0, 3]);
+        compare(confirm.picks.filter, "B");
+        compare(shown(), [1]);
+        verify(confirm.picks.rowShown);
         // No line has it: none shows, and Enter picks nothing.
         keyClick(Qt.Key_Slash);
         keyClick(Qt.Key_Z);
@@ -8436,6 +8445,269 @@ TestCase {
         verify(!confirm.opened);
     }
 
+    // A list that starts with its search typed (`search`), as a menu to
+    // type in: the keys type it at once, the cursor goes to the first line
+    // that has it as it changes, and Enter answers Yes with that line. Esc
+    // keeps it and gives the keys to the list (i types more of it), or
+    // with nothing typed cancels; Backspace with nothing typed ends it,
+    // with all the lines and the list's keys.
+    // Tab picks the line and moves down. Asked again, the keys are the
+    // list's.
+    function test_confirmSearchFirst() {
+        const ctrl = isMac ? Qt.MetaModifier : Qt.ControlModifier;
+        const texts = ["~/a/koil", "~/b/koil-core", "~/notes", "~/b/koil-cli"];
+        const lines = () => texts.map(text => ({ text: text, picked: false }));
+        let chosen = null, forgot = null;
+        const ask = options => {
+            chosen = forgot = null;
+            confirm.ask("Go?", lines(), picked => chosen = picked, null, null, Object.assign({ cancel: true,
+                showRow: true, current: true, cut: true, search: true,
+                extra: { label: "Forget", key: Qt.Key_D, action: picked => forgot = picked } }, options));
+            tryCompare(confirm, "opened", true);
+        };
+        const shown = () => confirm.picks.rows.map(at => at.item);
+        const type = text => {
+            for (const c of text)
+                keyClick(c);
+        };
+        // After a taller list, laid out.
+        confirm.ask("Apply?", Array.from({ length: 30 }, (_, i) => ({ text: "line " + i })), () => {});
+        tryCompare(confirm, "opened", true);
+        const list = findChild(confirm.contentItem, "confirmList");
+        tryVerify(() => list.height > 5 * confirm.rowStep && confirm.restHeight === list.height);
+        const taller = confirm.restHeight;
+        keyClick(Qt.Key_Escape);
+        ask();
+        verify(confirm.picks.filtering);
+        verify(confirm.picks.searchFirst);
+        // Yes shows Enter's key, which answers it; the others' keys type
+        // into the search, so they're dimmed.
+        const choice = answer => findChild(confirm.contentItem, "choice-" + answer);
+        compare(choice("yes").keys, "↵");
+        verify(!choice("yes").keysOff);
+        verify(choice("extra").keysOff);
+        verify(choice("cancel").keysOff);
+        // As tall as all its lines take, however few show.
+        const held = confirm.heldHeight;
+        verify(held > 0 && held < taller);
+        // Letters type, the list's and the buttons' too.
+        type("koil");
+        compare(confirm.picks.filter, "koil");
+        compare(shown(), [0, 1, 3]);
+        // The cursor goes to the first as the search changes.
+        keyClick(Qt.Key_Down);
+        keyClick(Qt.Key_N, ctrl);
+        compare(confirm.picks.row, 2);
+        keyClick(Qt.Key_P, ctrl);
+        keyClick(Qt.Key_J, ctrl);
+        keyClick(Qt.Key_K, ctrl);
+        compare(confirm.picks.row, 1);
+        type("-c");
+        compare(shown(), [1, 3]);
+        compare(confirm.picks.row, 0);
+        compare(confirm.heldHeight, held);
+        keyClick(Qt.Key_Down);
+        keyClick(Qt.Key_Return);
+        compare(chosen, [3]);
+        verify(!confirm.opened);
+
+        // Nothing has it: Enter does nothing.
+        ask();
+        type("zz");
+        compare(shown(), []);
+        keyClick(Qt.Key_Return);
+        verify(confirm.opened);
+        compare(chosen, null);
+        // Esc with nothing typed cancels.
+        keyClick(Qt.Key_Backspace);
+        keyClick(Qt.Key_Backspace);
+        verify(confirm.picks.filtering);
+        keyClick(Qt.Key_Escape);
+        verify(!confirm.opened);
+        compare(chosen, null);
+        // Backspace with nothing typed ends it: all the lines, and the
+        // list's keys.
+        ask();
+        type("b");
+        keyClick(Qt.Key_Backspace);
+        keyClick(Qt.Key_Backspace);
+        verify(!confirm.picks.filtering);
+        verify(confirm.opened);
+        compare(confirm.picks.filter, "");
+        compare(shown(), [0, 1, 2, 3]);
+        keyClick(Qt.Key_J);
+        compare(confirm.picks.row, 1);
+        keyClick(Qt.Key_Escape);
+        verify(!confirm.opened);
+        compare(forgot, null);
+
+        // Esc with something typed keeps it, and the keys are the list's:
+        // j moves, and D forgets the cursor's line. i types more of it.
+        ask();
+        type("b");
+        compare(shown(), [1, 3]);
+        keyClick(Qt.Key_Escape);
+        verify(confirm.opened);
+        verify(!confirm.picks.filtering);
+        compare(confirm.picks.filter, "b");
+        verify(confirm.picks.rowShown);
+        compare(choice("yes").keys, "↵");
+        verify(!choice("yes").keysOff);
+        verify(!choice("extra").keysOff);
+        keyClick(Qt.Key_J);
+        compare(confirm.picks.row, 1);
+        keyClick(Qt.Key_I);
+        verify(confirm.picks.filtering);
+        compare(confirm.heldHeight, held);
+        type("/k");
+        compare(confirm.picks.filter, "b/k");
+        compare(confirm.picks.row, 0);
+        keyClick(Qt.Key_Escape);
+        keyClick(Qt.Key_J);
+        keyClick(Qt.Key_D, Qt.ShiftModifier);
+        compare(forgot, [3]);
+        verify(!confirm.opened);
+
+        // Tab picks the line and moves down, Shift-Tab up; Enter then
+        // takes the picked ones.
+        ask();
+        keyClick(Qt.Key_Tab);
+        compare(confirm.picks.picked, [true, false, false, false]);
+        compare(confirm.picks.row, 1);
+        keyClick(Qt.Key_Tab);
+        keyClick(Qt.Key_Backtab, Qt.ShiftModifier);
+        compare(confirm.picks.picked, [true, true, true, false]);
+        compare(confirm.picks.row, 1);
+        keyClick(Qt.Key_Return);
+        compare(chosen, [0, 1, 2]);
+
+        // Asked again (after a forget), it's the list's keys.
+        ask();
+        type("k");
+        keyClick(Qt.Key_Escape);
+        ask({ again: true });
+        verify(!confirm.picks.filtering);
+        compare(confirm.picks.filter, "k");
+        keyClick(Qt.Key_Escape);
+        compare(confirm.picks.filter, "");
+        keyClick(Qt.Key_Escape);
+        verify(!confirm.opened);
+    }
+
+    // A list's own test of the search's words (`match`), as the recent
+    // folders' is :z's: the lines it says show, with what matched
+    // underlined; not for a regex.
+    function test_confirmSearchMatch() {
+        let words = null;
+        confirm.ask("Go?", ["~/koil/src", "~/a/koil"].map(text => ({ text: text, picked: false })), () => {},
+            null, null, { cancel: true, showRow: true, current: true, search: true,
+                match: typed => {
+                    words = typed;
+                    return [false, true];
+                } });
+        tryCompare(confirm, "opened", true);
+        keyClick(Qt.Key_K);
+        keyClick(Qt.Key_Space);
+        keyClick(Qt.Key_O);
+        compare(words, ["k", "o"]);
+        compare(confirm.picks.rows.map(at => at.item), [1]);
+        compare(confirm.withMarks("~/a/koil"), "~/a/<u><font color=\"" + confirm.markColor + "\">k</font></u>"
+            + "<u><font color=\"" + confirm.markColor + "\">o</font></u>il");
+        words = null;
+        confirm.picks.setFilter("\\vsrc$");
+        compare(words, null);
+        compare(confirm.picks.rows.map(at => at.item), [0]);
+        keyClick(Qt.Key_Escape);
+        keyClick(Qt.Key_Escape);
+        keyClick(Qt.Key_Escape);
+        verify(!confirm.opened);
+    }
+
+    // A line's search can go through parts of its text alone (`searchIn`:
+    // a register's name and each line it holds, each a line of its own to
+    // a regex, not its type nor the spaces they're in by), with nothing
+    // underlined elsewhere, and a list can rank the lines its search
+    // leaves (`rank`: the register named first), the cursor on the
+    // first; asked again, it's on the line it was on.
+    function test_confirmSearchRank() {
+        const registers = [["l", "\"", ["apple"]], ["c", "0", ["banana"]], ["l", "a", ["cherry", "rye"]],
+            ["c", "l", ["plum"]]];
+        // As main.qml's showRegisters has them.
+        const lines = () => registers.map(([type, name, held]) => {
+            const head = type + "  \"" + name + "  ", searchIn = [[3, 4 + name.length]];
+            let text = head;
+            held.forEach((line, i) => {
+                if (i)
+                    text += "\n" + " ".repeat(head.length);
+                searchIn.push([text.length, text.length + line.length]);
+                text += line;
+            });
+            return { text: text, searchIn: searchIn, picked: false,
+                lead: [{ length: 3, color: "gray" }, { length: 2, color: "orange" }] };
+        });
+        const rank = typed => registers.map(([type, name]) => name === typed.trim().replace(/^"(?=.)/, "") ? 0 : 1);
+        let chosen = null;
+        const ask = again => {
+            chosen = null;
+            confirm.ask("Paste?", lines(), picked => chosen = picked, null, null, { cancel: true, showRow: true,
+                current: true, cut: true, search: true, rank: rank, again: again });
+            tryCompare(confirm, "opened", true);
+        };
+        const shown = () => confirm.picks.rows.map(at => at.item);
+        const marks = i => confirm.picks.marksIn(confirm.picks.items[i]);
+        const lead = i => confirm.leadText(confirm.rowParts(confirm.picks.items[i])[0], marks(i));
+        // The one named a first, then the others that have it.
+        ask();
+        keyClick(Qt.Key_A);
+        compare(shown(), [2, 0, 1]);
+        compare(confirm.picks.row, 0);
+        // Another than a name: in their order.
+        keyClick(Qt.Key_N);
+        compare(shown(), [1]);
+        keyClick(Qt.Key_Backspace);
+        compare(shown(), [2, 0, 1]);
+        keyClick(Qt.Key_Return);
+        compare(chosen, [2]);
+        // Not the type: l is the one named l, and what has an l.
+        ask();
+        keyClick(Qt.Key_L);
+        compare(shown(), [3, 0]);
+        verify(!lead(0).includes("<u>"));
+        verify(lead(3).includes("<u>"));
+        // With the quote too.
+        keyClick(Qt.Key_Backspace);
+        keyClick("\"");
+        keyClick(Qt.Key_0);
+        compare(shown(), [1]);
+        keyClick(Qt.Key_Backspace);
+        keyClick(Qt.Key_Backspace);
+        // A regex's ^ is where a line it holds starts (its second too),
+        // and where what it matched is is underlined, not each part's
+        // start.
+        confirm.picks.setFilter("\\v^r");
+        compare(shown(), [2]);
+        compare(marks(2), [[21, 22]]);
+        confirm.picks.setFilter("\\v^.");
+        compare(shown(), [0, 1, 2, 3]);
+        compare(marks(2), [[3, 4], [7, 8], [21, 22]]);
+        const second = confirm.rowParts(confirm.picks.items[2])[1];
+        compare(confirm.withMarks(second.rest, second.at, marks(2)),
+            "&nbsp;".repeat(6) + " <u><font color=\"" + confirm.markColor + "\">r</font></u>ye");
+        verify(!lead(2).startsWith("<font color=\"gray\"><u>"));
+        confirm.picks.setFilter("");
+        // Asked again, the cursor is on its line, wherever the search ranks
+        // it.
+        keyClick(Qt.Key_A);
+        keyClick(Qt.Key_Down);
+        compare(confirm.picks.rows[confirm.picks.row].item, 0);
+        keyClick(Qt.Key_Escape);
+        ask(true);
+        compare(shown(), [2, 0, 1]);
+        compare(confirm.picks.row, 1);
+        keyClick(Qt.Key_Return);
+        compare(chosen, [0]);
+    }
+
     // A list's search that starts with \v is a regex, all of the rest,
     // spaces too, with smart case: the lines it matches show, or all of a
     // group whose heading it matches. Half typed, it's searched for as it
@@ -8459,6 +8731,12 @@ TestCase {
         compare(shown(), [1, 2]);
         confirm.picks.setFilter("\\vmove a");
         compare(shown(), [1]);
+        // What matched is found in all of a line, once: across its
+        // keyword and the rest, and ^ only at its start.
+        compare(confirm.picks.marksIn(lines[1]), [[0, 6]]);
+        confirm.picks.setFilter("\\v^.");
+        compare(confirm.picks.marksIn(lines[0]), [[0, 1]]);
+        compare(confirm.withMarks("a.log", 6, confirm.picks.marksIn(lines[0])), "");
         confirm.picks.setFilter("\\vlog b");
         compare(shown(), []);
         // Smart case, not counting an escape's letters.
@@ -8876,8 +9154,8 @@ TestCase {
         compare(confirm.longest, 13);
         compare(confirm.helpTopic, "");
         compare(confirm.rowParts(confirm.lines[0]),
-            [{ word: "MOVE   ", rest: "a -> b", color: theme.changeColor("rename"), error: false }]);
-        compare(confirm.rowParts(confirm.lines[2]), [{ word: "", rest: "other c", color: "", error: false }]);
+            [{ word: "MOVE   ", rest: "a -> b", color: theme.changeColor("rename"), error: false, at: 0 }]);
+        compare(confirm.rowParts(confirm.lines[2]), [{ word: "", rest: "other c", color: "", error: false, at: 0 }]);
         compare(confirm.copyText(), "MOVE   a -> b\n\nother c");
         confirm.answer("cancel");
         confirm.ask("Delete it anyway?", "MOVE -> b\ntoString x", () => {});
@@ -8886,20 +9164,22 @@ TestCase {
         confirm.answer("cancel");
         const parts = confirm.rowParts({ text: "12:00\nTRASH a\nCan't be undone: `a` is gone", needs: [], blocked: "`a` is gone" });
         compare(parts.map(part => part.error), [false, false, true]);
+        // Where each line starts in the row's text.
+        compare(parts.map(part => part.at), [0, 6, 14]);
         // What a line to pick from starts with (a time) in a color of its
         // own, with the spaces after it; only its first line.
         const led = confirm.rowParts({ text: "2 days ago  ~/src\n2 days", needs: [],
             lead: { length: 10, color: theme.ageColor("days") } });
-        compare(led[0], { word: "2 days ago  ", rest: "~/src", color: theme.ageColor("days"), error: false });
+        compare(led[0], { word: "2 days ago  ", rest: "~/src", color: theme.ageColor("days"), error: false, at: 0 });
         compare(led[1].word, "");
         compare(confirm.rowParts({ text: "just now", needs: [], lead: { length: 8, color: "red" } })[0],
-            { word: "just now", rest: "", color: "red", error: false });
+            { word: "just now", rest: "", color: "red", error: false, at: 0 });
         // A lead of several parts, each in its color (a register's type
         // and name), the last with the spaces after it.
         const two = confirm.rowParts({ text: "c  \"a  x <y\n       z", needs: [],
             lead: [{ length: 3, color: "gray" }, { length: 2, color: "red" }] });
         compare([two[0].word, two[0].rest, two[0].color, two[1].word], ["c  \"a  ", "x <y", "red", ""]);
-        compare(two[0].leads, [{ text: "c  ", color: "gray" }, { text: "\"a  ", color: "red" }]);
+        compare(two[0].leads, [{ text: "c  ", color: "gray", at: 0 }, { text: "\"a  ", color: "red", at: 3 }]);
         compare(confirm.leadText(two[0]), "<font color=\"gray\">c&nbsp; </font><font color=\"red\">\"a&nbsp; </font>");
         compare(confirm.leadText(led[0]), "");
         // Each age has its color, the oldest the palest.

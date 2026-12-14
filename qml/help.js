@@ -59,8 +59,9 @@ function sections(help) {
                     + "scratchpad, as `Space r`)."],
                 ["`Space O`  `:openwith`", "Open the entry on the line (as `Space o` takes it) with another app: "
                     + "a list of those that can open it, as " + fileManager + "'s Open With has them, its default "
-                    + "app first. `Enter` (or a double-click) opens it with the app the cursor is on (`y` with "
-                    + "each one picked; see `:h pick`). `:openwith app` opens it with the app of that name, or whose name starts "
+                    + "app first. Typing searches them at once: `Enter` (or a double-click) opens it with the app "
+                    + "the cursor is on, the first that has what's typed (`code Enter`), and `Tab` picks several "
+                    + "(see `:h pick`). `:openwith app` opens it with the app of that name, or whose name starts "
                     + "with it, or has it (`:openw code`), and lists them if there are several. If no app "
                     + "listed is, it opens it with the app you named all the same, as an app can open files "
                     + "it isn't listed for: "
@@ -281,9 +282,12 @@ function sections(help) {
                 ["`:noh`", "Clear the search highlights (so does `Esc` in normal mode)."],
                 ["`:reg`  `:reg [names]`", "List the registers to pick from, e.g. `:reg a0`, each with its first "
                     + "lines, after its name (`\"a`) and, dimmed before that, what it holds: `c` characters, "
-                    + "`l` lines or `b` a block. `Enter` pastes the "
-                    + "one the cursor is on after the cursor, as `p` does (`y` the picked ones, as one), and `d` "
-                    + "clears it (or the picked ones). Its other keys are any list's: see `:h pick`."],
+                    + "`l` lines or `b` a block. Typing searches them at once, their names and each line they "
+                    + "hold (`\\v^r`: a line that starts with `r`): the one you name (`a` or `\"a`) comes "
+                    + "first, so `a` `Enter` pastes `a`. `Enter` pastes "
+                    + "the one the cursor is on after the cursor, as `p` does (`y` the picked ones, as one). "
+                    + "`Esc` gives the list its keys, where `d` clears it (or the picked ones). Its other keys "
+                    + "are any list's: see `:h pick`."],
                 ["`:apply`  `:open` …", "Each key starting with `Space`, and `K`, is a command too, for a "
                     + "shortcut or `koil -c` to say what it does: `:apply`, `:confirm apply`, `:undolist`, "
                     + "`:reveal`, `:open`, `:openwith`, `:z`, `:shortcuts`, `:settings` and `:info` (see "
@@ -894,10 +898,11 @@ function sections(help) {
                 + "`[`), but not those you only passed with `Enter` or `-`, nor the home dir. They rank as "
                 + "zoxide ranks them: by how often, and how lately, you were there.",
             rows: [
-                ["`Space j`  `:z`", "List them, best first, from anywhere: `Enter` (or a double-click) goes to "
-                    + "the one the cursor is on, `/` searches them, and `d` forgets it (or the picked ones; see "
-                    + "`:h pick`)."
-                    + (web ? "" : " `y` with several picked opens each in a window of its own.")],
+                ["`Space j`  `:z`", "List them, best first, from anywhere, typing a search at once, which "
+                    + "finds them as `:z` does: `koil Enter` goes where `:z koil` would. `Enter` (or a "
+                    + "double-click) goes to the one the cursor is on. `Esc` gives the list its keys, where `d` "
+                    + "forgets it (or the picked ones; see `:h pick`)."
+                    + (web ? "" : " `y` with several picked (`Tab`) opens each in a window of its own.")],
                 ["`:z koil`", "Go to the best one with `koil` in its name at once, as zoxide's `z` does. "
                     + "With more words, each is in its path after the one before, and the last in its name "
                     + "(`:z src ko`). Case counts only with an uppercase letter. Not the one you're in, so "
@@ -955,9 +960,10 @@ function sections(help) {
                     + "to a file by its name. A word can also be in an apply's heading (its dir). Case counts "
                     + "only with an uppercase letter. One that starts with `\\v` is a regex, all of the rest, "
                     + "spaces too (see `:h regex`), like `\\v\\.(rs|toml)$`, and one that starts with `\\V` "
-                    + "is all of the rest as it is. `Enter` keeps it (`↑` `↓` move "
-                    + "meanwhile), `Esc` puts the last one back, and `Esc` in the list shows all of it again. "
-                    + "Picked lines stay picked, shown or not."],
+                    + "is all of the rest as it is. `Enter` or `Esc` keeps it, `Backspace` with nothing typed "
+                    + "shows all of it again, and so does `Esc` in the list. Meanwhile `↑` `↓` (or `Ctrl-N` `Ctrl-P`, `Ctrl-J` "
+                    + "`Ctrl-K`) move, and `Tab` picks the line and moves down (`Shift-Tab` up), but in "
+                    + "`Space u`. Picked lines stay picked, shown or not."],
                 ["`y`  `Y`", "Apply the picked ones (`Y`: the highlighted one); the rest stays. In `Space u`: "
                     + "undo them."],
                 ["`d`  `D`", "Discard the picked ones (`D`: the highlighted one). In `Space u`: delete them "
@@ -980,7 +986,10 @@ function sections(help) {
                 + "go there, `d` and `D` forget)" + (web ? "" : ", and `Space O`'s apps (`y` and `Y` open "
                     + "with them)") + ". Those last show no boxes until you pick one: `↵` marks the line `Enter` "
                 + "and `d` take, the one the cursor is on. A click moves the cursor, a double-click takes "
-                + "that line, and a click left of a line picks it."
+                + "that line, and a click left of a line picks it. And they start with the search typed, as "
+                + "a menu you type in: the cursor goes to the first line that has it, and `Enter` takes the "
+                + "one it's on (their blue button shows `↵`). `Esc` with nothing typed closes them, and "
+                + "`i` in the list types more of the search."
         }
     ];
 }

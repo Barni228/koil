@@ -78,8 +78,8 @@
   counts dirs' sizes (`sizes`, `dirSizes`; see Sorting), applies and
   reads a share's folder on a thread of its own (`waiting`, `with_koil`;
   see Waiting), mounts a share (`mount`, see Shares), and keeps the
-  recent folders (`visited`, `recentFolders`, `forgetFolders`; see
-  Recent folders).
+  recent folders (`visited`, `recentFolders`, `recentMatches`,
+  `forgetFolders`; see Recent folders).
 - `src/document.rs`: `Document` (QML element): reading and writing files,
   watching the one shown (`watchFile`, see Files changed on disk), the
   scratchpad's file (`writeScratchpad`, see Shell commands), the files
