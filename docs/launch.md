@@ -112,7 +112,13 @@
   quits), so the terminal is free at once, and `-w` waits for one
   window, not for a Koil that more windows keep running; but only when
   something waits for it, `-w`, `-p`, or a terminal (stdin, stdout or
-  stderr, `from_terminal`): from Finder, the Dock or Explorer, which
+  stderr, `from_terminal`; on Windows also a program that started Koil
+  with a console, `parent_console`, as a release build is a GUI app,
+  whose handles are no terminal's even there: so from a terminal with
+  none running Koil ran in the command's process, and bash, which waits
+  for any program, waited until it quit; told by attaching to that
+  console for a moment, then putting stdin, stdout and stderr back):
+  from Finder, the Dock or Explorer, which
   wait for nothing, Koil runs in that process, and listens. A Koil that
   can't start apart runs there too, saying so. `--foreground` (Zed's)
   runs a Koil of its own in the process, as before, which listens only

@@ -176,9 +176,46 @@ pub fn hand_over(args: &Args) -> bool {
     }
 }
 
-/// Whether Koil was started from a terminal, which waits for it.
+/// Whether Koil was started from a terminal, which waits for it: stdin,
+/// stdout or stderr is one, or on Windows the program that started Koil
+/// has a console (see `parent_console`).
 fn from_terminal() -> bool {
-    io::stdin().is_terminal() || io::stdout().is_terminal() || io::stderr().is_terminal()
+    let std = io::stdin().is_terminal() || io::stdout().is_terminal() || io::stderr().is_terminal();
+    #[cfg(windows)]
+    let std = std || parent_console();
+    std
+}
+
+/// Whether the program that started Koil has a console, as a shell in a
+/// terminal has (cmd, PowerShell, bash in Windows Terminal or VS Code), and
+/// Explorer hasn't. A release build is a GUI app, which gets no console of
+/// its own, so its stdin, stdout and stderr are no terminal's even there:
+/// Koil ran in the command's process, and bash, which waits for any
+/// program, waited until Koil quit. Told by attaching to that console for
+/// a moment; attaching makes it stdin, stdout and stderr, which are put
+/// back as they were, so `cli::attach_console` still finds none.
+#[cfg(windows)]
+fn parent_console() -> bool {
+    use windows_sys::Win32::System::Console::{
+        ATTACH_PARENT_PROCESS, AttachConsole, FreeConsole, GetStdHandle, STD_ERROR_HANDLE,
+        STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, SetStdHandle,
+    };
+
+    let kinds = [STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, STD_ERROR_HANDLE];
+    // SAFETY: these only read and set the process's console and its
+    // standard handles; it has no console of its own here (a debug build,
+    // which has, fails to attach, and is told by `is_terminal` above).
+    unsafe {
+        let handles = kinds.map(|kind| GetStdHandle(kind));
+        if AttachConsole(ATTACH_PARENT_PROCESS) == 0 {
+            return false;
+        }
+        FreeConsole();
+        for (kind, handle) in kinds.into_iter().zip(handles) {
+            SetStdHandle(kind, handle);
+        }
+    }
+    true
 }
 
 /// Prints what the Koil asked answered for `start`: `-p`'s text, or why
