@@ -284,10 +284,17 @@
   the server: `getfsstat(MNT_NOWAIT)`'s `MNT_LOCAL` on macOS,
   `/proc/self/mounts`' filesystem type on Linux (NFS, CIFS, …), on
   Windows a `\\host\share` path or a drive `GetDriveTypeW` says is
-  `DRIVE_REMOTE`. Not `statfs`: with the server paused (`docker pause`)
-  it waited too, as `stat` did, and a `readdir` 2 minutes once the
-  server was gone. So what reads a share runs on a thread of its own
-  (see Waiting), and Esc stops waiting. It has no trash (see Deleting
+  `DRIVE_REMOTE`. On Windows a share's path is `\\host\share\dir`
+  (shown `//host/share/dir`): Windows' `canonicalize` gives
+  `\\?\UNC\host\share\dir`, which dunce, in koil-core's `resolve`, leaves
+  as it is, so the path field, the title and the recent folders showed
+  that, with `\`, and the shell's thumbnails and Open With failed on it;
+  koil-core takes the `\\?\UNC\` off (`plain_unc`) where the path reads
+  the same without (tried on Windows with `\\localhost\Users`, also as
+  `smb://localhost/Users`). Not `statfs`: with the server paused
+  (`docker pause`) it waited too, as `stat` did, and a `readdir` 2
+  minutes once the server was gone. So what reads a share runs on a
+  thread of its own (see Waiting), and Esc stops waiting. It has no trash (see Deleting
   for good). macOS's smbfs shows what a dir had a while ago
   (about 30 s) unless it's watched, and FSEvents tells only what this
   Mac changed there: so on macOS the dirs `watch` asks for that are on a
@@ -488,7 +495,10 @@
     `HBITMAP` is read top down (`GetDIBits`) into a `QImage`, whose
     alpha is premultiplied if it has one (a PNG's), opaque if it's all 0
     (a photo's, which would be clear), or straight if a color is over it
-    (as some providers make it); untried there: CI compiles it.
+    (as some providers make it). Tried with a JPG, an MP4's frame and a
+    half-clear PNG (its colors and alpha right, a small one not made
+    bigger). The shell takes no `\\?\` path (`SHCreateItemFromParsingName`
+    fails with `E_INVALIDARG`), so a share's has none (see Shares).
     Elsewhere (Linux, whose desktops share no one way to make
     thumbnails), `QImageReader` on Qt's thread pool, read no bigger than
     shown, and upright, so it has what its Qt's plugins read. It's made
