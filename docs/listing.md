@@ -349,10 +349,22 @@
   names as Finder shows them (`displayNameAtPath`, without `.app`), and
   `open -a` opens it (`System.openWith`, on a thread, as Space o's
   `open`); on Windows `SHAssocEnumHandlers` for its extension, the
-  recommended ones (as Explorer's Open With submenu), and the handler's
-  `Invoke` opens it, which runs the app's own command (apps_win.cpp, a
+  recommended ones (as Explorer's Open With submenu; apps_win.cpp, a
   file of its own, as `windows.h`'s macros would clash with native.cpp's
-  names; untried there: CI compiles it); a folder has none there, as
+  names), and `ShellExecuteEx` opens it with the app's own command, the
+  default verb of the handler's entry: by its ProgID
+  (`IObjectWithProgID`: `Koil.Text`, `VSCode.txt`, a Store app's
+  `AppX…`; `SEE_MASK_CLASSNAME`), or, for one an app's
+  `Applications\<exe>` key lists, which has none (Firefox for a `.jpg`),
+  by that key (`SEE_MASK_CLASSKEY`). Not the handler's own `Invoke`
+  (nor its `CreateInvoker`): on Windows 11 (tried on 10.0.26300) that
+  started Windows' "Pick an app" dialog (`OpenWith.exe -Embedding`)
+  instead of the app, for any app that isn't the type's default (Zed or
+  Koil for a `.txt`, whose default is Notepad), so it's left for a
+  handler with neither. The default is the app `AssocQueryString` says
+  the type's `open` runs (`ASSOCSTR_EXECUTABLE`): none where that's
+  `OpenWith.exe`, as for a type whose chosen app is gone (a Store app
+  uninstalled), where Explorer asks too. A folder has none there, as
   Explorer has no Open With for one. Nothing elsewhere: the status line
   says Koil can't tell. `sorted_apps` puts the default first (marked
   `(default)`), then the rest by name, each once, with where it is

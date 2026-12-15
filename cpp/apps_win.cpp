@@ -1,7 +1,7 @@
 // The apps Explorer's Open With menu offers for a file, and opening the
 // file with one of them, or another app of a name or path the user typed
 // (appsToOpen and openWithApp in native.h), through the shell's
-// association handlers and ShellExecute; and the preview pane's
+// association handlers and ShellExecuteEx; and the preview pane's
 // thumbnails, as Explorer shows them (makeThumbnail). Windows only, which
 // build.rs adds only there (native.cpp has what the others get): apart,
 // as windows.h's macros would clash with native.cpp's names.
@@ -127,6 +127,19 @@ imageOf(HBITMAP bitmap)
   return image;
 }
 
+// The ProgID of the entry `handler` is (`Koil.Text`, `VSCode.txt`, a
+// Store app's `AppX…`), or empty: one an app's `Applications\<exe>` key
+// lists (its SupportedTypes, or the type's OpenWithList) has none.
+std::wstring
+progIdOf(IAssocHandler* handler)
+{
+  ComPtr<IObjectWithProgID> object;
+  LPWSTR id = nullptr;
+  if (FAILED(handler->QueryInterface(IID_PPV_ARGS(&object))) || FAILED(object->GetProgID(&id)))
+    return {};
+  return taken(id).toStdWString();
+}
+
 // The executable the file type's default app runs, or empty.
 QString
 defaultApp(const std::wstring& extension)
@@ -180,18 +193,19 @@ openWithApp(const QString& path, const QString& app)
     found = SUCCEEDED(handler->GetName(&name)) && taken(name).compare(app, Qt::CaseInsensitive) == 0;
   }
   const std::wstring file = QString(path).replace(u'/', u'\\').toStdWString();
+  SHELLEXECUTEINFOW info = {};
+  info.cbSize = sizeof(info);
+  // No dialog if it fails.
+  info.fMask = SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI;
+  info.nShow = SW_SHOWNORMAL;
   // One it isn't listed for (or no longer is), with the path as its
-  // argument, quoted (a path can't have a `"`). No dialog if it fails.
+  // argument, quoted (a path can't have a `"`).
   if (!found) {
     const std::wstring program = app.toStdWString();
     const std::wstring argument = L"\"" + file + L"\"";
-    SHELLEXECUTEINFOW info = {};
-    info.cbSize = sizeof(info);
-    info.fMask = SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI;
     info.lpVerb = L"open";
     info.lpFile = program.c_str();
     info.lpParameters = argument.c_str();
-    info.nShow = SW_SHOWNORMAL;
     if (ShellExecuteExW(&info))
       return {};
     const DWORD error = GetLastError();
@@ -199,14 +213,40 @@ openWithApp(const QString& path, const QString& app)
              ? QStringLiteral("there's no app of that name")
              : qt_error_string(int(error)).trimmed();
   }
-  ComPtr<IShellItem> item;
-  ComPtr<IDataObject> data;
-  HRESULT result = SHCreateItemFromParsingName(file.c_str(), nullptr, IID_PPV_ARGS(&item));
-  if (SUCCEEDED(result))
-    result = item->BindToHandler(nullptr, BHID_DataObject, IID_PPV_ARGS(&data));
-  if (SUCCEEDED(result))
-    result = handler->Invoke(data.Get());
-  return SUCCEEDED(result) ? QString() : qt_error_string(int(result)).trimmed();
+  // A listed one runs its own command for the file, the default verb of
+  // its entry: by its ProgID, or else by its `Applications\<exe>` key. Not
+  // through the handler's Invoke, which on Windows 11 opens Windows' "Pick
+  // an app" dialog (OpenWith.exe) instead, unless the app is the type's
+  // default.
+  const std::wstring progId = progIdOf(handler.Get());
+  const QString exe = QFileInfo(app).fileName();
+  const std::wstring applications = L"Applications\\" + exe.toStdWString();
+  HKEY key = nullptr;
+  if (!progId.empty()) {
+    info.fMask |= SEE_MASK_CLASSNAME;
+    info.lpClass = progId.c_str();
+  } else if (!exe.isEmpty()
+             && RegOpenKeyExW(HKEY_CLASSES_ROOT, applications.c_str(), 0, KEY_READ, &key) == ERROR_SUCCESS) {
+    info.fMask |= SEE_MASK_CLASSKEY;
+    info.hkeyClass = key;
+  }
+  if (progId.empty() && !key) {
+    // Neither: the handler's own way, as Explorer's menu would.
+    ComPtr<IShellItem> item;
+    ComPtr<IDataObject> data;
+    HRESULT result = SHCreateItemFromParsingName(file.c_str(), nullptr, IID_PPV_ARGS(&item));
+    if (SUCCEEDED(result))
+      result = item->BindToHandler(nullptr, BHID_DataObject, IID_PPV_ARGS(&data));
+    if (SUCCEEDED(result))
+      result = handler->Invoke(data.Get());
+    return SUCCEEDED(result) ? QString() : qt_error_string(int(result)).trimmed();
+  }
+  info.lpFile = file.c_str();
+  const bool opened = ShellExecuteExW(&info);
+  const DWORD error = GetLastError();
+  if (key)
+    RegCloseKey(key);
+  return opened ? QString() : qt_error_string(int(error)).trimmed();
 }
 
 std::function<void()>
