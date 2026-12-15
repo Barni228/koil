@@ -160,6 +160,12 @@ QtObject {
     property bool shellTerminal: true
     property bool defaultShellTerminal: true
     property bool hasShellTerminal: false
+    // Which app Space P tries first on Windows ("auto", "peek" or
+    // "quicklook", see System.quickLook), Koil's :set previewer, with its
+    // default, the saved one; only there (`hasPreviewer`).
+    property string previewer: "auto"
+    property string defaultPreviewer: "auto"
+    property bool hasPreviewer: false
     readonly property var sorts: ["name", "natural", "extension", "size", "disk", "modified", "created", "accessed"]
     // Keys that run one of Koil's commands in normal mode instead of what
     // they do in vim, as { keys: name }, like { "-": "parent" }: " " is
@@ -8767,8 +8773,8 @@ QtObject {
     // hasn't. guifont is only the family (gvim's also takes a size, like
     // Menlo:h14), and shell only the program (vim's can have arguments).
     // hidden, gitignore, regex, sort, sortreverse, dirsfirst, autosave,
-    // visualwhitespace, theme, confirm, shellenv and previewwidth (as vim's
-    // previewheight is its preview window's) are Koil's (vim's hidden
+    // visualwhitespace, theme, confirm, shellenv, previewer and previewwidth
+    // (as vim's previewheight is its preview window's) are Koil's (vim's hidden
     // is about buffers; its sr, shiftround, Koil hasn't; autosave saves as
     // vim's autowrite and autowriteall do, and after edits; vim's confirm
     // asks rather than failing, as Koil's :confirm does), and
@@ -8798,7 +8804,9 @@ QtObject {
         { name: "confirm", property: "confirmChanges", default: defaultConfirmChanges,
             values: ["always", "deleting", "never"] }
     ].concat(hasShellEnvironment ? [{ name: "shellenv", property: "shellEnvironment", default: defaultShellEnvironment }]
-        : [], hasShellTerminal ? [{ name: "guipty", property: "shellTerminal", default: defaultShellTerminal }] : [])
+        : [], hasShellTerminal ? [{ name: "guipty", property: "shellTerminal", default: defaultShellTerminal }] : [],
+        hasPreviewer ? [{ name: "previewer", property: "previewer", default: defaultPreviewer,
+            values: ["auto", "peek", "quicklook"] }] : [])
 
     // An option as :set shows it, at `value`: "  nu", "nonu", "  fs=16" or
     // "  gfn=Fira Code". An empty one is its `blank`, if it has one (the

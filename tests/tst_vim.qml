@@ -2048,6 +2048,16 @@ TestCase {
         keys(":set guipty&<CR>");
         verify(vim.shellTerminal);
         vim.hasShellTerminal = false;
+        keys(":set previewer=peek<CR>");
+        compare(vim.message, "E518: Unknown option: previewer=peek");
+        vim.hasPreviewer = true;
+        keys(":set previewer=quicklook<CR>:set previewer?<CR>");
+        compare([vim.previewer, vim.message], ["quicklook", "  previewer=quicklook"]);
+        keys(":set previewer=finder<CR>");
+        compare(vim.message, "E474: Invalid argument: previewer=finder (auto, peek, quicklook)");
+        keys(":set previewer&<CR>");
+        compare(vim.previewer, "auto");
+        vim.hasPreviewer = false;
     }
 
     // :settings sets the saved settings as :set sets the ones in use, and

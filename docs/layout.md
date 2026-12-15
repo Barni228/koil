@@ -3,7 +3,8 @@
 - `src/lib.rs`: the crate's modules, and `run`, the startup: reads the
   command line (cli.rs), creates the app, installs the "Settings…"
   translator, the Nerd Font and the window icon, sets the Windows style,
-  gives the engine the preview pane's thumbnails, loads `qml/main.qml`. Koil is a library so the web build (`web/`) can
+  gives the engine the preview pane's thumbnails, loads `qml/main.qml`, and
+  closes QuickLook's window as Koil quits (Windows). Koil is a library so the web build (`web/`) can
   link it as a static one (see Web).
 - `src/main.rs`: the desktop app, which calls `koil::run`.
 - `src/args.rs`: the command line's options, with clap's builder and
@@ -112,7 +113,8 @@
   Its methods that only hand a QML item to native.cpp are made by
   `forward!`. Space P's full preview (`quickLook`: Quick Look on macOS,
   through native.h, PowerToys' Peek or QuickLook on Windows,
-  `previewer`, QuickLook running through its pipe, `tell_quicklook`).
+  `previewer`, whichever `peek_first` says, and QuickLook's window, which
+  follows the cursor, through its pipe, `show_in_quicklook`).
 - `src/ffi.rs` + `cpp/native.{h,cpp}`: the C++ helpers behind `System` and
   `lib.rs` (menu title translator, Controls style, clipboard, fonts, the
   Nerd Font, the window icon, files macOS asks to open, Cmd+Backspace in

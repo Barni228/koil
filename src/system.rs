@@ -2,7 +2,10 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::process::{Command, Stdio};
+#[cfg(windows)]
+use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::thread;
+use std::time::{Duration, Instant};
 
 use cxx_qt::Threading;
 #[cfg(target_os = "emscripten")]
@@ -95,17 +98,20 @@ pub mod qobject {
 
         /// Space P: shows `path` in full, as Finder's Space does: in Quick
         /// Look's panel on macOS, opening it if it's closed (see native.h),
-        /// and on Windows in PowerToys' Peek, or else QuickLook (see
-        /// `previewer`), which are other apps. Returns why it can't, or "".
+        /// and on Windows in PowerToys' Peek or QuickLook, which are other
+        /// apps, trying first the one `previewer`, the setting, says (see
+        /// `peek_first`). Returns why it can't, or "".
         #[qinvokable]
-        fn quick_look(self: &System, path: &QString) -> QString;
+        fn quick_look(self: &System, path: &QString, previewer: &QString) -> QString;
 
-        /// Closes Quick Look's panel, if it shows what Koil gave it.
+        /// Closes Quick Look's panel (on Windows, QuickLook's window), if it
+        /// shows what Koil gave it.
         #[qinvokable]
         fn close_quick_look(self: &System);
 
-        /// Whether Quick Look's panel is open, showing what Koil gave it,
-        /// which its own button and keys can close, so it's asked.
+        /// Whether Quick Look's panel (on Windows, QuickLook's window) is
+        /// open, showing what Koil gave it, which its own button and keys can
+        /// close, so it's asked. Then `quick_look` shows another file in it.
         #[qinvokable]
         fn quick_look_shown(self: &System) -> bool;
 
@@ -588,7 +594,7 @@ impl qobject::System {
         ffi::monospace_families()
     }
 
-    fn quick_look(&self, path: &QString) -> QString {
+    fn quick_look(&self, path: &QString, previewer: &QString) -> QString {
         let file = PathBuf::from(path.to_string());
         if let Some(why) = gone(&file) {
             return QString::from(why.as_str());
@@ -600,16 +606,23 @@ impl qobject::System {
                 false => Err(format!("Quick Look can't show “{shown}”")),
             }
         } else {
-            peek(&file)
+            peek(&file, &previewer.to_string())
         };
         QString::from(looked.err().unwrap_or_default().as_str())
     }
 
     fn close_quick_look(&self) {
+        #[cfg(windows)]
+        close_quicklook();
+        // Nothing but on macOS, as the next one.
         ffi::close_quick_look();
     }
 
     fn quick_look_shown(&self) -> bool {
+        #[cfg(windows)]
+        if quicklook_shown() {
+            return true;
+        }
         ffi::quick_look_shown()
     }
 
@@ -956,10 +969,11 @@ struct Places {
 /// Where PowerToys' Peek and QuickLook (QL-Win) are installed, which show a
 /// file in full on Windows, as Quick Look does on macOS, in the order
 /// they're tried: Peek for the user, for all, where PowerToys' installer
-/// put it and from Scoop, then QuickLook for the user, for all and from
-/// Scoop (see `Places`).
+/// put it and from Scoop, and QuickLook for the user, for all and from
+/// Scoop (see `Places`), Peek's before QuickLook's if `peek_first`, else
+/// after them.
 #[cfg_attr(not(windows), allow(dead_code))]
-fn previewers(places: &Places) -> Vec<PathBuf> {
+fn previewers(places: &Places, peek_first: bool) -> Vec<PathBuf> {
     // A part at a time, with the system's separators (`\` on Windows).
     let at = |dir: &Path, parts: &[&str]| {
         parts
@@ -978,23 +992,81 @@ fn previewers(places: &Places) -> Vec<PathBuf> {
     let dirs = installed
         .chain(places.powertoys.iter().cloned())
         .chain(scoops);
-    let mut found: Vec<PathBuf> = dirs.map(|dir| at(&dir, &peek)).collect();
-    found.extend(
-        local
-            .as_ref()
-            .map(|dir| at(dir, &["Programs", "QuickLook", "QuickLook.exe"])),
-    );
-    found.extend(
-        programs
-            .as_ref()
-            .map(|dir| at(dir, &["QuickLook", "QuickLook.exe"])),
-    );
-    found.extend(
-        scoop
-            .as_ref()
-            .map(|dir| at(dir, &["apps", "quicklook", "current", "QuickLook.exe"])),
-    );
-    found
+    let peeks = dirs.map(|dir| at(&dir, &peek));
+    let quick_looks = [
+        (local, &["Programs", "QuickLook", "QuickLook.exe"][..]),
+        (programs, &["QuickLook", "QuickLook.exe"]),
+        (scoop, &["apps", "quicklook", "current", "QuickLook.exe"]),
+    ]
+    .into_iter()
+    .filter_map(|(dir, parts)| dir.as_ref().map(|dir| at(dir, parts)));
+    match peek_first {
+        true => peeks.chain(quick_looks).collect(),
+        false => quick_looks.chain(peeks).collect(),
+    }
+}
+
+/// Whether Space P tries Peek before QuickLook, as the previewer setting
+/// (`chosen`) says: "peek", "quicklook", or else ("auto") as the user
+/// seems to use them: QuickLook if it's running, as it's installed for this
+/// alone and follows the cursor, else Peek if it's on (`peek_on`), else
+/// QuickLook. Whichever is first, the other one is used if it's the only
+/// one installed.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn peek_first(
+    chosen: &str,
+    quicklook_runs: impl FnOnce() -> bool,
+    peek_on: impl FnOnce() -> bool,
+) -> bool {
+    match chosen {
+        "peek" => true,
+        "quicklook" => false,
+        _ => !quicklook_runs() && peek_on(),
+    }
+}
+
+/// Whether the user has Peek on: PowerToys is running, and Peek is enabled
+/// in its settings (the user's, in `local`, `%LOCALAPPDATA%`, wherever
+/// PowerToys is installed). Ones that can't be read don't say it's off.
+#[cfg(windows)]
+fn peek_on(local: Option<&Path>) -> bool {
+    let settings = local.map(|dir| dir.join(r"Microsoft\PowerToys\settings.json"));
+    let settings = settings.and_then(|file| std::fs::read_to_string(file).ok());
+    powertoys_running() && settings.is_none_or(|settings| peek_enabled(&settings))
+}
+
+/// Whether PowerToys' `settings` (its settings.json) have Peek enabled, as
+/// it is unless it's turned off in its window.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn peek_enabled(settings: &str) -> bool {
+    let settings = serde_json::from_str::<serde_json::Value>(settings).unwrap_or_default();
+    settings["enabled"]["Peek"] != false
+}
+
+/// Whether PowerToys runs in the user's session, by the mutex it holds so
+/// that only one does (`POWERTOYS_MSI_MUTEX_NAME`, in its source).
+#[cfg(windows)]
+fn powertoys_running() -> bool {
+    mutex_held(r"Local\PowerToys_Runner_MSI_InstanceMutex")
+}
+
+/// Whether there's a mutex called `name`, which is gone once the programs
+/// that have it close.
+#[cfg(windows)]
+fn mutex_held(name: &str) -> bool {
+    use windows_sys::Win32::Foundation::{CloseHandle, ERROR_ACCESS_DENIED};
+    use windows_sys::Win32::System::Threading::{OpenMutexW, SYNCHRONIZATION_SYNCHRONIZE};
+    let name: Vec<u16> = name.encode_utf16().chain([0]).collect();
+    // SAFETY: `name` ends with a NUL.
+    let mutex = unsafe { OpenMutexW(SYNCHRONIZATION_SYNCHRONIZE, 0, name.as_ptr()) };
+    if mutex.is_null() {
+        // One of a program run as admin is there, but not Koil's to open.
+        let why = io::Error::last_os_error().raw_os_error();
+        return why == Some(ERROR_ACCESS_DENIED as i32);
+    }
+    // SAFETY: opened above.
+    unsafe { CloseHandle(mutex) };
+    true
 }
 
 /// The places to look in for this user (see `Places`).
@@ -1170,10 +1242,11 @@ const PEEK_SHOWS_PATHS: (u16, u16) = (0, 96);
 #[cfg_attr(not(windows), allow(dead_code))]
 fn previewer(
     places: &Places,
+    peek_first: bool,
     version: impl Fn(&Path) -> Option<(u16, u16)>,
 ) -> Result<PathBuf, String> {
     let mut old_peek = None;
-    for program in previewers(places) {
+    for program in previewers(places, peek_first) {
         if !program.is_file() {
             continue;
         }
@@ -1233,15 +1306,93 @@ fn file_version(program: &Path) -> Option<(u16, u16)> {
 
 /// QuickLook's package from the Microsoft Store (its family name), which
 /// has no command of its own (no alias on the PATH), so it's started by
-/// its app's ID (see `start_store_quicklook`).
+/// its app's ID (see `start_quicklook`).
 #[cfg_attr(not(windows), allow(dead_code))]
 const QUICKLOOK_PACKAGE: &str = "21090PaddyXu.QuickLook_egxr34yet59cg";
 
-/// What QuickLook (running) is sent on its pipe to show `path`, or close
-/// it if it shows it: what its own `QuickLook.exe path` sends it.
+/// What QuickLook (running) is sent on its pipe to show `path`, opening its
+/// window, or in the one it has open; or without one, to close it. Not
+/// its `Switch`, which does nothing until the window is open, and takes the
+/// place of an `Invoke` that just came before it.
 #[cfg_attr(not(windows), allow(dead_code))]
-fn quicklook_message(path: &str) -> String {
-    format!("QuickLook.App.PipeMessages.Toggle|{path}\n")
+fn quicklook_message(path: Option<&str>) -> String {
+    match path {
+        Some(path) => format!("QuickLook.App.PipeMessages.Invoke|{path}\n"),
+        None => "QuickLook.App.PipeMessages.Close|\n".into(),
+    }
+}
+
+/// QuickLook's window as Koil has it open: one for every window of
+/// Koil's, as Quick Look's panel on macOS.
+#[derive(Debug)]
+#[cfg_attr(not(windows), allow(dead_code))]
+struct QuickLookApp {
+    /// What Koil has it show, or none if Koil doesn't have it open.
+    path: Option<String>,
+    /// Its process, which the window is found by.
+    process: u32,
+    /// When it was last asked to show something.
+    asked: Option<Instant>,
+    /// Whether its window showed since it was opened (see
+    /// `await_quicklook_window`).
+    seen: bool,
+    /// Whether it was started and doesn't listen yet (see
+    /// `start_quicklook`), and is told what to show once it does.
+    starting: bool,
+}
+
+/// How long QuickLook's window can take to open, when it's running.
+#[cfg_attr(not(windows), allow(dead_code))]
+const QUICKLOOK_OPENS: Duration = Duration::from_secs(5);
+
+#[cfg_attr(not(windows), allow(dead_code))]
+impl QuickLookApp {
+    const fn new() -> Self {
+        QuickLookApp {
+            path: None,
+            process: 0,
+            asked: None,
+            seen: false,
+            starting: false,
+        }
+    }
+
+    /// It's asked to show `path`, opening it if it isn't open.
+    fn show(&mut self, path: &str, now: Instant) {
+        if self.path.replace(path.into()).is_none() {
+            self.seen = false;
+        }
+        self.asked = Some(now);
+    }
+
+    /// Whether it's open, by whether its process has its window showing
+    /// (`visible`), which its own button and keys can close. Also while
+    /// it opens, until `QUICKLOOK_OPENS` (it may not show a file at all,
+    /// by its settings).
+    fn is_open(&mut self, visible: impl FnOnce(u32) -> bool, now: Instant) -> bool {
+        if self.path.is_none() || self.starting {
+            return self.path.is_some();
+        }
+        if visible(self.process) {
+            self.seen = true;
+            return true;
+        }
+        let asked = |asked| now.saturating_duration_since(asked) < QUICKLOOK_OPENS;
+        let opening = !self.seen && self.asked.is_some_and(asked);
+        if !opening {
+            self.path = None;
+        }
+        opening
+    }
+}
+
+/// QuickLook, as Koil has it open.
+#[cfg(windows)]
+static QUICKLOOK: Mutex<QuickLookApp> = Mutex::new(QuickLookApp::new());
+
+#[cfg(windows)]
+fn quicklook() -> MutexGuard<'static, QuickLookApp> {
+    QUICKLOOK.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 /// The pipe QuickLook listens on, whichever way it was installed: one for
@@ -1251,11 +1402,14 @@ fn quicklook_pipe() -> Option<String> {
     Some(format!(r"\\.\pipe\QuickLook.App.Pipe.{}", user_sid()?))
 }
 
-/// Shows `path` in QuickLook, if it's running, through its pipe (see
-/// `quicklook_message`), as UTF-8. NotFound if it isn't running.
+/// Sends QuickLook `message` (see `quicklook_message`) on its pipe, as
+/// UTF-8, if it's running, and gives its process. NotFound if it isn't
+/// running, or doesn't listen yet.
 #[cfg(windows)]
-fn tell_quicklook(path: &str) -> io::Result<()> {
+fn tell_quicklook(message: &str) -> io::Result<u32> {
     use std::io::Write;
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::System::Pipes::GetNamedPipeServerProcessId;
     const ERROR_PIPE_BUSY: i32 = 231;
     let pipe = quicklook_pipe().ok_or(io::ErrorKind::NotFound)?;
     // Busy while it reads another's message, a moment.
@@ -1264,12 +1418,183 @@ fn tell_quicklook(path: &str) -> io::Result<()> {
         match std::fs::OpenOptions::new().write(true).open(&pipe) {
             Err(why) if why.raw_os_error() == Some(ERROR_PIPE_BUSY) && tries < 20 => {
                 tries += 1;
-                thread::sleep(std::time::Duration::from_millis(25));
+                thread::sleep(Duration::from_millis(25));
             }
             opened => break opened?,
         }
     };
-    file.write_all(quicklook_message(path).as_bytes())
+    let mut process = 0u32;
+    // SAFETY: `file` is a pipe's open client end.
+    unsafe { GetNamedPipeServerProcessId(file.as_raw_handle(), &mut process) };
+    file.write_all(message.as_bytes())?;
+    Ok(process)
+}
+
+/// Whether QuickLook (`process`) has its window showing: its only visible
+/// one whose title starts with its name ("QuickLook - file.txt"). One that
+/// was pinned there, which stays as another opens, is one too.
+#[cfg(windows)]
+fn quicklook_visible(process: u32) -> bool {
+    use windows_sys::Win32::Foundation::{HWND, LPARAM};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        EnumWindows, GetWindowTextW, GetWindowThreadProcessId, IsWindowVisible,
+    };
+
+    struct Search {
+        process: u32,
+        found: bool,
+    }
+    unsafe extern "system" fn check(window: HWND, search: LPARAM) -> i32 {
+        // SAFETY: the Search that EnumWindows was given below, which
+        // outlives it.
+        let search = unsafe { &mut *(search as *mut Search) };
+        let mut process = 0u32;
+        // SAFETY: `window` is one EnumWindows found.
+        unsafe { GetWindowThreadProcessId(window, &mut process) };
+        // SAFETY: as above.
+        if process == search.process && unsafe { IsWindowVisible(window) } != 0 {
+            let mut title = [0u16; 32];
+            // SAFETY: `title` is as long as said.
+            let length = unsafe { GetWindowTextW(window, title.as_mut_ptr(), title.len() as i32) };
+            let title = String::from_utf16_lossy(&title[..length.max(0) as usize]);
+            search.found = title.starts_with("QuickLook");
+        }
+        // until it's found
+        i32::from(!search.found)
+    }
+    let mut search = Search {
+        process,
+        found: false,
+    };
+    // SAFETY: `check` takes a Search, which is there until this returns.
+    unsafe { EnumWindows(Some(check), &raw mut search as LPARAM) };
+    search.found
+}
+
+/// Whether QuickLook is open, as Koil opened it.
+#[cfg(windows)]
+fn quicklook_shown() -> bool {
+    quicklook().is_open(quicklook_visible, Instant::now())
+}
+
+/// Closes QuickLook's window, if Koil opened it, also as Koil quits.
+#[cfg(windows)]
+pub fn close_quicklook() {
+    let mut app = quicklook();
+    // One that's starting isn't told to show anything then.
+    if app.path.take().is_some() && !app.starting {
+        let _ = tell_quicklook(&quicklook_message(None));
+    }
+}
+
+/// Shows `path` in QuickLook, opening its window or in the one that's open,
+/// which leaves the keys to Koil: the one running, however it was
+/// installed, else `program` or the Microsoft Store's, started first (see
+/// `start_quicklook`). Whether there's one, or why it can't.
+#[cfg(windows)]
+fn show_in_quicklook(path: &str, program: Option<&Path>) -> Result<bool, String> {
+    let mut app = quicklook();
+    let opens = app.path.is_none();
+    app.show(path, Instant::now());
+    if app.starting {
+        return Ok(true);
+    }
+    let shown = match tell_quicklook(&quicklook_message(Some(path))) {
+        Ok(process) => {
+            app.process = process;
+            if opens {
+                thread::spawn(await_quicklook_window);
+            }
+            return Ok(true);
+        }
+        Err(why) if why.kind() == io::ErrorKind::NotFound => {
+            start_quicklook(program).map_err(|why| format!("Can't start QuickLook: {why}"))
+        }
+        Err(why) => Err(format!("Can't show it in QuickLook: {why}")),
+    };
+    if shown == Ok(true) {
+        app.starting = true;
+        thread::spawn(await_quicklook);
+    } else {
+        app.path = None;
+    }
+    shown
+}
+
+/// Whether QuickLook runs in the user's session, whichever way it was
+/// installed, by the mutex it holds so that only one does. It may not
+/// listen yet.
+#[cfg(windows)]
+fn quicklook_running() -> bool {
+    mutex_held(r"Local\QuickLook.App.Mutex")
+}
+
+/// Starts QuickLook, which doesn't listen: `program`, else the Microsoft
+/// Store's, by its app's ID, as its Start menu item does
+/// (`shell:AppsFolder`, Explorer's). Whether there's one. Not if it runs
+/// already, as when it's just starting with Windows: a second one only
+/// says that it does, in a box.
+#[cfg(windows)]
+fn start_quicklook(program: Option<&Path>) -> io::Result<bool> {
+    if quicklook_running() {
+        return Ok(true);
+    }
+    let mut command = match program {
+        Some(program) => {
+            let mut command = Command::new(program);
+            // As it starts with Windows: without a notification that it did.
+            command.arg("/autorun");
+            command
+        }
+        None if package_installed(QUICKLOOK_PACKAGE) => {
+            let mut command = Command::new("explorer");
+            command.arg(format!(r"shell:AppsFolder\{QUICKLOOK_PACKAGE}!Main"));
+            command
+        }
+        None => return Ok(false),
+    };
+    // Windows has no zombies: what it starts needn't be waited for.
+    command.stdout(Stdio::null()).spawn()?;
+    Ok(true)
+}
+
+/// Tells QuickLook what to show once it listens (some 4 s after it's
+/// started): what Koil has it show by then, if it wasn't closed. On a
+/// thread; not if it doesn't in 20 s.
+#[cfg(windows)]
+fn await_quicklook() {
+    let deadline = Instant::now() + Duration::from_secs(20);
+    loop {
+        thread::sleep(Duration::from_millis(200));
+        let mut app = quicklook();
+        let told = tell_quicklook(&quicklook_message(app.path.as_deref()));
+        let late = Instant::now() > deadline;
+        if told.is_err() && !late {
+            continue;
+        }
+        app.starting = false;
+        match told {
+            // Its window opens from now.
+            Ok(process) => {
+                app.process = process;
+                app.asked = Some(Instant::now());
+            }
+            Err(_) => app.path = None,
+        }
+        break;
+    }
+    await_quicklook_window();
+}
+
+/// Waits for QuickLook's window, which it's told to open, so it's known
+/// that it showed (`seen`): closed there before Koil asked about it, it
+/// would count as still opening, and the cursor would open it again. On a
+/// thread.
+#[cfg(windows)]
+fn await_quicklook_window() {
+    while quicklook_shown() && !quicklook().seen {
+        thread::sleep(Duration::from_millis(50));
+    }
 }
 
 /// Whether a package of `family` (from the Microsoft Store) is installed
@@ -1283,23 +1608,6 @@ fn package_installed(family: &str) -> bool {
     // SAFETY: `family` ends with a NUL; with no buffers, it only counts.
     unsafe { GetPackagesByPackageFamily(family.as_ptr(), &mut count, names, &mut length, buffer) };
     count > 0
-}
-
-/// Starts QuickLook from the Microsoft Store, by its app's ID, as its Start
-/// menu item does (`shell:AppsFolder`, Explorer's), and shows `path` in it
-/// once it listens (some 4 s), on another thread; not if it doesn't in 20 s.
-#[cfg(windows)]
-fn start_store_quicklook(path: String) -> Result<(), String> {
-    let app = format!(r"shell:AppsFolder\{QUICKLOOK_PACKAGE}!Main");
-    (Command::new("explorer").arg(app).spawn())
-        .map_err(|why| format!("Can't start QuickLook: {why}"))?;
-    thread::spawn(move || {
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
-        while tell_quicklook(&path).is_err() && std::time::Instant::now() < deadline {
-            thread::sleep(std::time::Duration::from_millis(200));
-        }
-    });
-    Ok(())
 }
 
 /// The SID of the user Koil runs as (`S-1-5-21-…`).
@@ -1350,30 +1658,30 @@ fn user_sid() -> Option<String> {
     }
 }
 
-/// Space P away from macOS: `path` in PowerToys' Peek, or else QuickLook
-/// (see `previewer`), with the path as their argument, without waiting for
-/// it. QuickLook that's running, however it was installed, is told through
-/// its pipe instead (`tell_quicklook`), and QuickLook from the Microsoft
-/// Store, which has no command, is started, then told (see
-/// `start_store_quicklook`). Neither can be told what to show once it's open,
-/// nor closed: they take the keys, which close them (Esc), and don't follow
-/// the cursor. Why it can't, if it can't.
-fn peek(path: &Path) -> Result<(), String> {
+/// Space P away from macOS: `path` in PowerToys' Peek or QuickLook (see
+/// `previewer`), the one the previewer setting (`chosen`) says first (see
+/// `peek_first`), or in QuickLook if Koil has it open, as it follows the
+/// cursor (see `show_in_quicklook`). Peek can't: it's started with the path,
+/// without waiting for it, takes the keys, which close it (Esc), and can't
+/// be told to show another. Why it can't, if it can't.
+fn peek(path: &Path, chosen: &str) -> Result<(), String> {
     #[cfg(windows)]
     {
-        let found = previewer(&places(), file_version);
         let path = path.to_string_lossy().replace('/', "\\");
+        if quicklook_shown() {
+            return show_in_quicklook(&path, None).map(drop);
+        }
+        let places = places();
+        let peek_on = || peek_on(places.local.as_deref());
+        let peek_first = peek_first(chosen, quicklook_running, peek_on);
+        let found = previewer(&places, peek_first, file_version);
         let peek = (found.as_ref()).is_ok_and(|program| program.ends_with(PEEK));
-        if !peek {
-            match tell_quicklook(&path) {
-                Ok(()) => return Ok(()),
-                Err(why) if why.kind() != io::ErrorKind::NotFound => {
-                    return Err(format!("Can't show it in QuickLook: {why}"));
-                }
-                Err(_) if found.is_err() && package_installed(QUICKLOOK_PACKAGE) => {
-                    return start_store_quicklook(path);
-                }
-                Err(_) => {}
+        // A Peek that isn't first is only for when there's no QuickLook, also
+        // not one running from elsewhere, nor the Store's.
+        if !(peek && peek_first) {
+            let program = found.as_deref().ok().filter(|_| !peek);
+            if show_in_quicklook(&path, program)? {
+                return Ok(());
             }
         }
         let program = found?;
@@ -1387,7 +1695,7 @@ fn peek(path: &Path) -> Result<(), String> {
     }
     #[cfg(not(windows))]
     {
-        let _ = path;
+        let _ = (path, chosen);
         Err("Koil can't show a file in full here".into())
     }
 }

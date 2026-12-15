@@ -259,7 +259,7 @@ ApplicationWindow {
     // The settings vim keeps, which :set changes (see changeSetting).
     readonly property var vimSettings: ["fontSize", "fontFamily", "number", "relativeNumber", "syntax", "wrap",
         "visualWhitespace", "shell", "dirsFirst", "autoSave", "colorScheme", "confirmChanges", "shellEnvironment",
-        "shellTerminal", "previewWidth"]
+        "shellTerminal", "previewWidth", "previewer"]
     // The shell :! runs commands in when the shell setting is empty: $SHELL,
     // or cmd.exe on Windows.
     readonly property string systemShell: system.defaultShell()
@@ -293,7 +293,7 @@ ApplicationWindow {
             own(" p", qsTr("Show or hide the preview pane: a picture of the entry on the line"),
                 qsTr("Listing, scratchpad")),
             ...(macApp ? [own(" P", qsTr("Show the entry in Quick Look, or close it (in a file, the file)"))]
-                : hasQuickLook ? [own(" P", qsTr("Show the entry in PowerToys' Peek, or QuickLook (in a file, the file)"))]
+                : hasQuickLook ? [own(" P", qsTr("Show the entry in PowerToys' Peek, or in QuickLook, or close that (in a file, the file)"))]
                 : []),
             own(" j", qsTr("Go to a folder you were in lately, picked from those you go to most")),
             own(" q", qsTr("List your shortcuts")),
@@ -349,6 +349,8 @@ ApplicationWindow {
     // Whether Space P shows a file in full: in Quick Look on macOS, in
     // PowerToys' Peek or QuickLook on Windows (see System.quickLook).
     readonly property bool hasQuickLook: macApp || Qt.platform.os === "windows"
+    // Whether one of those apps is picked: vim's :set previewer.
+    readonly property bool hasPreviewer: Qt.platform.os === "windows"
     property string previewSpot: ""
     // The path the pane waits for Koil.readPreview to read, whose answer
     // alone it takes (see previewRead).
@@ -1783,8 +1785,9 @@ ApplicationWindow {
     // on the cursor's line (the file, in one) in Quick Look's panel, as
     // Finder's Space does, or closes it, as Esc and Space do too (see
     // quickLookKey). Koil keeps the keys, so the panel shows what the
-    // cursor moves on to (see followQuickLook). On Windows, in PowerToys'
-    // Peek, or QuickLook, other apps, which take the keys.
+    // cursor moves on to (see followQuickLook). On Windows, in QuickLook,
+    // likewise, or in PowerToys' Peek (:set previewer), which takes the
+    // keys, so it's never shown here (System.quickLookShown).
     function toggleQuickLook() {
         if (system.quickLookShown()) {
             system.closeQuickLook();
@@ -1795,7 +1798,7 @@ ApplicationWindow {
             return;
         usedHere();
         quickLookSpot = infoSpot();
-        const why = system.quickLook(path);
+        const why = system.quickLook(path, vim.previewer);
         if (why)
             vim.showError(why);
     }
@@ -1829,7 +1832,7 @@ ApplicationWindow {
         quickLookSpot = spot;
         const entry = entryOnDisk();
         if (entry.path)
-            system.quickLook(entry.path);
+            system.quickLook(entry.path, vim.previewer);
     }
 
     // Esc: closes K's box.
@@ -3639,6 +3642,11 @@ ApplicationWindow {
         // How much of the window's width the preview pane takes, in
         // percent (:set previewwidth), as its edge was last dragged to.
         property real previewWidth: root.defaultPreviewWidth
+        // Which app Space P tries first on Windows (:set previewer):
+        // "auto" (QuickLook if it's running, else Peek if it's on, else
+        // QuickLook, see system.rs's `peek_first`), "peek"
+        // or "quicklook".
+        property string previewer: "auto"
     }
 
     Theme {
@@ -3912,12 +3920,15 @@ ApplicationWindow {
         shellTerminal: settings.shellTerminal
         defaultShellTerminal: settings.shellTerminal
         hasShellTerminal: root.hasShellTerminal
+        previewer: settings.previewer
+        defaultPreviewer: settings.previewer
+        hasPreviewer: root.hasPreviewer
         // "!, what the last shell command wrote.
         lastOutput: () => JSON.parse(system.lastOutput())
         // In the path field, Shift+Enter updates like Enter but stays
         // there; in the listing it's vim's Enter. None in the command-line
         // window, whose Enter is its own.
-        keyFilter: root.macApp ? tok => root.quickLookKey(tok) : null
+        keyFilter: root.hasQuickLook ? tok => root.quickLookKey(tok) : null
         commandKeys: root.activeView === commandView ? ({}) : root.listing ? Object.assign({
             "  ": "apply",
             " a": "applyAsking",

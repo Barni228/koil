@@ -20,7 +20,9 @@
   values. The ones in use are vim's (`fontSize`, `fontFamily`, `number`,
   `relativeNumber`, `syntax`, `wrap`, `visualWhitespace`, `shell`,
   `dirsFirst`, `autoSave`, `colorScheme`, `confirmChanges`,
-  `shellEnvironment`, `shellTerminal` and `previewWidth`, which `:set`
+  `shellEnvironment`, `shellTerminal`, `previewer` (which app Space P
+  tries first, only on Windows: `vim.hasPreviewer`, see Preview) and
+  `previewWidth`, which `:set`
   changes, as View > Word Wrap does `wrap` (and dragging the preview
   pane's edge `previewWidth`, which letting go saves: see Preview):
   `root.vimSettings`; main.qml's `colorScheme`, `confirmChanges`,

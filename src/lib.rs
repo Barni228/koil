@@ -150,6 +150,10 @@ pub fn run() {
     #[cfg(not(target_os = "emscripten"))]
     if let Some(app) = app.as_mut() {
         app.exec();
+        // An app of its own, which would stay, with none to close it by
+        // Koil's keys. Here, as the windows' QML may be gone by aboutToQuit.
+        #[cfg(windows)]
+        system::close_quicklook();
     }
 }
 

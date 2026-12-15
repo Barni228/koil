@@ -55,8 +55,8 @@ uzers = { version = "0.12", default-features = false }
 
 # a drive's capacity and free space, which `K` shows, a program's version
 # (Peek's), whether Koil was started from a terminal, where PowerToys'
-# installer put it, and for QuickLook the user's SID (its pipe's name) and
-# whether its Store package is installed
+# installer put it, and for QuickLook the user's SID (its pipe's name),
+# whether its Store package is installed, and whether its window shows
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = [
     "Win32_Foundation",
@@ -65,8 +65,10 @@ windows-sys = { version = "0.61", features = [
     "Win32_Storage_FileSystem",
     "Win32_Storage_Packaging_Appx",
     "Win32_System_Console",
+    "Win32_System_Pipes",
     "Win32_System_Registry",
     "Win32_System_Threading",
+    "Win32_UI_WindowsAndMessaging",
 ] }
 
 [dev-dependencies]

@@ -107,7 +107,7 @@ fn apps_not_listed() {
 
 /// Space P on Windows: PowerToys' Peek for the user, then for all, then
 /// where its installer put it, then from Scoop, then QuickLook likewise,
-/// the first installed.
+/// the first installed; or QuickLook, then Peek.
 #[test]
 fn previewer_found() {
     let local = tempfile::tempdir().unwrap();
@@ -122,8 +122,11 @@ fn previewer_found() {
     };
     let new = |_: &Path| Some((0, 99));
     let install_one = "Space P shows files with PowerToys' Peek or QuickLook: install one";
-    assert_eq!(previewer(&places, new), Err(install_one.into()));
-    assert_eq!(previewer(&Places::default(), new), Err(install_one.into()));
+    assert_eq!(previewer(&places, true, new), Err(install_one.into()));
+    assert_eq!(
+        previewer(&Places::default(), true, new),
+        Err(install_one.into())
+    );
     let install = |dir: &Path, path: &str| {
         let program = dir.join(path);
         std::fs::create_dir_all(program.parent().unwrap()).unwrap();
@@ -132,25 +135,25 @@ fn previewer_found() {
     };
     // Scoop's QuickLook, then its Peek
     let quick_look = install(scoop.path(), "apps/quicklook/current/QuickLook.exe");
-    assert_eq!(previewer(&places, new), Ok(quick_look));
+    assert_eq!(previewer(&places, true, new), Ok(quick_look));
     let scoops_peek = install(
         scoop.path(),
         "apps/powertoys/current/WinUI3Apps/PowerToys.Peek.UI.exe",
     );
-    assert_eq!(previewer(&places, new), Ok(scoops_peek));
+    assert_eq!(previewer(&places, true, new), Ok(scoops_peek));
     // where the installer was told to put it
     let installed = install(
         elsewhere.path(),
         "PowerToys/WinUI3Apps/PowerToys.Peek.UI.exe",
     );
-    assert_eq!(previewer(&places, new), Ok(installed));
+    assert_eq!(previewer(&places, true, new), Ok(installed));
     let peek = install(
         programs.path(),
         "PowerToys/WinUI3Apps/PowerToys.Peek.UI.exe",
     );
-    assert_eq!(previewer(&places, new), Ok(peek.clone()));
+    assert_eq!(previewer(&places, true, new), Ok(peek.clone()));
     // One that can't be read is tried.
-    assert_eq!(previewer(&places, |_| None), Ok(peek.clone()));
+    assert_eq!(previewer(&places, true, |_| None), Ok(peek.clone()));
     // A Peek before 0.96 doesn't show a path it's given.
     let old = |program: &Path| match program.ends_with("PowerToys.Peek.UI.exe") {
         true => Some((0, 93)),
@@ -163,17 +166,76 @@ fn previewer_found() {
         programs: Some(programs.path().into()),
         ..Places::default()
     };
-    assert_eq!(previewer(&peeks_only, old), Err(update.into()));
-    assert_eq!(previewer(&places, |_| Some((1, 0))), Ok(peek));
+    assert_eq!(previewer(&peeks_only, true, old), Err(update.into()));
+    assert_eq!(previewer(&places, true, |_| Some((1, 0))), Ok(peek));
     let quick_look = install(programs.path(), "QuickLook/QuickLook.exe");
-    assert_eq!(previewer(&places, old), Ok(quick_look));
+    assert_eq!(previewer(&places, true, old), Ok(quick_look));
     let users_peek = install(local.path(), "PowerToys/WinUI3Apps/PowerToys.Peek.UI.exe");
-    assert_eq!(previewer(&places, new), Ok(users_peek));
+    assert_eq!(previewer(&places, true, new), Ok(users_peek));
+    // QuickLook first: the user's before Peek, wherever Peek is, and Peek
+    // where there's no QuickLook.
+    let quick_look = programs.path().join("QuickLook/QuickLook.exe");
+    assert_eq!(previewer(&places, false, new), Ok(quick_look.clone()));
+    std::fs::remove_file(quick_look).unwrap();
+    let scoops = scoop.path().join("apps/quicklook/current/QuickLook.exe");
+    assert_eq!(previewer(&places, false, new), Ok(scoops));
+    assert_eq!(
+        previewer(&peeks_only, false, new),
+        previewer(&peeks_only, true, new)
+    );
     // Only where it's looked for.
     assert_eq!(
-        previewer(&peeks_only, new).unwrap().parent(),
+        previewer(&peeks_only, true, new).unwrap().parent(),
         Some(programs.path().join("PowerToys/WinUI3Apps").as_path())
     );
+}
+
+/// The previewer setting says which goes first, and on its default,
+/// QuickLook does if it's running, else Peek if it's on.
+#[test]
+fn peek_first_chosen() {
+    for (runs, on) in [(true, true), (true, false), (false, true), (false, false)] {
+        let first = |chosen| peek_first(chosen, || runs, || on);
+        assert!(first("peek"));
+        assert!(!first("quicklook"));
+        assert_eq!(first("auto"), !runs && on);
+        // edited by hand
+        assert_eq!(first(""), !runs && on);
+    }
+}
+
+/// Peek is on unless PowerToys' settings say it's off, as they're written.
+#[test]
+fn peek_enabled_read() {
+    let settings = |peek: &str| {
+        format!(
+            r#"{{"startup":true,"enabled":{{"Awake":false,{peek}"ZoomIt":false}},"theme":"system"}}"#
+        )
+    };
+    assert!(peek_enabled(&settings(r#""Peek":true,"#)));
+    assert!(!peek_enabled(&settings(r#""Peek":false,"#)));
+    assert!(peek_enabled(&settings("")));
+    assert!(peek_enabled("{}"));
+    assert!(peek_enabled("[]"));
+    assert!(peek_enabled("{ cut off"));
+}
+
+/// A mutex is there while a program has it, as PowerToys' is while it runs.
+#[cfg(windows)]
+#[test]
+fn mutex_found() {
+    use windows_sys::Win32::Foundation::CloseHandle;
+    use windows_sys::Win32::System::Threading::CreateMutexW;
+    let name = format!(r"Local\Koil_Test_{}", std::process::id());
+    assert!(!mutex_held(&name));
+    let wide: Vec<u16> = name.encode_utf16().chain([0]).collect();
+    // SAFETY: `wide` ends with a NUL; the mutex is closed below.
+    let mutex = unsafe { CreateMutexW(std::ptr::null(), 0, wide.as_ptr()) };
+    assert!(!mutex.is_null());
+    assert!(mutex_held(&name));
+    // SAFETY: created above.
+    unsafe { CloseHandle(mutex) };
+    assert!(!mutex_held(&name));
 }
 
 /// Another user's per-user install isn't this one's, though the machine's
@@ -234,13 +296,48 @@ fn powertoys_listed() {
     }
 }
 
-/// What QuickLook is sent on its pipe, as its own QuickLook.exe sends it.
+/// What QuickLook is sent on its pipe, as its own source reads it.
 #[test]
 fn quicklook_told() {
     assert_eq!(
-        quicklook_message(r"C:\a b\naïve.txt"),
-        "QuickLook.App.PipeMessages.Toggle|C:\\a b\\naïve.txt\n"
+        quicklook_message(Some(r"C:\a b\naïve.txt")),
+        "QuickLook.App.PipeMessages.Invoke|C:\\a b\\naïve.txt\n"
     );
+    // The `|` is needed, or it's no message.
+    assert_eq!(
+        quicklook_message(None),
+        "QuickLook.App.PipeMessages.Close|\n"
+    );
+}
+
+/// QuickLook counts as open while its window shows, and before it does for
+/// a while, or as long as it's starting, until Koil or its own keys close it.
+#[test]
+fn quicklook_open() {
+    let start = Instant::now();
+    let after = |seconds| start + Duration::from_secs(seconds);
+    let mut app = QuickLookApp::new();
+    // Its window may show another app's file.
+    assert!(!app.is_open(|_| panic!("asked about a window"), start));
+    app.show("a", start);
+    app.process = 7;
+    assert!(app.is_open(|_| false, after(1)));
+    assert!(app.is_open(|process| process == 7, after(2)));
+    // Closed by its own button, though just asked to show another.
+    app.show("b", after(3));
+    assert!(!app.is_open(|_| false, after(3)));
+    assert_eq!(app.path, None);
+    // A file it doesn't show.
+    app.show("c", after(10));
+    assert!(app.is_open(|_| false, after(14)));
+    assert!(!app.is_open(|_| false, after(15)));
+    assert!(!app.is_open(|_| true, after(15)));
+    // Starting, it has no window yet.
+    app.show("d", after(20));
+    app.starting = true;
+    assert!(app.is_open(|_| false, after(39)));
+    app.path = None;
+    assert!(!app.is_open(|_| true, after(39)));
 }
 
 /// QuickLook's pipe is the user's, by their SID, as whoami says it.

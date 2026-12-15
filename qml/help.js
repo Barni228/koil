@@ -95,9 +95,12 @@ function sections(help) {
                     + "and File > Quick Look, `" + cmdKey + "Y`, does it too)."]]
                     : isWindows && !web ? [["`Space P`  `:quicklook`", "Show the entry on the line (in a file, the "
                     + "file; in the scratchpad, as `Space r`) in PowerToys' Peek (PowerToys 0.96 or later), or in "
-                    + "QuickLook (also the Microsoft Store's), whichever is installed, to play a video or page "
-                    + "through a PDF (File > Quick Look does it too). They're apps of their own: `Esc` there "
-                    + "closes them."]] : []),
+                    + "QuickLook (also the Microsoft Store's), to play a video or page "
+                    + "through a PDF (File > Quick Look does it too). With both installed, it's QuickLook "
+                    + "if it's running, else Peek if it's enabled and PowerToys is running, else QuickLook, or the "
+                    + "one you pick in Settings (see "
+                    + "`:h previewer`). QuickLook shows the entry you move to (`j`, `k`), as Koil keeps the keys, "
+                    + "until `Space`, `Esc` or `Space P` again. Peek takes the keys, and `Esc` there closes it."]] : []),
                 ["`!`", "Run a shell command on the entry on the line (or the marked ones: see `:h m`): "
                     + "`!git add` or `!rm`, then `Enter` (see `:h !`)."],
                 ["`Shift+Enter`", "Vim's `Enter`: the first character of the next line."],
@@ -172,7 +175,7 @@ function sections(help) {
                 "number", "nu", "relativenumber", "rnu", "syntax", "syn", "wrap", "visualwhitespace", "vws", "whitespace",
                 "sidescrolloff", "siso", "hidden", "hid",
                 "gitignore", "ignore", "regex", "re", "sort", "sortreverse", "sr", "dirsfirst", "df", "autosave", "as",
-                "colors", "theme", "shellenv", "guipty", "previewwidth", "pvw"],
+                "colors", "theme", "shellenv", "guipty", "previewwidth", "pvw", "previewer"],
             intro: "`:set` alone lists the options that aren't at their default. Several can be set at "
                 + "once: `:set nu rnu fs=18`. They last until the window closes; `:settings` saves them (see `:h settings`).",
             rows: [
@@ -207,6 +210,10 @@ function sections(help) {
                 ...(web ? [] : [["`previewwidth`  `pvw`", "How much of the window's width the preview pane "
                     + "takes, in percent, 10 to 90 (see `:h preview`). Default: the one in Settings (40), which "
                     + "dragging the pane's edge changes."]]),
+                ...(isWindows && !web ? [["`previewer`", "The app `Space P` shows an entry in (see `:h quicklook`): "
+                    + "`peek` (PowerToys' Peek), `quicklook`, or `auto`: QuickLook if it's running, else Peek if "
+                    + "it's enabled and PowerToys is running, else QuickLook. If the one it says isn't installed, it's the other. Default: the "
+                    + "one in Settings (`auto`)."]] : []),
                 ["`autosave`  `as`", "Save a file a second after each change made out of insert mode, and before "
                     + "it's left (where Koil would ask), the window closes or loses the keys to another app "
                     + "or Koil window, or a shell command runs. Not the "
@@ -811,7 +818,8 @@ function sections(help) {
                 ...(isMac && !web ? [["`Space P`  `:quicklook`", "Show the entry on the line (in a file, the file) "
                     + "in Quick Look, which follows the cursor, or close it, as `Space` does (see `:h quicklook`)."]]
                     : isWindows && !web ? [["`Space P`  `:quicklook`", "Show the entry on the line (in a file, the "
-                    + "file) in PowerToys' Peek, or QuickLook (see `:h quicklook`)."]] : []),
+                    + "file) in PowerToys' Peek, or in QuickLook, which follows the cursor, or close that, as "
+                    + "`Space` does (see `:h quicklook`)."]] : []),
                 ["`Space j`  `:z`", "Go to a recent folder, picked from those you go to most, or with `:z "
                     + "words`, the best one that has them (see `:h recent`)."],
                 ["`Space q`  `:shortcuts`", "List your shortcuts, and the built-in ones (see `:h shortcuts`)."],

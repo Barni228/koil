@@ -604,16 +604,35 @@
     three methods to Qt's window class (`QNSWindow`) as Koil runs. Its
     reload of what it shows comes a moment later. Whether it's open is
     asked each time (`System.quickLookShown`), as its own keys close it.
-    On Windows, in PowerToys' Peek, or else QuickLook (QL-Win), the
-    first installed of system.rs's `previewers` (`Places`: Peek in
+    On Windows, in PowerToys' Peek or QuickLook (QL-Win), whichever goes
+    first if it's installed, else the other. The previewer setting says
+    which (Settings' Quick Look app, `:set previewer`, only there:
+    `hasPreviewer`; `peek_first`): `peek`, `quicklook` or `auto`, its
+    default, the one the user seems to use: QuickLook if it's running
+    (`quicklook_running`, by the mutex it holds), else Peek if it's on,
+    else QuickLook. With both on, it's QuickLook, as it's installed for
+    this alone, while Peek comes with PowerToys, on unless it's turned
+    off, and as QuickLook follows the cursor and leaves Koil the keys.
+    Peek is on (`peek_on`) if PowerToys is running, by the
+    mutex its runner holds (`powertoys_running`; by session, so not
+    another user's), and its settings
+    (`%LOCALAPPDATA%\Microsoft\PowerToys\settings.json`, wherever it's
+    installed) don't have `enabled.Peek` off (`peek_enabled`), read at each
+    Space P, as it can be turned off meanwhile. One that's off is still
+    used where there's no QuickLook, as its program is there to start
+    (untried with it off). Each is the first installed of system.rs's `previewers` (`Places`: Peek in
     `%LOCALAPPDATA%\PowerToys\WinUI3Apps`, a per-user install's, then
     `%ProgramFiles%`'s, as PowerToys' installer has them, then where the
     list of installed programs says it put it, then Scoop's, then
     QuickLook's in `%LOCALAPPDATA%\Programs\QuickLook`, `%ProgramFiles%`
-    and Scoop's), started with the path (`peek`), or a message that
-    says to install one: other apps, which can't be told what to show
-    once open, nor closed, so they take the keys (their Esc closes
-    them), and don't follow the cursor. Peek shows a file it's given
+    and Scoop's), or a message that says to install one. QuickLook works
+    as Quick Look's panel does on macOS (`show_in_quicklook`): its window
+    opens without taking the keys (`ShowActivated="False"`), so it follows
+    the cursor, and `Space`, `Esc` or `Space P` closes it, by the same
+    main.qml code (see QuickLook's window below). Peek is started with the
+    path (`peek`), takes the keys (its Esc closes it) and can't be told to
+    show another, so it doesn't follow, and `quickLookShown` is never true
+    for it. Peek shows a file it's given
     only from PowerToys 0.96 on (PowerToys' #38754, `PEEK_SHOWS_PATHS`):
     an older one (tried with 0.93) takes the path for nothing and runs on
     without a window, waiting for its shortcut, so Space P did nothing
@@ -641,20 +660,47 @@
     listens on a pipe of the user's, `QuickLook.App.Pipe.<SID>` (`user_sid`:
     another user's runs too, with a pipe of its own), which its own
     `QuickLook.exe path` sends `QuickLook.App.PipeMessages.Toggle|path` to.
-    So when Peek isn't there, Koil sends that first (`tell_quicklook`,
-    which covers a copy unzipped anywhere too), then starts a
-    QuickLook found as above, or else the Store's, if its package is
+    So when Peek isn't there, or isn't first, Koil tells that one first
+    (`tell_quicklook`, which covers a copy unzipped anywhere too), then
+    starts (`start_quicklook`) a QuickLook found as above, with
+    `/autorun`, as it starts with Windows, for no notification that it
+    did, or else the Store's, if its package is
     installed (`package_installed`, by its family name,
     `QUICKLOOK_PACKAGE`), as its Start menu item does (`explorer
-    shell:AppsFolder\…!Main`), and sends it the path once it listens, on a
-    thread (`start_store_quicklook`; it listened after some 4 s, and
-    showed the file at 6). Its pipe could also switch what it shows, or
-    close it, but it has the keys by then. Tried with the Store's 4.6.0,
-    running and not, with Peek hidden (`ProgramFiles`, which Windows sets
-    from `ProgramW6432` for a 64-bit program, so both); its pipe by hand
-    on a name with accents. Its pipe's `Quit` left it running without its pipe, so a
-    second one said it was already running: Koil never sends it. Nothing
-    elsewhere (Linux, the web).
+    shell:AppsFolder\…!Main`), and tells it once it listens, on a thread
+    (`await_quicklook`; the Store's listened after some 4 s), what to show
+    by then, as the cursor may have moved, or it was closed again. Not if
+    one runs that doesn't listen yet (by the mutex it holds,
+    `QuickLook.App.Mutex`), as a second one only says in a box that it's
+    already running: then it just waits for it. Its pipe's `Quit` left it
+    running without its pipe: Koil never sends it. Nothing elsewhere
+    (Linux, the web).
+  - **QuickLook's window** (Windows, from its source, 4.6.0's
+    `PipeServerManager` and `ViewWindowManager`): Koil sends it `Invoke`,
+    which opens its window or shows another file in it, and `Close`
+    (`quicklook_message`). Not `Toggle`, which closes it if it shows that
+    file, nor `Switch`, which does nothing until it's open, and would take
+    the place of an `Invoke` it didn't get to yet, as any message does:
+    so holding `j` shows only the last one. What Koil has it show is in
+    `QUICKLOOK`, one for every window of Koil's, as the panel is on macOS.
+    Its pipe only listens, so whether it's open, which its own button and
+    keys can close, is whether its process (the pipe's server's) has a
+    visible window titled `QuickLook…` (`quicklook_visible`), asked only
+    while Koil has it open, or whether it's opening: for 5 s
+    (`QUICKLOOK_OPENS`), as it doesn't show some files, by its settings,
+    and until it showed once, which a thread waits for
+    (`await_quicklook_window`): without it, closing it there before Koil
+    asked left it "opening", and the next `j` opened it again. A window
+    pinned in it ("Prevent closing") stays, and counts as open: the cursor
+    then opens another. Its own key hook takes Space, Esc and the arrows
+    only in Explorer and its own window, so it doesn't see Koil's. A click
+    on Koil puts Koil over it, unless its "Stay on top" is on. As Koil
+    quits, it's closed (the end of `run`: by `aboutToQuit`, the last
+    window's QML was gone, and it stayed). Tried with the Store's 4.6.0
+    running, posting keys to Koil's window: following, all three ways to
+    close it, its own button, and quitting. Starting it was tried only with
+    a stand-in that had the mutex and listened 4 s later (and, before it
+    followed, with the Store's); `/autorun` is untried.
 - **Update** (`updateListing`): koil reads the entries with the settings they
   were shown with, then takes vim's `:set hidden/gitignore/regex`, then opens
   the Enter/`-` target, else the path field's path if it changed (like

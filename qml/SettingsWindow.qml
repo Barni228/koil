@@ -31,7 +31,7 @@ Window {
     // The saved settings: fontSize, fontFamily, number, relativeNumber,
     // syntax, wrap, visualWhitespace, colorScheme, dirsFirst, previewWidth,
     // autoSave, confirmChanges, startDir, shell, shellEnvironment,
-    // shellTerminal.
+    // shellTerminal, previewer.
     required property var settings
     required property Theme theme
     // main.qml's Document, for the folder picked (a var, so this file needs
@@ -53,6 +53,12 @@ Window {
         { label: qsTr("Always"), value: "always" },
         { label: qsTr("When deleting"), value: "deleting" },
         { label: qsTr("Never"), value: "never" }
+    ]
+    // Which app Space P tries first on Windows.
+    readonly property var previewers: [
+        { label: qsTr("Automatic"), value: "auto" },
+        { label: qsTr("Peek"), value: "peek" },
+        { label: qsTr("QuickLook"), value: "quicklook" }
     ]
 
     // The shortcut of "Open in Koil", the macOS service (see
@@ -174,7 +180,8 @@ Window {
             startDir: "",
             shell: "",
             shellEnvironment: false,
-            shellTerminal: true
+            shellTerminal: true,
+            previewer: "auto"
         };
     }
     // Whether the saved setting `key` isn't its default.
@@ -791,6 +798,22 @@ Window {
                 Reset {
                     visible: !win.app.web
                     key: "previewWidth"
+                }
+
+                // Only on Windows, where it's one of two other apps.
+                SettingLabel {
+                    visible: win.app.hasPreviewer
+                    text: qsTr("Quick Look app")
+                    about: qsTr("The app `Space P` shows an entry in, if it's installed, else the other one. Automatic is QuickLook if it's running, else PowerToys' Peek if it's enabled and PowerToys is running, else QuickLook. QuickLook follows the cursor, and Peek takes the keys. `:set previewer` changes it until Koil quits.")
+                }
+                Choice {
+                    visible: win.app.hasPreviewer
+                    key: "previewer"
+                    options: win.previewers
+                }
+                Reset {
+                    visible: win.app.hasPreviewer
+                    key: "previewer"
                 }
 
                 SettingLabel {
