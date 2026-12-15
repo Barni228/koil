@@ -510,6 +510,16 @@ fn test_parse_not_an_id() {
         "The icon hides `Poppy`, which isn't an ID"
     );
     assert_eq!(parsed.entries.len(), 1);
+    // An entry yanked in a zip.
+    let hidden = [Hidden {
+        at: 0,
+        icon: "\u{f016}".into(),
+        text: "zip:~/a.zip/b.txt".into(),
+    }];
+    assert_eq!(
+        parse("\u{f016}  b.txt", &hidden).problems[0].message,
+        "Koil can't copy this out of its zip"
+    );
 }
 
 #[test]

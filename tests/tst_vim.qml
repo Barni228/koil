@@ -9633,6 +9633,56 @@ TestCase {
         compare(pane.details.length, 0);
     }
 
+    // A text that can't be changed (what a zip has): nothing changes it,
+    // which the status line says, and what only moves or yanks works.
+    function test_locked() {
+        const text = "one (two)\nthree\nfour 5";
+        load(text);
+        keys("yw");
+        vim.locked = "it's in a zip";
+        const refused = "E21: Can't change this: it's in a zip";
+        for (const k of ["x", "dd", "dw", "d/", "D", "cw", "cc", "i", "A", "o", "O", "R",
+            "s", "p", "P", "J", "gJ", "~", "rX", "g~w", "gUU", ">>", "<<", "==", "jjw<C-a>", "ysiw)", "ds)", "cs)]", ".", "@:",
+            "vd", "Vjd", "vjc", "vU", "v>", "Vp", "vS)", "<C-v>jI", "<C-v>jd", ":d<CR>", ":1,2d<CR>", ":s/one/two/<CR>",
+            ":%s/e/E/gc<CR>", ":%s/e/E/g<CR>", ":g/o/d<CR>", ":norm x<CR>"]) {
+            keys("gg");
+            vim.message = "";
+            keys(k);
+            compare(vim.editor.text, text, k);
+            compare([vim.mode, vim.commandLine, vim.pendingKeys, vim.confirming], ["normal", "", "", null], k);
+            // Nothing to repeat: not a change either.
+            if (![".", "@:"].includes(k))
+                compare(vim.message, refused, k);
+        }
+        // Nor does what isn't typed: a menu, the find bar, a filter.
+        vim.externalEdit(() => vim.replaceRange(0, 3, "X"));
+        vim.replaceRange(0, 3, "X");
+        vim.filterLines(1, 2, "X\n", null);
+        compare(vim.editor.text, text);
+        // A :s typed doesn't show what it would do, only its matches.
+        keys("gg:%s/e/E/g");
+        compare(vim.editor.text, text);
+        keys("<Esc>");
+        compare(vim.editor.text, text);
+        // Moving, searching, counting, visual mode, yanking and scrolling.
+        vim.message = "";
+        keys("gg/three<CR>");
+        compare(vim.cursor, 10);
+        keys("Vy");
+        compare(vim.registers["\""].text, "three\n");
+        keys("v<C-e>zl<Esc>yyw");
+        compare([vim.cursor, vim.mode], [16, "normal"]);
+        compare(vim.message.startsWith("E21"), false);
+        keys(":%s/e//gn<CR>");
+        compare(vim.message, "3 matches on 2 lines");
+        // Unlocked, it's as any other, with nothing to undo.
+        vim.locked = "";
+        keys("ggx");
+        compare(vim.editor.text, text.slice(1));
+        keys("uu");
+        compare(vim.editor.text, text);
+    }
+
     // A key typed in normal mode with nothing typed before it goes to
     // keyFilter first (main.qml's, where Space closes Quick Look), which
     // can take it; not one after another key (d Space deletes), nor one

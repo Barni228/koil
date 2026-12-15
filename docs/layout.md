@@ -70,6 +70,10 @@
   URLs and use a temp dir, and `KOIL_TEST_SHARE`, if set.
 - `src/work.rs`: what may take long, on a thread of its own while the
   window draws (`run`, see Waiting).
+- `src/archive.rs`: what a zip has, from its index (`Archive`), and what
+  Koil shows at a place in it (`view`, see Zips), for `Document`'s
+  `openZip` and the preview pane. Its tests (`src/archive/tests.rs`) make
+  zips in a temp dir.
 - `src/preview.rs`: what the preview pane shows of a path (`read`, see
   Preview): a text file's first lines, a folder's entries as its listing
   would have them, what a zip has (`archive`), or that its picture shows

@@ -55,6 +55,10 @@ pub enum Severity {
     Error,
 }
 
+/// What an icon hides for an entry in a zip (see archive.rs), before where
+/// it is (`~/a.zip/src/main.rs`): it's no ID of an entry on disk.
+pub const IN_ZIP: &str = "zip:";
+
 /// A warning or an error about a line of the listing.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Problem {
@@ -774,11 +778,12 @@ pub fn parse(text: &str, hidden: &[Hidden]) -> Parsed {
             Some(h) => match h.text.parse() {
                 Ok(id) => (Some(Id(id)), &rest[h.icon.len()..]),
                 Err(_) => {
-                    parsed.problem(
-                        i,
-                        0,
-                        format!("The icon hides `{}`, which isn't an ID", h.text),
-                    );
+                    let why = match h.text.strip_prefix(IN_ZIP) {
+                        // Not where in which: a long path left no room for why.
+                        Some(_) => "Koil can't copy this out of its zip".into(),
+                        None => format!("The icon hides `{}`, which isn't an ID", h.text),
+                    };
+                    parsed.problem(i, 0, why);
                     continue;
                 }
             },

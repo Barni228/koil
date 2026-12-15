@@ -237,6 +237,10 @@ QtObject {
     // (lineHistory.length for `typed`), what the line was before, and the
     // text put in, so a line edited since starts over.
     property var lineBrowse: null
+    // Why the text can't be changed (what a zip has: "it's in a zip"), or
+    // "" if it can, as vim's 'nomodifiable' (see refusesChange). Moving,
+    // searching, yanking and visual mode work as ever.
+    property string locked: ""
     // Koil's listing: each line starts with a prefix, its entry's icon
     // and two spaces, or three spaces on a line that has none, which the
     // cursor never goes into (see Prefixes). A line without one is plain.
@@ -1046,6 +1050,8 @@ QtObject {
     // Runs an edit made outside vim (e.g. from a menu) as its own undo step,
     // on the text without the find bar's preview.
     function externalEdit(fn) {
+        if (refusesChange())
+            return;
         interrupt();
         endReplacements();
         commitChange();
@@ -2181,6 +2187,27 @@ QtObject {
         return cmd.op ? !["y", "!", "g!", "g/"].includes(cmd.op) : changeActions.includes(cmd.action);
     }
 
+    // Whether the text can't be changed (see locked), which the status line
+    // then says: for what would change it, before it does anything.
+    // replaceRange, which every edit goes through, asks too, so one that
+    // doesn't changes nothing either.
+    function refusesChange() {
+        if (locked)
+            showError("E21: Can't change this: " + locked);
+        return locked !== "";
+    }
+
+    // Whether `cmd` would change the text, for a locked one: in visual mode,
+    // isChange takes marking lines and scrolling for changes, which make
+    // none.
+    function wouldChange(cmd) {
+        if (isVisual)
+            return isChange(cmd) && !["m", "<C-e>", "<C-y>"].concat(sideScrolls).includes(cmd.action);
+        if (marked.length && markedActions.includes(cmd.action))
+            return !["y", "Y", ":", "!", "g!", "g/", "@", "Q"].includes(cmd.action);
+        return isChange(cmd);
+    }
+
     function execute(cmd) {
         // Shortcuts and macros that run only each other, with no command
         // between (s running ys, which runs s; qa@aq), fail rather than run
@@ -2195,6 +2222,12 @@ QtObject {
         }
         if (cmd.shortcut) {
             runKeys(macroKeys(cmd.shortcut.macro), Math.max(cmd.count, 1), cmd.shortcut.label);
+            return;
+        }
+        if (locked && wouldChange(cmd)) {
+            refusesChange();
+            if (isVisual)
+                leaveVisual();
             return;
         }
         // A tag to put in is asked for first, then the command runs with it.
@@ -2883,6 +2916,8 @@ QtObject {
     // ---- Insert and replace mode ------------------------------------------
 
     function startInsert(count, pos, openLine) {
+        if (refusesChange())
+            return;
         beginChange();
         setMode("insert");
         setCursor(prefixEmptyLine(pos));
@@ -4568,6 +4603,8 @@ QtObject {
             showError("E939: Positive count required");
             return;
         }
+        if (refusesChange())
+            return;
         const t = bufferText(), n = Txt.countLines(t);
         let lines = r.lines;
         if (!lines || count) {
@@ -5485,6 +5522,8 @@ QtObject {
 
     // `entries` are the hidden-text entries for `text`, if it has any.
     function replaceRange(start, end, text, entries) {
+        if (refusesChange())
+            return;
         // A space is as long as a line break, so positions stay right.
         if (singleLine)
             text = text.replace(new RegExp("[\\r\\n\\u2028\\u2029]", "g"), " ");
@@ -7934,6 +7973,8 @@ QtObject {
     // order: marked ones), only those, as if they were together: the text
     // goes where the first one is, and the others go.
     function filterLines(first, last, text, lines) {
+        if (refusesChange())
+            return;
         batched(() => {
             beginChange();
             const t = bufferText();
@@ -8450,6 +8491,8 @@ QtObject {
             }
             return;
         }
+        if (refusesChange())
+            return;
         const textFor = f => Txt.substitution(replacement, f.match);
         if (s.flags.includes("c")) {
             // :g's keys go on with its next line, so nothing would answer.
@@ -8628,8 +8671,9 @@ QtObject {
             return null;
         const next = found.findIndex(f => f.start >= cursor);
         const target = next < 0 ? 0 : next;
-        // With c, which of them it replaces is up to the answers.
-        if (s.replacement === null || /[nc]/.test(s.flags))
+        // With c, which of them it replaces is up to the answers. None of a
+        // text that can't be changed.
+        if (s.replacement === null || /[nc]/.test(s.flags) || locked)
             return { spans: found.map(f => ({ start: f.start, end: f.end })), target: target, before: null };
         return previewed(t, found, target, f => Txt.substitution(s.replacement, f.match));
     }
@@ -8693,7 +8737,7 @@ QtObject {
     // batch, so the editor gets one edit. Not while the command line is
     // open, whose :s has the preview.
     function previewReplacements(found, textFor) {
-        if (!found.length || commandLine !== "" || substitution)
+        if (!found.length || commandLine !== "" || substitution || locked)
             return;
         batched(() => {
             const next = found.findIndex(f => f.start >= cursor);

@@ -393,6 +393,8 @@ FocusScope {
     // Replaces the match at the cursor and moves to the next one. When the
     // cursor isn't at a match, only moves to the next one, as in VS Code.
     function replaceOne() {
+        if (vim.refusesChange())
+            return;
         findField.remember();
         replaceField.remember();
         unpreviewed(() => {
@@ -424,6 +426,8 @@ FocusScope {
     // Replaces every match, as one edit and one undo step. Hidden text
     // between the matches stays hidden.
     function replaceAll() {
+        if (vim.refusesChange())
+            return;
         findField.remember();
         replaceField.remember();
         unpreviewed(() => {

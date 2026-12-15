@@ -299,6 +299,49 @@
   isn't colored as the old text first. What colors cost is Qt's layout,
   which splits lines where the colors change: a 105,000-line file opened
   in 4.4 s rather than 3.5 (the Rust took 60 ms of that).
+- **Zips** (archive.rs, `showZip` in main.qml; `:h zips`): opening a zip
+  (Enter, `:e`, File > Open, a drop, the command line: `readFile` and
+  `openFileOrZip`), which was an error, as it isn't text, shows what it
+  has as a folder that can't be changed, without unpacking it. Which is
+  one is told by how it starts, not its name (`is_zip`), so a `.jar` or a
+  `.mcpack` is, but not documents and drawings that are zips inside
+  (`DOCUMENTS`: a `.docx`), which nobody opens as one, as in the preview
+  pane, which reads them with the same code (see Preview).
+  - It's a file to the rest of Koil: `filePath` is the zip's, so `Space
+    r`, `Space o`, `K` and a `%` in `:!` are about the zip, its changes on
+    disk are watched (`checkFile`, which shows it again, where it was if
+    that's still there, else its top), and from its top `-` goes back to
+    the listing, as `[` does from anywhere in it. `zip` (main.qml) says
+    what's shown of it: `at`, a folder's path in it (with a `/` after it)
+    or a file's. Not koil-core's: its listing is of dirs on disk, whose
+    entries have IDs and are changed, and here neither is so.
+  - A folder in it looks like the listing (Editor's `listing`,
+    `linePrefixes`), by the listing's order of names, dirs first as `:set
+    dirsfirst` says, but always all of it, also hidden entries, as `g.`
+    isn't a key here. Over it, where the path field is, `zipBar` has where
+    it is (`~/a.zip/src/`) and "Read-only"; not a field, as koil opens no
+    path in a zip. Each folder keeps where its cursor was (`zip.spots`),
+    and `-` goes to the one it came from (`leaveInZip`).
+  - The zip is read again for each, from its index, so nothing is kept
+    that could be stale; one file is unpacked into memory to be shown, up
+    to 100 MB (`BIGGEST`), as a small zip can have one of any size. A zip
+    in it is a folder too (a `.mcaddon` has `.mcpack`s), read from memory,
+    up to 8 deep. What isn't text can't be shown, as outside a zip; one
+    with a password, or packed in a way the `zip` crate's features here
+    don't have (only deflate), says so. Reading is on the GUI thread, as a
+    file's is.
+  - `vim.locked` ("it's in a zip") keeps the text as it is: what would
+    change it is E21 before it does anything (`refusesChange`, in
+    `execute`, `startInsert`, `externalEdit`, `:s`, `:d`, a filter before
+    its command runs), and `replaceRange`, which every edit goes through,
+    refuses too. Moving, searching, marking, yanking and visual mode work.
+    Not while vim edits the command-line window over it.
+  - An entry's icon hides where it is (`listing::IN_ZIP`, `zip:`, and its
+    path), not an ID, so a line yanked there and pasted in a listing is an
+    error that says Koil can't copy it out, where without it, it would
+    have created an empty file of that name. Copying out so would need
+    koil-core to create a file from bytes. `:sav` in a file in a zip saves
+    it elsewhere, and shows that one.
 - **Links** (link.rs, `openLink` in main.qml): in a file or the
   scratchpad, gf (vim's `linkRequested`) opens the link under the cursor
   in Koil, as a drop does (`openDropped`: a dir is listed, a file opened,

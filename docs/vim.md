@@ -321,6 +321,9 @@
   The cursors move past the edits (`movedPast`: in a replaced line, as far
   in as they were). With `undoable` (an answer to a question), it's a
   change like any other.
+- **Locked text** (`locked`, why it can't be changed, or ""): as vim's
+  `nomodifiable`, for what a zip has (see Zips). `refusesChange` says so in
+  the status line.
 - **Hidden text**: an icon (any one character; in the listing, a file's
   icon, hiding its ID) can hide some text. The document holds the plain
   icon, and `vim.hidden` keeps the text as `{ at, icon, text }` entries

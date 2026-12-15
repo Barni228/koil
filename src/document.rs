@@ -12,7 +12,7 @@ use serde_json::json;
 use crate::convert::{Coalesced, path_string, to_json};
 #[cfg(target_os = "macos")]
 use crate::install;
-use crate::{cli, ffi, listing, remote, web};
+use crate::{archive, cli, ffi, listing, remote, web};
 
 /// Files the editor opens and saves, and the path on the command line.
 #[cxx_qt::bridge]
@@ -137,6 +137,22 @@ pub mod qobject {
         /// which `save_file` then writes back the same way.
         #[qinvokable]
         fn open_file(self: Pin<&mut Document>, path: &QString) -> QString;
+
+        /// Whether the file `path` is a zip that Koil shows as a folder (see
+        /// `open_zip`), rather than one that's a document.
+        #[qinvokable]
+        fn is_zip(self: &Document, path: &QString) -> bool;
+
+        /// What's at `at` in the zip `path` (see `archive::View`), as JSON,
+        /// a folder's entries with `dirs_first` as `:set dirsfirst`; or else
+        /// `{ error }`, why it can't be read.
+        #[qinvokable]
+        fn open_zip(
+            self: Pin<&mut Document>,
+            path: &QString,
+            at: &QString,
+            dirs_first: bool,
+        ) -> QString;
 
         /// Has `file_opened` emitted from now on, here rather than by
         /// another window's Document (see main.qml's `onActiveChanged`).
@@ -411,6 +427,31 @@ impl qobject::Document {
                 QString::default()
             }
             Err(message) => QString::from(message.as_str()),
+        }
+    }
+
+    fn is_zip(&self, path: &QString) -> bool {
+        archive::is_zip_file(Path::new(&path.to_string()))
+    }
+
+    fn open_zip(
+        mut self: Pin<&mut Self>,
+        path: &QString,
+        at: &QString,
+        dirs_first: bool,
+    ) -> QString {
+        let file = PathBuf::from(path.to_string());
+        // Before it's read: a change after it is one.
+        let stamp = Stamp::of(&file);
+        match archive::view(&file, &at.to_string(), dirs_first) {
+            Ok((view, encoding)) => {
+                let mut rust = self.as_mut().rust_mut();
+                // Save As writes a file's text as it was stored.
+                rust.encoding = encoding;
+                rust.known = Some((file, stamp));
+                to_json(&view)
+            }
+            Err(error) => to_json(&json!({ "error": error })),
         }
     }
 
@@ -893,7 +934,7 @@ fn read_small(path: &str) -> Result<String, String> {
 /// The text in `bytes` and how it's stored there: UTF-8, or UTF-16 after a
 /// BOM (without one, UTF-16 can't be told from other bytes). None if it's
 /// neither, like a picture.
-fn decode(mut bytes: Vec<u8>) -> Option<(String, Encoding)> {
+pub(crate) fn decode(mut bytes: Vec<u8>) -> Option<(String, Encoding)> {
     let encoding = Encoding::take(&mut bytes);
     let text = match encoding.unit() {
         None => String::from_utf8(bytes).ok()?,

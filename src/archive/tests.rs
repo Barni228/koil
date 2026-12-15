@@ -1,0 +1,172 @@
+use std::fs;
+use std::io::Write;
+
+use super::*;
+
+/// A zip with `files`: their names, a folder's with a `/` after it, and
+/// what they have.
+fn zip_of(files: &[(&str, &[u8])]) -> Vec<u8> {
+    let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
+    let options = zip::write::SimpleFileOptions::default();
+    for (name, bytes) in files {
+        zip.start_file(*name, options).unwrap();
+        zip.write_all(bytes).unwrap();
+    }
+    zip.finish().unwrap().into_inner()
+}
+
+/// What Koil shows at `at` in a zip with `files`.
+fn view_of(files: &[(&str, &[u8])], at: &str) -> Result<(View, Encoding), String> {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("a.zip");
+    fs::write(&path, zip_of(files)).unwrap();
+    view(&path, at, true)
+}
+
+#[test]
+fn zips_told_apart() {
+    let zip = zip_of(&[("a", b"")]);
+    assert!(is_zip("a.zip", &zip));
+    assert!(is_zip("a.mcpack", &zip));
+    assert!(is_zip("noext", &zip));
+    assert!(is_zip("a.zip", &zip_of(&[])));
+    assert!(!is_zip("a.DOCX", &zip));
+    assert!(!is_zip("a.zip", b"text"));
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("a.jar");
+    assert!(!is_zip_file(&path));
+    fs::write(&path, &zip).unwrap();
+    assert!(is_zip_file(&path));
+    assert!(!is_zip_file(dir.path()));
+}
+
+#[test]
+fn folders() {
+    let files: &[(&str, &[u8])] = &[
+        ("b.txt", b"hi"),
+        ("src/main.rs", b""),
+        ("src/a/b.rs", b""),
+        (".hidden", b""),
+        ("empty/", b""),
+        ("__MACOSX/._b.txt", b""),
+    ];
+    // As a listing: dirs first, also one only in its files' paths, once.
+    let (top, _) = view_of(files, "").unwrap();
+    assert!(top.dir);
+    assert_eq!(top.names, ["empty/", "src/", ".hidden", "b.txt"]);
+    let lines: Vec<&str> = top.text.lines().collect();
+    assert_eq!(lines.len(), 4);
+    for (line, name) in lines.iter().zip(&top.names) {
+        let (icon, shown) = line.split_once("  ").unwrap();
+        assert_eq!(shown, name);
+        assert!(top.colors.contains_key(icon));
+    }
+    // Each icon hides where its entry is, from where it is in the text.
+    let units: Vec<u16> = top.text.encode_utf16().collect();
+    for (hidden, name) in top.hidden.iter().zip(&top.names) {
+        let icon: Vec<u16> = hidden.icon.encode_utf16().collect();
+        assert!(units[hidden.at..].starts_with(&icon));
+        assert!(hidden.text.starts_with("zip:"), "{}", hidden.text);
+        assert!(hidden.text.ends_with(&format!("/a.zip/{name}")));
+    }
+    let (src, _) = view_of(files, "src/").unwrap();
+    assert_eq!(
+        (src.at.as_str(), src.names),
+        ("src/", vec!["a/".into(), "main.rs".into()])
+    );
+    assert!(src.hidden[1].text.ends_with("/a.zip/src/main.rs"));
+    let (empty, _) = view_of(files, "empty/").unwrap();
+    assert_eq!((empty.text.as_str(), empty.names.len()), ("", 0));
+    let gone = view_of(files, "gone/").unwrap_err();
+    assert_eq!(gone, "Can't open `gone`: it isn't in the zip any more");
+}
+
+#[test]
+fn files() {
+    let files: &[(&str, &[u8])] = &[
+        ("src/main.rs", b"fn main() {}\n"),
+        ("bom.txt", b"\xef\xbb\xbfhi"),
+        ("a.png", b"\x89PNG\r\n\x1a\n"),
+        ("big.txt", &[b'x'; 200_000]),
+    ];
+    let (main, encoding) = view_of(files, "src/main.rs").unwrap();
+    assert_eq!((main.dir, main.text.as_str()), (false, "fn main() {}\n"));
+    assert_eq!(
+        (main.at.as_str(), encoding),
+        ("src/main.rs", Encoding::Utf8)
+    );
+    let (bom, encoding) = view_of(files, "bom.txt").unwrap();
+    assert_eq!((bom.text.as_str(), encoding), ("hi", Encoding::Utf8Bom));
+    assert_eq!(
+        view_of(files, "a.png").unwrap_err(),
+        "Can't open `a.png`: it isn't UTF-8 text"
+    );
+    // Small in the zip, but not unpacked.
+    assert_eq!(
+        view_of(files, "big.txt").unwrap_err(),
+        "Can't open `big.txt`: it's 200 KB, and Koil reads up to 100 KB from a zip"
+    );
+}
+
+/// A zip in a zip (a .mcaddon has .mcpacks) is a folder in it.
+#[test]
+fn zips_in_zips() {
+    let deepest = zip_of(&[("c.txt", b"deep")]);
+    let inner = zip_of(&[("scripts/a.js", b"let a"), ("more.zip", &deepest)]);
+    let files: &[(&str, &[u8])] = &[
+        ("packs/b.mcpack", &inner),
+        ("broken.zip", b"PK\x03\x04 not one"),
+        ("text.zip", b"hi"),
+    ];
+    let (pack, _) = view_of(files, "packs/b.mcpack").unwrap();
+    assert!(pack.dir);
+    assert_eq!(pack.at, "packs/b.mcpack/");
+    assert_eq!(pack.names, ["scripts/", "more.zip"]);
+    assert!(
+        pack.hidden[0]
+            .text
+            .ends_with("/a.zip/packs/b.mcpack/scripts/")
+    );
+    let (script, _) = view_of(files, "packs/b.mcpack/scripts/a.js").unwrap();
+    assert_eq!(script.text, "let a");
+    let (deep, _) = view_of(files, "packs/b.mcpack/more.zip/c.txt").unwrap();
+    assert_eq!(deep.text, "deep");
+    assert!(
+        view_of(files, "broken.zip")
+            .unwrap_err()
+            .starts_with("Can't open `broken.zip`: ")
+    );
+    // By what it has, not its name.
+    assert_eq!(view_of(files, "text.zip").unwrap().0.text, "hi");
+}
+
+#[test]
+fn not_a_zip() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("a.zip");
+    fs::write(&path, "PK\x03\x04").unwrap();
+    assert!(
+        view(&path, "", true)
+            .unwrap_err()
+            .starts_with("Can't open `a.zip`: ")
+    );
+    fs::remove_file(&path).unwrap();
+    assert!(
+        view(&path, "", true)
+            .unwrap_err()
+            .starts_with("Can't open `a.zip`: ")
+    );
+}
+
+#[test]
+fn visible_names() {
+    assert_eq!(visible("a\nb\u{202e}c é"), "a\u{fffd}b\u{fffd}c é");
+    // The name itself is kept, to open it by.
+    let (odd, _) = view_of(&[("a\nb.txt", b"hi")], "").unwrap();
+    assert_eq!(odd.names, ["a\nb.txt"]);
+    assert!(odd.text.ends_with("a\u{fffd}b.txt"));
+    assert_eq!(
+        view_of(&[("a\nb.txt", b"hi")], "a\nb.txt").unwrap().0.text,
+        "hi"
+    );
+}

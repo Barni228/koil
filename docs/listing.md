@@ -482,7 +482,8 @@
     each its icon, two spaces and its name (`listing::icon`, `slashed`),
     colored as the listing (`setListingColors`), and under them how many
     it has ("1,234 items"). Empty, it says so. A link to one is one.
-  - A zip (`Kind::Archive`, `archive`), by how it starts rather than its
+  - A zip (`Kind::Archive`, `archive`, with archive.rs, as Enter on it
+    opens it: see Zips), by how it starts rather than its
     name, so a `.jar` or a `.mcpack` too: its entries as a folder's, with
     the listing's dirs first, read from its index alone (the `zip` crate,
     which the web's export has anyway), so nothing is unpacked, however
@@ -491,8 +492,8 @@
     line under them says, as before each name, a long one left no room
     for the names: "22 files, 268 MB unpacked, in app/". All of them, also
     hidden ones, but not macOS's `__MACOSX/`. A name is shown on one
-    line, what can't be seen in it as `\u{fffd}` (`printable`). Not a
-    document or a drawing that is a zip inside (`ZIPPED`: a `.docx`, an
+    line, what can't be seen in it as `\u{fffd}` (`visible`). Not a
+    document or a drawing that is a zip inside (`DOCUMENTS`: a `.docx`, an
     `.epub`), which nobody opens as one: its picture, or else its details,
     as one that's broken. Other archives have their details: 7z and RAR
     would each need a reader of its own, and a tar has no index, so a

@@ -4,15 +4,16 @@
 //! that the file's picture shows it (the system's thumbnail, see
 //! `useThumbnails` in native.h), and if it has none, its details.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::HashMap;
 use std::fs::{File, Metadata};
-use std::io::{self, BufReader, Read};
+use std::io::{self, Read};
 use std::path::Path;
 use std::time::SystemTime;
 
 use koil_core::{Koil, Settings};
 use serde::{Deserialize, Serialize};
 
+use crate::archive::{Archive, is_zip, visible};
 use crate::document::Encoding;
 use crate::{info, listing};
 
@@ -31,14 +32,6 @@ const COLUMNS: usize = 500;
 /// picture: a drawing (SVG), a document (RTF), PostScript, and a PDF that
 /// isn't compressed.
 const PICTURES: &[&str] = &["svg", "rtf", "pdf", "eps", "ps", "ai"];
-/// The extensions of files that are zips but that nobody opens as one:
-/// documents and drawings, shown by their picture, or else their details.
-/// Any other zip (a `.jar`, a `.mcpack`) is shown by what's in it.
-const ZIPPED: &[&str] = &[
-    "docx", "docm", "dotx", "dotm", "xlsx", "xlsm", "xlsb", "xltx", "xltm", "pptx", "pptm", "potx",
-    "potm", "ppsx", "ppsm", "vsdx", "xps", "oxps", "odt", "ods", "odp", "odg", "ott", "ots", "otp",
-    "epub", "pages", "numbers", "key", "sketch", "fig", "kra", "ora", "usdz", "3mf",
-];
 /// How many characters of a detail are given at most.
 const DETAIL: usize = 200;
 
@@ -152,7 +145,8 @@ pub fn read(
         Ok(start) => start,
         Err(err) => return unreadable(&err),
     };
-    let zip = is_zip(&bytes) && !has_extension(path, ZIPPED);
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    let zip = is_zip(&name, &bytes);
     if let Some(text) = decode(bytes, whole) {
         return Preview {
             kind: Kind::Text,
@@ -165,7 +159,6 @@ pub fn read(
     if zip && let Some(preview) = archive(path, settings) {
         return preview;
     }
-    let name = path.file_name().unwrap_or_default().to_string_lossy();
     let (icon, colors) = listing::icon(&name);
     Preview {
         kind: Kind::Picture,
@@ -278,53 +271,16 @@ fn folder(path: &Path, settings: &Settings) -> Preview {
     preview
 }
 
-/// Whether a file that starts with `bytes` is a zip: with a file in it, or
-/// an empty one.
-fn is_zip(bytes: &[u8]) -> bool {
-    bytes.starts_with(b"PK\x03\x04") || bytes.starts_with(b"PK\x05\x06")
-}
-
-/// What the zip at `path` has, as a folder's listing would have it, from
-/// its index alone, so without unpacking anything: the entries at its top,
-/// or if that's only a dir, as many zips have, those in it (the summary says
-/// which: before each name, a long one left no room for the name), all of
-/// them, also hidden ones. None if it can't be read.
+/// What the zip at `path` has, as a folder's listing would have it (see
+/// archive.rs): the entries at its top, or if that's only a dir, as many
+/// zips have, those in it (the summary says which: before each name, a long
+/// one left no room for the name), all of them, also hidden ones. None if
+/// it can't be read.
 fn archive(path: &Path, settings: &Settings) -> Option<Preview> {
-    let zip = zip::ZipArchive::new(BufReader::new(File::open(path).ok()?)).ok()?;
-    let index = zip.metadata();
-    let (mut files, mut bytes) = (0u64, 0u64);
-    let mut names = Vec::new();
-    for entry in (0..index.len()).filter_map(|i| index.entry(i).ok()) {
-        let Ok(name) = entry.name() else { continue };
-        // Some zips made on Windows have `\`.
-        let name = name.replace('\\', "/");
-        let name = name.trim_start_matches("./").trim_start_matches('/');
-        // Where macOS keeps what a zip can't have of its files.
-        if name.is_empty() || name.starts_with("__MACOSX/") {
-            continue;
-        }
-        if !name.ends_with('/') {
-            files += 1;
-            bytes = bytes.saturating_add(entry.size());
-        }
-        names.push(name.to_string());
-    }
-    let mut dir = common_dir(&names);
-    // Only an empty dir in a dir: that one, not what isn't in it.
-    if names.iter().all(|name| name == dir) {
-        let parent = dir.trim_end_matches('/').rfind('/');
-        dir = &dir[..parent.map_or(0, |at| at + 1)];
-    }
-    // A dir is often there only in the paths of its files. A file sorts
-    // after the dirs, as `true` does after `false`.
-    let entries: BTreeSet<(bool, &str)> = (names.iter())
-        .filter_map(|name| name.strip_prefix(dir))
-        .filter(|rest| !rest.is_empty())
-        .map(|rest| match rest.find('/') {
-            Some(at) => (false, &rest[..=at]),
-            None => (settings.sort.dirs_first, rest),
-        })
-        .collect();
+    let zip = Archive::open(path).ok()?;
+    let (files, bytes) = zip.totals();
+    let dir = zip.common_dir();
+    let names = zip.list(dir, settings.sort.dirs_first);
     let mut summary = format!(
         "{} {}, {} unpacked",
         info::grouped(files),
@@ -332,31 +288,18 @@ fn archive(path: &Path, settings: &Settings) -> Option<Preview> {
         listing::show_size(bytes)
     );
     if !dir.is_empty() {
-        summary.push_str(&format!(", in {}", printable(dir)));
+        summary.push_str(&format!(", in {}", visible(dir)));
     }
     let mut preview = Preview {
         kind: Kind::Archive,
-        count: entries.len(),
+        count: names.len(),
         summary,
         ..Preview::default()
     };
-    for (_, name) in entries.iter().take(LINES) {
-        preview.push_entry(&printable(name));
+    for name in names.iter().take(LINES) {
+        preview.push_entry(&visible(name));
     }
     Some(preview)
-}
-
-/// The deepest dir all of `names` (paths, a dir's with a `/` after it) are
-/// in, with its `/`, or empty if that's none.
-fn common_dir(names: &[String]) -> &str {
-    let (Some(first), Some(last)) = (names.iter().min(), names.iter().max()) else {
-        return "";
-    };
-    // What the first and the last in order start with, all between do.
-    let pairs = first.bytes().zip(last.bytes());
-    let common = pairs.take_while(|(a, b)| a == b).count();
-    let end = first.as_bytes()[..common].iter().rposition(|&b| b == b'/');
-    &first[..end.map_or(0, |at| at + 1)]
 }
 
 /// What's known of the file at `path` (with `meta`), for the pane to show
@@ -430,18 +373,11 @@ fn kbps(bits: f64) -> String {
     }
 }
 
-/// `text` of a file's (a name in a zip, what a program says it is), on a
-/// line of its own: its first `DETAIL` characters, what can't be seen (a
-/// line break, a mark that turns text around) as `\u{fffd}`.
+/// `text` of a file's (its name, what a program says it is), on one line
+/// (see `visible`): its first `DETAIL` characters.
 fn printable(text: &str) -> String {
-    let hidden = |c: char| {
-        c.is_control()
-            || matches!(c, '\u{200e}' | '\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
-    };
-    let shown = |c| if hidden(c) { '\u{fffd}' } else { c };
-    let mut line: String = text.chars().take(DETAIL).map(shown).collect();
-    if text.chars().nth(DETAIL).is_some() {
-        line.push('…');
+    match text.char_indices().nth(DETAIL) {
+        Some((end, _)) => visible(&text[..end]) + "…",
+        None => visible(text),
     }
-    line
 }

@@ -21,10 +21,10 @@ the only record of why things are as they are. A section named elsewhere
 | `docs/listing.md` | The listing, Prefixes, Problems, The path field, Path history, Back and forward, Recent folders, Completion, Drives, Shares, Keys, Preview, Update, Colors, Clipboard, Big dirs, Paths that aren't Unicode |
 | `docs/apply.md` | Apply and undo, Undo history, Deleting for good, Waiting, Changes on disk, Quitting (both) |
 | `docs/sizes.md` | Info, Sorting, Dir sizes, Kept sizes, Stale sizes |
-| `docs/files.md` | Files, `:e`, Files changed on disk, Autosave, Scratchpad, Syntax, Links, Matching brackets |
+| `docs/files.md` | Files, `:e`, Files changed on disk, Autosave, Scratchpad, Zips, Syntax, Links, Matching brackets |
 | `docs/shell.md` | Shell commands, Terminal, Output box, Output register |
 | `docs/launch.md` | Command line, Running Koil, The koil command, Open in Koil, Open With, New windows |
-| `docs/vim.md` | Buffers, Vim, Macros, Unknown keys, Batches and runs, Word completion, Edits from outside, Hidden text |
+| `docs/vim.md` | Buffers, Vim, Macros, Unknown keys, Batches and runs, Word completion, Edits from outside, Locked text, Hidden text |
 | `docs/vim-commands.md` | Visual block, Multiple cursors, Matches, Multiple selections, Marked lines, Surround, Reindent, Guessed indent, Regular expressions, Substitute, Global, Command line colors, Long command lines, Command-line window, Command-line completion, Find bar |
 | `docs/shortcuts.md` | Shortcuts (both), Menus |
 | `docs/editor.md` | Overlays, Text layout, Long texts, Long lines, Measured lines, Wrapping, Line numbers, Whitespace in the selection, Warnings and errors, Notes after lines, Icon font, Fonts |
@@ -49,7 +49,8 @@ A line a file; `docs/layout.md` says what each has, by function.
   `install.rs` (the `koil` command), `instance.rs` (one Koil at a time:
   the command line's requests), `convert.rs` (JSON and paths for QML),
   `remote.rs` (shares), `work.rs` (what takes long, on a thread),
-  `preview.rs` (what the preview pane shows).
+  `preview.rs` (what the preview pane shows), `archive.rs` (what a zip
+  has, shown as a folder).
 - `src/koil.rs`, `document.rs`, `system.rs`: the QML elements `Koil`,
   `Document` and `System`.
 - `src/ffi.rs` + `cpp/native.{h,cpp}`: the C++ helpers (text layout,

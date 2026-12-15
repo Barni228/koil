@@ -163,6 +163,14 @@ ApplicationWindow {
     property var scratchState: null
     property bool scratchFromPath: false
     property var scratchFromFile: null
+    // While the file shown (`filePath`) is a zip, what's shown of it (see
+    // showZip), which can't be changed: { at, shown, dir, names, spots }:
+    // where in it (a folder's path in it, with a `/` after it, or empty for
+    // its top, or a file's), that as Koil shows it (`~/a.zip/src/`), whether
+    // it's a folder, the name on each line of one, and where the cursor was
+    // in those shown before, by their `at`. Null otherwise. Koil does with it what it does with a file: Space r shows
+    // the zip in Explorer, and `-` from its top goes back to the listing.
+    property var zip: null
     // A file's unsaved changes, or the listing's edits and changes that
     // aren't applied: only while the text isn't what it was (see
     // checkModified), so not once an edit is taken back (`a` typed and
@@ -380,7 +388,7 @@ ApplicationWindow {
     width: 900
     height: 650
     visible: true
-    title: (listing ? location : scratchpad ? "👻" : fileName) + (modified ? " •" : "") + " — Koil"
+    title: (listing ? location : scratchpad ? "👻" : zip ? fileName + "/" + zip.at : fileName) + (modified ? " •" : "") + " — Koil"
 
     // Finder's Open With, "Open in Koil" and `koil -e` go to the window the
     // user was in last (or the one opened last, as it opens). With the
@@ -459,10 +467,12 @@ ApplicationWindow {
     // Shows `text` as a new document, whose icons hide the texts in
     // `entries` (see Hidden text in Vim.qml). `path` is its file, if any:
     // before the text, which is colored as it goes in, by the comments the
-    // file's name says it can have (see Editor.filePath).
-    function load(text, entries, path) {
+    // file's name says it can have (see Editor.filePath). `inZip` is what's
+    // shown of it, if it's a zip (see `zip`).
+    function load(text, entries, path, inZip) {
         keepScratch();
         activate(editorView);
+        zip = inZip || null;
         filePath = path;
         editorView.setText(text);
         vim.reset(entries);
@@ -501,7 +511,7 @@ ApplicationWindow {
     // Works out `modified` after an edit. The scratchpad is never saved, so
     // there's nothing to ask about.
     function checkModified() {
-        if (!scratchpad)
+        if (!scratchpad && !zip)
             modified = listing && pendingChanges || isEdited();
     }
 
@@ -558,7 +568,8 @@ ApplicationWindow {
             unedited: unedited,
             modified: modified,
             openedFrom: openedFrom,
-            fileSpot: fileSpot
+            fileSpot: fileSpot,
+            zip: zip
         } : null;
         listing = false;
         problems = [];
@@ -646,7 +657,8 @@ ApplicationWindow {
     // history and view. What changed on disk meanwhile is then read again,
     // or asked about (see checkFile), as the file wasn't watched.
     function backToFile(file) {
-        load(file.text, [], file.path);
+        executableLines = []; // the scratchpad's
+        load(file.text, [], file.path, file.zip);
         unedited = file.unedited;
         modified = file.modified;
         openedFrom = file.openedFrom;
@@ -669,13 +681,99 @@ ApplicationWindow {
     // listing (see openedFrom), or says in the status line why it can't, as
     // vim does (a picture isn't text). Its copies that aren't made yet are
     // asked about first (see copyFirst).
+    // A zip isn't changed, so it needs none (see openFileOrZip).
     function readFile(path, from) {
-        copyFirst(path, () => {
+        const read = () => {
             openedFrom = from || "";
-            const error = doc.openFile(path);
+            const error = openFileOrZip(path);
             if (error)
                 vim.showError(error);
-        });
+        };
+        if (doc.isZip(path))
+            read();
+        else
+            copyFirst(path, read);
+    }
+
+    // Shows the file `path` (see loadFile), or if it's a zip, what it has
+    // (see showZip). Why it can't, or "".
+    function openFileOrZip(path) {
+        return doc.isZip(path) ? showZip(path, "") : doc.openFile(path);
+    }
+
+    // Shows what's at `at` (see `zip`) in the zip `path`, as if it was a
+    // folder that can't be changed, without unpacking it (see Zips in
+    // docs/files.md): a folder in it as the listing shows one, with the
+    // cursor on the entry `from`, or where it was when it was last shown, or
+    // a file's text. Like a file, it leaves the listing (whose edits Koil
+    // keeps, if they can be read). Why it can't, or "".
+    function showZip(path, at, from) {
+        const view = JSON.parse(doc.openZip(path, at, vim.dirsFirst));
+        if (view.error)
+            return view.error;
+        if (listing) {
+            if (!updateListing())
+                return vim.message;
+            fileSpot = listingSpot();
+            usedHere();
+        }
+        const f = editorView.flickable;
+        const spots = zip && filePath === path ? zip.spots : {};
+        if (zip && filePath === path)
+            spots[zip.at] = { cursor: vim.cursor, contentY: f.contentY };
+        listing = false;
+        problems = [];
+        // The listing's, and the scratchpad's: none here.
+        pendingLines = [];
+        executableLines = [];
+        iconColors = Object.assign({}, iconColors, view.colors);
+        load(view.text, view.hidden, path, { at: view.at, shown: view.shown, dir: view.dir, names: view.names,
+            spots: spots });
+        updatePathSyntax();
+        const spot = spots[view.at], line = from ? view.names.indexOf(from) : -1;
+        const t = editorView.textArea.latest.text;
+        if (spot && spot.cursor <= t.length) {
+            // Before vim's cursor, which then scrolls only if it's out of
+            // view.
+            f.contentY = Math.max(0, Math.min(spot.contentY, f.contentHeight + f.bottomMargin - f.height));
+            vim.jumpTo(spot.cursor);
+        }
+        if (view.dir && (line >= 0 || !spot))
+            vim.jumpTo(Txt.atColumn(t, Txt.lineToPos(t, Math.max(0, line) + 1), 0));
+        return "";
+    }
+
+    // Enter (or gf) on a line of a folder in a zip: shows that folder or
+    // file. False if the line has none (the zip is empty).
+    function openInZip() {
+        const name = zip.names[Txt.lineOf(editorView.textArea.latest.text, vim.cursor) - 1];
+        if (name === undefined)
+            return false;
+        const error = showZip(filePath, zip.at + name);
+        if (error)
+            vim.showError(error);
+        return true;
+    }
+
+    // `-` in a zip: `count` folders up in it, on the one it came from, or
+    // past its top, back to the listing, as from a file (see leaveFile).
+    function leaveInZip(count) {
+        let at = zip.at, from = "", up = Math.max(1, count || 1);
+        for (; up > 0 && at !== ""; up--) {
+            const parent = at.replace(/[^\/]*\/?$/, "");
+            from = at.slice(parent.length);
+            at = parent;
+        }
+        if (up > 0) {
+            leaveFile(false, up);
+            return;
+        }
+        // A zip in the zip is a file in its listing, without a `/`.
+        const error = showZip(filePath, at, from) || "";
+        if (!error && zip.names[Txt.lineOf(editorView.textArea.latest.text, vim.cursor) - 1] !== from)
+            showZip(filePath, at, from.replace(/\/$/, ""));
+        if (error)
+            vim.showError(error);
     }
 
     // Where `location` is on this computer: itself, unless it's a share
@@ -1314,7 +1412,7 @@ ApplicationWindow {
             hidden: () => vim.showHidden = !vim.showHidden,
             gitignore: () => vim.gitignore = !vim.gitignore,
             regex: () => vim.regex = !vim.regex,
-            back: () => leaveFile(false, count),
+            back: () => zip ? leaveInZip(count) : leaveFile(false, count),
             goBack: () => stepVisits(-Math.max(1, count)),
             goForward: () => stepVisits(Math.max(1, count)),
             leave: () => leaveFile(false),
@@ -1377,11 +1475,12 @@ ApplicationWindow {
         walkTo(up.open, up.from);
     }
 
-    // Enter in the listing: opens the dir or file on the cursor's line, and
-    // in the scratchpad, the entry pasted on it, as gf does. On a line
+    // Enter in the listing, or a folder in a zip: opens the dir or file on
+    // the cursor's line, and in the scratchpad, the entry pasted on it, as
+    // gf does. On a line
     // without an entry it's vim's Enter.
     function openLine(count) {
-        if (!(scratchpad ? openPasted() : openEntry()))
+        if (!(scratchpad ? openPasted() : zip ? openInZip() : openEntry()))
             vim.runMotion("<CR>", count);
     }
 
@@ -1444,6 +1543,14 @@ ApplicationWindow {
             else if (activeView === pathView)
                 openPath();
             else if (!openEntry())
+                vim.showError("No entry on this line");
+            return;
+        }
+        // In a folder of a zip's likewise, where gx opens the zip.
+        if (zip && zip.dir) {
+            if (external)
+                openInApp();
+            else if (!openInZip())
                 vim.showError("No entry on this line");
             return;
         }
@@ -1958,6 +2065,9 @@ ApplicationWindow {
         const cfile = /(^|[^\\])<cfile>/.test(command);
         const onLines = cfile || percent && listing;
         const filter = !!range && !onLines;
+        // Before it runs, as what it writes would go nowhere.
+        if (filter && !scratch && vim.refusesChange())
+            return;
         // A file's last line break ends its last line, as in vim: the empty
         // line after it isn't one to filter (:%!sort would sort it first).
         const end = Txt.countLines(t), past = l => l === end && t.endsWith("\n");
@@ -2201,7 +2311,9 @@ ApplicationWindow {
         const change = fileChange;
         fileChange = "";
         if (change === "gone") {
-            unedited = null;
+            // A zip's text isn't the user's, to save.
+            if (!zip)
+                unedited = null;
             checkModified();
             vim.showError("“" + fileName + "” isn't on disk any more");
         } else if (!modified) {
@@ -3226,6 +3338,15 @@ ApplicationWindow {
     // The status line then says `message`, if it isn't "", or else that
     // it was read again.
     function reloadFile(message) {
+        if (zip) {
+            // Its top, if where it was isn't in it any more.
+            const error = showZip(filePath, zip.at) && showZip(filePath, "");
+            if (error)
+                vim.showError(error);
+            else if (message !== "")
+                vim.showMessage(message ?? "“" + fileName + "” read again");
+            return;
+        }
         reloading = message ?? "“" + fileName + "” read again";
         const error = doc.openFile(filePath);
         reloading = null;
@@ -3250,6 +3371,13 @@ ApplicationWindow {
         }
         if (!filePath) {
             vim.showError("E32: No file name");
+            return;
+        }
+        if (zip) {
+            if (quit)
+                quitCommand(false, orQuit, false);
+            else
+                vim.showError("Koil can't change what's in a zip" + (zip.dir ? "" : ": `:sav` saves this file elsewhere"));
             return;
         }
         if (doc.saveFile(filePath, editorView.textArea.latest.text)) {
@@ -3300,7 +3428,9 @@ ApplicationWindow {
     // File > Save As…: Qt's dialog, but on the web (see openFile) `:sav `
     // is typed for a path on Koil's disk.
     function saveAs() {
-        if (web)
+        if (zip && zip.dir)
+            saveAsPath("");
+        else if (web)
             typeExCommand("sav ");
         else
             saveDialog.open();
@@ -3316,6 +3446,11 @@ ApplicationWindow {
         }
         copyFirst(path, () => {
             if (doc.saveFile(path, editorView.textArea.latest.text)) {
+                // A file of a zip's is now one on disk, whose dir `-` lists.
+                if (zip) {
+                    zip = null;
+                    openedFrom = "";
+                }
                 filePath = path;
                 markUnedited();
             }
@@ -3328,6 +3463,10 @@ ApplicationWindow {
     function saveAsPath(arg, force) {
         if (listing) {
             vim.showError("The listing is saved by applying its changes, not as a file");
+            return;
+        }
+        if (zip && zip.dir) {
+            vim.showError("Koil can't unpack a folder: open a file in it, and `:sav` saves that");
             return;
         }
         const path = koil.pathFrom(arg);
@@ -3873,7 +4012,10 @@ ApplicationWindow {
         wordSources: () => [(root.activeView === pathView ? editorView : pathView).textArea.latest?.text ?? "",
             root.scratchpad ? root.scratchFromFile?.text ?? "" : root.scratchText()]
         lineHistory: root.pathHistory
-        linePrefixes: root.listing && root.activeView === editorView
+        linePrefixes: (root.listing || root.zip !== null && root.zip.dir) && root.activeView === editorView
+        // What's in a zip can't be changed, but for what's written in the
+        // command-line window over it.
+        locked: root.zip && root.activeView === editorView ? "it's in a zip" : ""
         bangEntries: root.listing ? "%" : root.scratchpad ? "<cfile>" : ""
         clipboard: system
         regexEngine: system
@@ -3974,6 +4116,8 @@ ApplicationWindow {
             "-": "back",
             "[": "leave",
             "_": "scratch"
+        } : {}, root.zip && root.zip.dir ? {
+            "<CR>": "open"
         } : {}, root.filePath && root.hasQuickLook ? {
             " P": "quickLook"
         } : {}, root.filePath && root.web ? {
@@ -4163,6 +4307,48 @@ ApplicationWindow {
         }
     }
 
+    // Over what a zip has, where it is, where the listing has its path
+    // field: not one to edit, as koil opens no path in a zip, and nothing
+    // here can be changed.
+    Rectangle {
+        id: zipBar
+
+        visible: root.zip !== null
+        x: pathBar.x
+        y: pathBar.y
+        width: pathBar.width
+        height: pathBar.height
+        radius: pathBar.radius
+        color: theme.field
+        border.color: pathBar.border.color
+
+        Text {
+            anchors.left: parent.left
+            anchors.right: zipNote.left
+            anchors.leftMargin: 8 * theme.zoom
+            anchors.rightMargin: 8 * theme.zoom
+            anchors.verticalCenter: parent.verticalCenter
+            text: root.zip ? root.zip.shown : ""
+            textFormat: Text.PlainText
+            // Its end says where it is.
+            elide: Text.ElideLeft
+            font: theme.font
+            color: theme.directory
+            Accessible.role: Accessible.StaticText
+            Accessible.name: text
+        }
+        Text {
+            id: zipNote
+
+            anchors.right: parent.right
+            anchors.rightMargin: 10 * theme.zoom
+            anchors.verticalCenter: parent.verticalCenter
+            text: qsTr("Read-only")
+            font.pixelSize: Math.round(12 * theme.zoom)
+            color: theme.faint
+        }
+    }
+
     // What gs and a key sort by, under the sort button, while gs waits for
     // the key (the button types gs too). A click on one sorts by it.
     SortMenu {
@@ -4180,9 +4366,9 @@ ApplicationWindow {
     Editor {
         id: editorView
 
-        anchors.top: root.listing ? pathBar.bottom : parent.top
+        anchors.top: root.listing ? pathBar.bottom : root.zip ? zipBar.bottom : parent.top
         // A line's height between the field and the listing's first line.
-        anchors.topMargin: root.listing ? lineHeight - textArea.topPadding : 0
+        anchors.topMargin: root.listing || root.zip ? lineHeight - textArea.topPadding : 0
         anchors.left: parent.left
         anchors.right: root.previewShown ? previewPane.left : parent.right
         anchors.bottom: parent.bottom
@@ -4190,8 +4376,10 @@ ApplicationWindow {
         findBar: findBar
         theme: theme
         system: system
-        listing: root.listing
-        filePath: root.filePath
+        // A folder in a zip looks like one, and a file in it is colored by
+        // its own name.
+        listing: root.listing || root.zip !== null && root.zip.dir
+        filePath: root.zip ? root.zip.dir ? "" : root.zip.at : root.filePath
         iconColors: root.iconColors
         pendingIconColor: root.pendingIconColor
         pendingLines: root.pendingLines
@@ -4199,7 +4387,8 @@ ApplicationWindow {
         entryLines: root.entryLines
         problems: root.problems
         // An ID as the path it stands for, so the hover says whose it is.
-        describeHidden: text => koil.idPath(text) || text
+        // An entry in a zip hides its path, after "zip:" (listing::IN_ZIP).
+        describeHidden: text => koil.idPath(text) || text.replace(/^zip:/, "")
         infos: root.listing ? root.infos : root.scratchpad ? root.scratchLooks.infos : ({})
         busyInfos: root.listing ? root.busyInfos : ({})
         links: root.listing ? root.links : root.scratchpad ? root.scratchLooks.links : ({})
@@ -4698,7 +4887,7 @@ ApplicationWindow {
         const reveal = arg && s.reveal && (doc.isFile(arg) || doc.isDir(arg));
         const file = arg && !reveal && doc.isFile(arg);
         if (file) {
-            const error = doc.openFile(start);
+            const error = openFileOrZip(start);
             // One it can't read: its dir, on its entry, as `-` from it
             // would show, and why.
             if (error)
