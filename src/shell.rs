@@ -1726,16 +1726,33 @@ fn command(
     read: bool,
     terminal: Option<(u16, u16)>,
 ) -> Command {
-    let mut command = Command::new(shell);
     let environment = match read {
         true => environment(),
         false => &Environment::Unread,
     };
+    #[cfg(windows)]
+    let arguments = windows_arguments(shell, line);
+    #[cfg(windows)]
+    let console = in_utf8_console(shell, &arguments);
+    #[cfg(windows)]
+    let program = (console.as_ref()).map_or(OsStr::new(shell), |console| console.cmd.as_os_str());
+    #[cfg(not(windows))]
+    let program = shell;
+    let mut command = Command::new(program);
     // Its PATH finds `shell` too.
     if let Environment::Read(vars) = environment {
         command.env_clear();
         command.envs(vars.iter().map(|(name, value)| (name, value)));
     }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        match console {
+            Some(console) => (command.env(COMMAND_LINE, console.line)).raw_arg(console.arguments),
+            None => command.raw_arg(arguments),
+        };
+    }
+    #[cfg(not(windows))]
     match Kind::of(shell) {
         Kind::Sh => {
             if cfg!(target_os = "macos")
@@ -1744,41 +1761,15 @@ fn command(
             {
                 command.arg("-l");
             }
-            // Quoted, always: Git Bash's runtime reads its command line
-            // itself, and expands a glob in an argument that isn't quoted,
-            // which Command leaves one without a space.
-            #[cfg(windows)]
-            {
-                use std::os::windows::process::CommandExt;
-                command.raw_arg(format!("-c {}", msvc_quoted(line)));
-            }
-            #[cfg(not(windows))]
             command.arg("-c").arg(line);
         }
         Kind::Cmd => {
-            // /d: not cmd's AutoRun commands. With /s /c, cmd takes off the
-            // first and last quote, and runs what's between as it is (as in
-            // vim).
-            #[cfg(windows)]
-            {
-                use std::os::windows::process::CommandExt;
-                command.raw_arg(format!("/d /s /c \"{line}\""));
-            }
-            #[cfg(not(windows))]
             command.args(["/d", "/s", "/c", line]);
         }
         Kind::PowerShell => {
-            // Encoded, as Windows PowerShell drops the quotes in a command
-            // given as an argument; without the progress records it writes
-            // to stderr when that isn't a console.
-            let script = format!("$ProgressPreference = 'SilentlyContinue'\n{line}");
-            let flags = [
-                "-NoLogo",
-                "-NoProfile",
-                "-NonInteractive",
-                "-EncodedCommand",
-            ];
-            command.args(flags).arg(encoded(&script));
+            command
+                .args(POWERSHELL_FLAGS)
+                .arg(encoded(&powershell_script(line)));
         }
     }
     command.current_dir(cwd);
@@ -1810,6 +1801,120 @@ fn command(
         command.creation_flags(CREATE_NO_WINDOW);
     }
     command
+}
+
+/// What PowerShell is started with, before its command (see
+/// `powershell_script`).
+const POWERSHELL_FLAGS: [&str; 4] = [
+    "-NoLogo",
+    "-NoProfile",
+    "-NonInteractive",
+    "-EncodedCommand",
+];
+
+/// `line` as PowerShell is given it: encoded, as Windows PowerShell drops
+/// the quotes in a command given as an argument; without the progress
+/// records it writes to stderr when that isn't a console; and piping text
+/// to a program in UTF-8, as the console's code page is (see
+/// `in_utf8_console`), where Windows PowerShell's is ASCII, `?` for the
+/// rest. Its BOM, which Windows PowerShell writes before it, comes from
+/// the console's input encoding (the code page's), so that's one without.
+fn powershell_script(line: &str) -> String {
+    format!(
+        "$ProgressPreference = 'SilentlyContinue'\n\
+         $OutputEncoding = [Console]::InputEncoding = [Text.UTF8Encoding]::new()\n{line}"
+    )
+}
+
+/// What `shell`'s command line has after the program on Windows, to run
+/// `line`, as its kind reads it.
+#[cfg(windows)]
+fn windows_arguments(shell: &str, line: &str) -> String {
+    match Kind::of(shell) {
+        // Quoted, always: Git Bash's runtime reads its command line itself,
+        // and expands a glob in an argument that isn't quoted, which
+        // Command leaves one without a space.
+        Kind::Sh => format!("-c {}", msvc_quoted(line)),
+        // /d: not cmd's AutoRun commands. With /s /c, cmd takes off the
+        // first and last quote, and runs what's between as it is (as in
+        // vim).
+        Kind::Cmd => format!("/d /s /c \"{line}\""),
+        Kind::PowerShell => {
+            let script = encoded(&powershell_script(line));
+            format!("{} {script}", POWERSHELL_FLAGS.join(" "))
+        }
+    }
+}
+
+/// The variable `in_utf8_console` gives cmd the command line in.
+#[cfg(windows)]
+const COMMAND_LINE: &str = "KOIL_COMMAND_LINE";
+
+/// How long a command line `in_utf8_console` runs may be, in UTF-16 units:
+/// cmd runs none past its 8191 characters, and doesn't say so (one of 8155
+/// ran, one of 8355 didn't, and cmd exited with 0).
+#[cfg(windows)]
+const UTF8_CONSOLE_LINE: usize = 8000;
+
+/// cmd.exe, to start a shell in a console whose code page is UTF-8 (see
+/// `in_utf8_console`).
+#[cfg(windows)]
+#[derive(Debug)]
+struct Utf8Console {
+    cmd: PathBuf,
+    arguments: OsString,
+    /// The shell's command line, which cmd runs from `COMMAND_LINE`.
+    line: OsString,
+}
+
+/// How `shell` runs with `arguments` in a console whose code page is UTF-8.
+/// It gets a console of its own, hidden (`CREATE_NO_WINDOW`), in the
+/// system's OEM code page (437, 866), which cmd and PowerShell write to a
+/// pipe in, and PowerShell reads its stdin in: what that hasn't was `?`,
+/// and the rest wasn't UTF-8. Setting PowerShell's encodings in its script
+/// is too late for its stdin, which it has read by then. So cmd sets the
+/// code page first (chcp 65001), then starts the shell, which takes it up:
+/// cmd itself does only from its next line. The shell's command line is in
+/// `COMMAND_LINE`, which cmd expands after it has read its own (`/v:on`), so
+/// it doesn't read the shell's, nor its `%`, `!`, `&` or quotes. chcp and
+/// the shell are given by their paths, as cmd would look for them in the dir
+/// it runs in first. None, so the shell runs itself, if it isn't found, or
+/// its line is too long (see `UTF8_CONSOLE_LINE`).
+#[cfg(windows)]
+fn in_utf8_console(shell: &str, arguments: &str) -> Option<Utf8Console> {
+    use std::os::windows::ffi::OsStrExt;
+    let system = PathBuf::from(env::var_os("SystemRoot")?).join("System32");
+    let mut line = OsString::from("\"");
+    line.push(found(shell)?);
+    line.push("\" ");
+    line.push(arguments);
+    if line.encode_wide().count() > UTF8_CONSOLE_LINE {
+        return None;
+    }
+    let mut cmd_arguments = OsString::from("/d /v:on /s /c \"\"");
+    cmd_arguments.push(system.join("chcp.com"));
+    cmd_arguments.push(format!("\" 65001>nul & !{COMMAND_LINE}!\""));
+    Some(Utf8Console {
+        cmd: system.join("cmd.exe"),
+        arguments: cmd_arguments,
+        line,
+    })
+}
+
+/// Where the program `shell` is, as Command looks for it: with `.exe` if
+/// it has no extension, there if it's a full path, or else on the PATH.
+#[cfg(windows)]
+fn found(shell: &str) -> Option<PathBuf> {
+    let mut path = PathBuf::from(shell);
+    if path.extension().is_none() {
+        path.set_extension("exe");
+    }
+    let bare = path.parent().is_some_and(|dir| dir.as_os_str().is_empty());
+    match path.is_absolute() {
+        true => path.is_file().then_some(path),
+        false if bare => on_path(path.to_str()?),
+        false => None,
+    }
 }
 
 /// `arg` quoted as a Windows program reads its command line (MSVC's

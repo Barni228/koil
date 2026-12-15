@@ -103,7 +103,8 @@
   with `/d /s /c "…"` as a raw argument, PowerShell with
   `-EncodedCommand`, and Git Bash with its command line always quoted (its
   runtime globs an argument that isn't), in a process group of its own
-  (a session, with a terminal; no console window on Windows). It runs once the copies applying would
+  (a session, with a terminal; no console window on Windows, where it
+  runs through cmd.exe, for UTF-8, as below). It runs once the copies applying would
   make are made (`copyFirst` with no path, see Files), as it could change
   what they copy; not before a filter of the listing's lines, which only
   edits them, and whose lines making them would show again (`:%!sort`
@@ -171,9 +172,34 @@
   tried with cmd.exe, Windows PowerShell and Git Bash: `%` quoted as each
   reads it, `&`, `;` and pipes, and Tab's names from the PATH (`notep`
   to `notepad`, by `PATHEXT`) and paths (`sub\ dir/` for Git Bash).
-  cmd.exe and Windows PowerShell write to a pipe in the console's code
-  page, not UTF-8, which the output is read as (`decode_lossy`), so what
-  isn't ASCII in their output shows as `�`; Git Bash's is right.
+  On Windows, a command runs in a console whose code page is UTF-8
+  (`in_utf8_console`): the console a shell gets (hidden) has the OEM
+  code page (437, 866), which cmd.exe and PowerShell write to a pipe in,
+  and PowerShell reads its stdin in, so what isn't ASCII in their output
+  showed as `�` (it's read as UTF-8, `decode_lossy`) or `?` (what the
+  code page hasn't, lost before), and a filter gave PowerShell `zé` as
+  three characters; Git Bash's was right. Setting PowerShell's
+  `[Console]` encodings in its script fixes its output but not its stdin,
+  which it has read by then (`zé` came out `z├⌐`), and `chcp 65001 & …`
+  in cmd's line does nothing, as cmd takes up the code page only from its
+  next line. So the shell is started by a cmd.exe that runs chcp first,
+  with the shell's command line in `KOIL_COMMAND_LINE` (`COMMAND_LINE`,
+  which the command sees too), which cmd expands after it has read its own
+  line (`/v:on`, `!…!`), so it reads nothing of the shell's: its quotes,
+  `%`, `!`, `^` and `&` reach the shell as they were, as does stdin, and
+  the exit code comes back (tried with `if`, `for`, `exit /b 3` and
+  filters; it takes some 30 ms more). chcp and the shell go by their
+  paths (`found`, as Command looks a program up), as cmd would look in
+  the dir it runs in first. cmd runs nothing past its 8191 characters and
+  exits with 0 (one of 8155 ran, one of 8355 didn't), so a command line
+  over `UTF8_CONSOLE_LINE` (8000) runs as before, in the OEM code page; a
+  PowerShell command's is longer than it looks, encoded (some 2.7 times).
+  PowerShell also pipes to a program in UTF-8 (`$OutputEncoding`, ASCII
+  in Windows PowerShell: `?`), with no BOM, which Windows PowerShell
+  took from `[Console]::InputEncoding`, so that's set too (see
+  `powershell_script`). Tried with cmd's `dir` and `echo`, PowerShell's
+  `Get-ChildItem`, a filter and `| findstr`, on names with accents,
+  Cyrillic and CJK.
 - **Terminal**: a command whose output is shown (not a filter's, nor
   `:_!`'s, whose output is text, nor on Windows or in the browser:
   `TERMINALS`) writes to a pseudo-terminal of Koil's (`open_terminal`,

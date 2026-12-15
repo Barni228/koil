@@ -953,6 +953,80 @@ mod running {
     }
 }
 
+#[cfg(windows)]
+mod running_on_windows {
+    use super::*;
+
+    /// Runs `command` in `shell`, in `cwd`, with `input` for a filter.
+    fn run(shell: &str, command: &str, cwd: &Path, input: Option<&str>) -> Ran {
+        let request = Request {
+            shell: shell.into(),
+            command: command.into(),
+            cwd: cwd.into(),
+            input: input.map(String::from),
+            ..Request::default()
+        };
+        let running = Running::default();
+        let (_, started) = start(&request, &running).unwrap();
+        started.finish(&running, |_| {})
+    }
+
+    #[test]
+    fn test_utf8() {
+        let temp = tempfile::tempdir().unwrap();
+        std::fs::write(temp.path().join("naïve Москва 日本.txt"), "").unwrap();
+        // cmd's own commands, in the console's code page, now UTF-8
+        let ran = run(
+            "cmd.exe",
+            "dir /b & echo é€!OS!^&\"&\"& exit /b 3",
+            temp.path(),
+            None,
+        );
+        assert_eq!(ran.output, "naïve Москва 日本.txt\né€!OS!&\"&\"");
+        assert_eq!(ran.code, Some(3));
+        // PowerShell reads its stdin in it, and pipes to a program in UTF-8
+        let command = r#"Get-ChildItem -Name; $input | ForEach-Object { "$_ $($_.Length)" }; 'é€' | findstr ."#;
+        let ran = run("powershell", command, temp.path(), Some("zé\nm日\n"));
+        assert_eq!(ran.output, "naïve Москва 日本.txt\nzé 2\nm日 2\né€");
+        // one too long to go through cmd runs itself
+        let long = format!("'ok' # {}", "x".repeat(UTF8_CONSOLE_LINE));
+        assert!(in_utf8_console("powershell", &windows_arguments("powershell", &long)).is_none());
+        assert_eq!(run("powershell", &long, temp.path(), None).output, "ok");
+    }
+
+    #[test]
+    fn test_in_utf8_console() {
+        let system = PathBuf::from(env::var_os("SystemRoot").unwrap()).join("System32");
+        let console = in_utf8_console("cmd", "/d /s /c \"echo a\"").unwrap();
+        assert_eq!(console.cmd, system.join("cmd.exe"));
+        let chcp = system.join("chcp.com");
+        let arguments = format!(
+            "/d /v:on /s /c \"\"{}\" 65001>nul & !KOIL_COMMAND_LINE!\"",
+            chcp.display()
+        );
+        assert_eq!(console.arguments, OsString::from(arguments));
+        let line = format!(
+            "\"{}\" /d /s /c \"echo a\"",
+            system.join("cmd.exe").display()
+        );
+        assert!(console.line.eq_ignore_ascii_case(line));
+        // not found
+        assert!(in_utf8_console("no-such-shell", "").is_none());
+        assert!(in_utf8_console(r"sub\cmd.exe", "").is_none());
+    }
+
+    #[test]
+    fn test_found() {
+        let cmd = PathBuf::from(env::var_os("ComSpec").unwrap());
+        assert_eq!(found(&cmd.to_string_lossy()), Some(cmd.clone()));
+        let on_path = found("cmd").unwrap();
+        assert!(on_path.is_absolute() && on_path.ends_with("cmd.exe"));
+        assert_eq!(found("cmd.exe"), Some(on_path));
+        assert_eq!(found(r"C:\no\such\shell.exe"), None);
+        assert_eq!(found("no-such-shell"), None);
+    }
+}
+
 #[test]
 fn test_between_marks() {
     let output = format!("noise{MARK}A=1\0B=x=y\0PWD=/\0\0{MARK}more");

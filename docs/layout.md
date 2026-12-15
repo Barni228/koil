@@ -51,12 +51,14 @@
 - `src/shell.rs`: shell commands (see Shell commands): the shell's kind
   (`Kind`), `%` in a command (`expand`), running one (`start`, then
   `Started::finish` on a thread) and stopping it (`Running::stop`), the
-  environment it runs in (`environment`), its output as shown, as it
+  environment it runs in (`environment`) and on Windows the console's
+  code page (`in_utf8_console`), its output as shown, as it
   comes (`Screen`, `as_shown`, and `Live`, which tells what's new of it
   while it runs), with the colors its escapes set (`Style`, `Span`) and
   the cursor's moves, the terminal it writes to (`open_terminal`), and
   the shells installed (`shells`). Its
-  tests (`src/shell/tests.rs`) run sh on Unix.
+  tests (`src/shell/tests.rs`) run sh on Unix, and cmd.exe and
+  PowerShell on Windows.
 - `src/sizes.rs`: `Sizes`, which counts the sizes of dirs on its own
   threads and keeps them (see Kept sizes). Its tests
   (`src/sizes/tests.rs`) use a temp dir.
