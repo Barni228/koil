@@ -167,8 +167,13 @@
   with `&` keeps its output open, which is read only `AFTER_EXIT` longer.
   Koil quitting stops it (`SystemRust`'s `Drop`). The Settings window's
   list is `shell::shells`: `/etc/shells`, or cmd.exe, both PowerShells and
-  Git Bash where it installs or by git on the PATH. Windows' kinds are
-  untried, but `shell.rs` checks for its target.
+  Git Bash where it installs or by git on the PATH. Windows' kinds were
+  tried with cmd.exe, Windows PowerShell and Git Bash: `%` quoted as each
+  reads it, `&`, `;` and pipes, and Tab's names from the PATH (`notep`
+  to `notepad`, by `PATHEXT`) and paths (`sub\ dir/` for Git Bash).
+  cmd.exe and Windows PowerShell write to a pipe in the console's code
+  page, not UTF-8, which the output is read as (`decode_lossy`), so what
+  isn't ASCII in their output shows as `�`; Git Bash's is right.
 - **Terminal**: a command whose output is shown (not a filter's, nor
   `:_!`'s, whose output is text, nor on Windows or in the browser:
   `TERMINALS`) writes to a pseudo-terminal of Koil's (`open_terminal`,

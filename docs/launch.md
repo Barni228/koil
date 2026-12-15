@@ -69,7 +69,8 @@
   in the status line, since back from the scratchpad the field shows the
   listing's path. A Windows release build is a GUI app, which has no
   console, so `--help` (and an error) attaches to the one it was started
-  from (`attach_console`, untried), as does `-p`'s text.
+  from (`attach_console`; tried in PowerShell's console: `--version`,
+  `-h`, and an unknown option, which exits with 2), as does `-p`'s text.
 - **Running Koil**: one Koil runs at a time, as VS Code and Zed do (one
   process, its windows), and the command line hands what it asks for to
   it (instance.rs, `hand_over`, in `run` before the app): a `cli::Start`
@@ -127,7 +128,12 @@
   `-e` and `-w` mean nothing there. Tried on macOS: from a pipe, `-w`
   and `-p` with `-c q` (the window closes itself), `-e`, from a pty,
   with none running, `--foreground` beside another, and which app is in
-  front (System Events' `frontmost`); the Windows pipe is untried.
+  front (System Events' `frontmost`). Tried on Windows: a new window, `-e`,
+  `-w` and `-p` (with stdin from a pipe) on the pipe, paths with spaces
+  and accents, `-w` with none running (the `--serve` Koil started apart
+  listens, the command line returns as the window closes, and the
+  `--serve` Koil quits with it), and Koil started as Explorer would
+  (running in its own process, which the next one hands its path to).
 - **The koil command**: on macOS, the Settings window's Command line
   button (`Document.changeCommand`) puts a script at `/usr/local/bin/koil`
   (`install::COMMAND`: on the PATH every shell gets, from `/etc/paths`)

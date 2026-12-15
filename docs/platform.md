@@ -75,7 +75,9 @@
   directly, past that routing, so it can't show the bug: a C++
   `QTest::mouseClick` on the window under the list goes through it, as
   Windows' clicks do, and with Windows' Qt for macOS (CLAUDE.md's Build
-  and test) shows the click reach the item under the row.
+  and test) shows the click reach the item under the row. Tried on
+  Windows with a real click on the Font list's row over the Whitespace in
+  selection switch: the list closed, and the switch didn't change.
 - **Web**: the web version is the same code, built with Qt for
   WebAssembly (single-threaded, the only one cxx-qt supports) into
   `koil.wasm`, which `web/index.html` loads with Qt's `qtloader.js`.

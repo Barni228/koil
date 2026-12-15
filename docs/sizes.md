@@ -28,7 +28,7 @@
   -l` has them and in octal, its owner and group (their names from the `uzers` crate), its hard
   links (not a dir's, which count its dirs), and on macOS its flags
   (`chflags`'s: hidden, locked, restricted, not downloaded); on Windows
-  its attributes instead (untried, but checked to build for it). Not its
+  its attributes instead (tried: a file's `archive`). Not its
   inode nor its extended attributes: they said little, and took room.
   It's colored as syntax is: each part has a `Kind` (`Text` is parts of
   a kind each), and `Info` gives their spans (a line, and where in it in
