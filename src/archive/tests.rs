@@ -5,7 +5,7 @@ use super::*;
 
 /// A zip with `files`: their names, a folder's with a `/` after it, and
 /// what they have.
-fn zip_of(files: &[(&str, &[u8])]) -> Vec<u8> {
+pub fn zip_of(files: &[(&str, &[u8])]) -> Vec<u8> {
     let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
     let options = zip::write::SimpleFileOptions::default();
     for (name, bytes) in files {
@@ -185,6 +185,9 @@ fn unpacked() {
         ("bad/../../out.txt", b"out"),
         ("big/1", &[b'x'; 60_000]),
         ("big/2", &[b'x'; 60_000]),
+        // One file here.
+        ("twice/a", b"1"),
+        ("twice\\a", b"2"),
     ];
     let temp = tempfile::tempdir().unwrap();
     let zip = temp.path().join("a.zip");
@@ -193,7 +196,9 @@ fn unpacked() {
     let into = temp.path().join("into");
     let unpack = |places: &[&str]| {
         let places: Vec<String> = places.iter().map(|place| place.to_string()).collect();
-        unpack(&zip, &places, &into)
+        // Each command's is a dir of its own.
+        let _ = fs::remove_dir_all(&into);
+        unpack(&zip, &places, &into, &AtomicBool::new(false))
     };
     let read = |path: &str| fs::read_to_string(into.join(path)).unwrap();
     // A file, by its own name, and a folder, with all it has and no more.
@@ -222,6 +227,11 @@ fn unpacked() {
     assert_eq!(
         unpack(&["gone"]).unwrap_err(),
         "Can't unpack `gone`: it isn't in the zip any more"
+    );
+    // Neither is lost without a word.
+    assert_eq!(
+        unpack(&["twice/"]).unwrap_err(),
+        "Can't unpack `a`: its zip has another of that name"
     );
     assert_eq!(fs::read(&zip).unwrap(), before);
 }

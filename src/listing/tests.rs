@@ -510,16 +510,37 @@ fn test_parse_not_an_id() {
         "The icon hides `Poppy`, which isn't an ID"
     );
     assert_eq!(parsed.entries.len(), 1);
-    // An entry yanked in a zip.
-    let hidden = [Hidden {
-        at: 0,
+}
+
+/// An entry yanked in a zip is new until it's unpacked (see pasted.rs), and
+/// a dir if it's one there, whatever it's named.
+#[test]
+fn test_parse_zipped() {
+    let new = |name: &str, is_dir| Entry {
+        id: None,
+        name: name.into(),
+        is_dir,
+    };
+    let zipped = |at: usize, text: &str| Hidden {
+        at,
         icon: "\u{f016}".into(),
-        text: "zip:~/a.zip/b.txt".into(),
-    }];
+        text: text.into(),
+    };
+    let hidden = [
+        zipped(4, "zip:~/a.zip/b.txt"),
+        zipped(13, "zip:~/a.zip/src/"),
+    ];
+    let parsed = parse("new\n\u{f016}  b.txt\n\u{f016}  lib", &hidden);
+    assert_eq!(parsed.problems, []);
     assert_eq!(
-        parse("\u{f016}  b.txt", &hidden).problems[0].message,
-        "Koil can't copy this out of its zip"
+        parsed.entries,
+        [new("new", false), new("b.txt", false), new("lib", true)]
     );
+    assert_eq!(parsed.spots, [(0, 0), (1, 3), (2, 3)]);
+    let places: Vec<(usize, &str)> = (parsed.zipped.iter())
+        .map(|z| (z.entry, z.place.as_str()))
+        .collect();
+    assert_eq!(places, [(1, "~/a.zip/b.txt"), (2, "~/a.zip/src/")]);
 }
 
 #[test]

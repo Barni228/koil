@@ -72,8 +72,13 @@
   window draws (`run`, see Waiting).
 - `src/archive.rs`: what a zip has, from its index (`Archive`), and what
   Koil shows at a place in it (`view`, see Zips), for `Document`'s
-  `openZip` and the preview pane. Its tests (`src/archive/tests.rs`) make
-  zips in a temp dir.
+  `openZip` and the preview pane; and unpacking what's in it, for a
+  command (`unpack`) or a copy (`unpack_entry`). Its tests
+  (`src/archive/tests.rs`) make zips in a temp dir.
+- `src/pasted.rs`: entries yanked in a zip and pasted in a listing,
+  unpacked and given IDs before `Koil.update` reads them (see Zips).
+- `src/temp.rs`: a window's dirs in the temp dir (`TempDir`), taken away
+  as it closes: the scratchpad's file and what's unpacked of zips.
 - `src/preview.rs`: what the preview pane shows of a path (`read`, see
   Preview): a text file's first lines, a folder's entries as its listing
   would have them, what a zip has (`archive`), or that its picture shows

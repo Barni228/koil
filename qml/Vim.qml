@@ -402,7 +402,8 @@ QtObject {
     readonly property var writingActions: ["d", "c", "y", "x", "<Del>", "X", "s", "S", "C", "D", "Y"]
     readonly property var visualModes: ({ "v": "visual", "V": "visualLine", "<C-v>": "visualBlock" })
     // Marks the clipboard data this Koil writes. Another Koil's hidden texts
-    // (IDs) mean other things, so its icons are pasted without them.
+    // (IDs) mean other things, so its icons are pasted without them, but for
+    // those of a zip's entries, which say where they are (listing::IN_ZIP).
     readonly property string clipboardSession: Math.random().toString(36).slice(2)
     // Normal-mode commands that modify the text (and so can be repeated with ".").
     readonly property var changeActions: ["i", "a", "I", "A", "gI", "o", "O", "x", "<Del>", "X", "s", "S",
@@ -5799,7 +5800,8 @@ QtObject {
                 const d = JSON.parse(clipboard.clipboardData() || "null");
                 if (d && typeof d.text === "string" && validHidden(d.text, d.hidden))
                     return { text: d.text, linewise: !d.block && d.text.endsWith("\n"),
-                        hidden: d.session === clipboardSession ? shifted(d.hidden, 0) : [], blockwise: !!d.block };
+                        hidden: shifted(d.hidden.filter(h => d.session === clipboardSession || h.text.startsWith("zip:")), 0),
+                        blockwise: !!d.block };
             } catch (e) {
                 // not ours after all: use the text
             }

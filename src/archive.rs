@@ -1,21 +1,26 @@
 //! What a zip has, read without unpacking it (see Zips in docs/files.md):
 //! its folders and files, from its index alone, for the preview pane and for
-//! Koil to show them as a folder that can't be changed, and one of its files,
-//! read into memory. Without Qt.
+//! Koil to show them as a folder that can't be changed, one of its files,
+//! read into memory, and what's in it unpacked, for a command or a copy.
+//! Without Qt.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs::{self, File};
-use std::io::{BufReader, Cursor, Read, Seek};
+use std::io::{self, BufReader, Cursor, Read, Seek};
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
 
+use koil_core::with_slashes;
 use serde::Serialize;
 use zip::ZipArchive;
 
 use crate::document::{self, Encoding};
+use crate::link;
 use crate::listing::{self, Hidden};
 
 #[cfg(test)]
-mod tests;
+pub mod tests;
 
 /// The extensions of files that are zips but that nobody opens as one:
 /// documents and drawings. Any other zip (a `.jar`, a `.mcpack`) is shown by
@@ -184,6 +189,55 @@ impl Archive {
             false => Ok(bytes),
         }
     }
+
+    /// Unpacks the file that's the `i`th of `entries` to `to`, where there
+    /// must be none (a zip can have two whose names are one here, as `a`
+    /// and `A` on Windows), as it can be run or not, until `stop`; or why
+    /// it can't be.
+    fn write(&mut self, i: usize, to: &Path, stop: &AtomicBool) -> Result<(), String> {
+        let Entry { index, size, .. } = self.entries[i];
+        let file = (self.zip.by_index(index)).map_err(|why| listing::describe(&why))?;
+        #[cfg(unix)]
+        let mode = file.unix_mode();
+        let mut out = File::create_new(to).map_err(|why| match why.kind() {
+            io::ErrorKind::AlreadyExists => "its zip has another of that name".to_string(),
+            _ => why.to_string(),
+        })?;
+        // No more than the index says, which is what was asked for.
+        let mut file = Stoppable { file, stop }.take(size.saturating_add(1));
+        let written = io::copy(&mut file, &mut out).map_err(|why| why.to_string())?;
+        if written > size {
+            return Err("it's bigger than its zip says".into());
+        }
+        // A file's (not a link's, whose text is written).
+        #[cfg(unix)]
+        if let Some(mode) = mode.filter(|mode| matches!(mode & 0o170000, 0 | 0o100000))
+            && mode & 0o111 != 0
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mut permissions = out.metadata().map_err(|why| why.to_string())?.permissions();
+            // For whom it can be read, as a new file's mode says.
+            let readable = permissions.mode() & 0o444;
+            permissions.set_mode(permissions.mode() | (readable >> 2));
+            fs::set_permissions(to, permissions).map_err(|why| why.to_string())?;
+        }
+        Ok(())
+    }
+}
+
+/// `file`, which can't be read any more once `stop` is set.
+struct Stoppable<'a, R> {
+    file: R,
+    stop: &'a AtomicBool,
+}
+
+impl<R: Read> Read for Stoppable<'_, R> {
+    fn read(&mut self, bytes: &mut [u8]) -> io::Result<usize> {
+        match self.stop.load(Ordering::Relaxed) {
+            true => Err(io::Error::other("stopped")),
+            false => self.file.read(bytes),
+        }
+    }
 }
 
 /// How much of `path` (a path in a zip) the folder it's in is.
@@ -247,50 +301,130 @@ fn resolve<'a>(path: &Path, at: &'a str) -> Result<(Archive, &'a str), String> {
 /// Unpacks what's at each of `places` (see [`View::at`]) in the zip at
 /// `path`, a folder with all it has, into the dir `into`, for a command to
 /// run on, and gives where each is there; or why it can't: more than
-/// `BIGGEST` together, or a name that's no file's here.
-pub fn unpack(path: &Path, places: &[String], into: &Path) -> Result<Vec<PathBuf>, String> {
-    let mut room = BIGGEST;
-    let mut unpacked = Vec::new();
-    for place in places {
-        let cannot = |name: &str, why: String| cannot("unpack", path, name, why);
-        let (mut archive, rest) = resolve(path, place)?;
+/// `BIGGEST` together, or a name that's no file's here. Setting `stop` stops
+/// it, which is an error too.
+pub fn unpack(
+    path: &Path,
+    places: &[String],
+    into: &Path,
+    stop: &AtomicBool,
+) -> Result<Vec<PathBuf>, String> {
+    let mut room = Some(BIGGEST);
+    let unpacked = places.iter().map(|place| {
         // Where the zip it's in is in `into`, as if it was a folder.
-        let zip = &place[..place.len() - rest.len()];
-        let wanted = |entry: &&Entry| match rest.is_empty() || rest.ends_with('/') {
-            true => entry.name.starts_with(rest),
-            false => entry.name == rest,
+        let to = path_of(place).ok_or_else(|| cannot("unpack", path, place, NO_NAME.into()))?;
+        let to = into.join(to);
+        unpack_to(path, place, &to, &mut room, stop)?;
+        Ok(to)
+    });
+    unpacked.collect()
+}
+
+/// Unpacks what's at `place`, as [`unpack`] does, to be copied where an
+/// entry yanked in the zip is pasted (see pasted.rs), however big it is: as
+/// the only thing in the dir `into`, with its own name, or another if no
+/// file here can have it, as the paste can give it one that can be.
+pub fn unpack_entry(
+    path: &Path,
+    place: &str,
+    into: &Path,
+    stop: &AtomicBool,
+) -> Result<PathBuf, String> {
+    let name = path_of(&place[parent_length(place)..]).unwrap_or("unpacked".into());
+    let to = into.join(name);
+    unpack_to(path, place, &to, &mut None, stop)?;
+    Ok(to)
+}
+
+/// Why something in a zip can't be unpacked: `path_of` gives it no path.
+const NO_NAME: &str = "no file here can have its name";
+
+/// Unpacks what's at `place` (see [`View::at`]) in the zip at `path` to
+/// `to`, a folder with all it has, taking it from `room`, how many bytes
+/// may still be unpacked, if there's a limit.
+fn unpack_to(
+    path: &Path,
+    place: &str,
+    to: &Path,
+    room: &mut Option<u64>,
+    stop: &AtomicBool,
+) -> Result<(), String> {
+    let cannot = |name: &str, why: String| cannot("unpack", path, name, why);
+    let (mut archive, rest) = resolve(path, place)?;
+    let wanted = |entry: &Entry| match rest.is_empty() || rest.ends_with('/') {
+        true => entry.name.starts_with(rest),
+        false => entry.name == rest,
+    };
+    let entries: Vec<usize> = (0..archive.entries.len())
+        .filter(|&i| wanted(&archive.entries[i]))
+        .collect();
+    if entries.is_empty() {
+        return Err(cannot(rest, "it isn't in the zip any more".into()));
+    }
+    for i in entries {
+        let Entry { name, size, .. } = &archive.entries[i];
+        let (name, size) = (name.clone(), *size);
+        let file = match &name[rest.len()..] {
+            "" => to.to_path_buf(),
+            inside => to.join(path_of(inside).ok_or_else(|| cannot(&name, NO_NAME.into()))?),
         };
-        let entries = archive.entries.iter().filter(wanted);
-        let entries: Vec<(String, u64)> = entries.map(|e| (e.name.clone(), e.size)).collect();
-        if entries.is_empty() {
-            return Err(cannot(rest, "it isn't in the zip any more".into()));
+        let dir = match name.ends_with('/') {
+            true => Some(file.as_path()),
+            false => file.parent(),
+        };
+        let make = |dir| fs::create_dir_all(dir).map_err(|why| cannot(&name, why.to_string()));
+        dir.map_or(Ok(()), make)?;
+        if name.ends_with('/') {
+            continue;
         }
-        let place_path = |name: &str| {
-            let path = path_of(&format!("{zip}{name}"))
-                .ok_or_else(|| cannot(name, "no file here can have its name".into()))?;
-            Ok::<_, String>(into.join(path))
-        };
-        for (name, size) in &entries {
-            let file = place_path(name)?;
-            let dir = match name.ends_with('/') {
-                true => Some(file.as_path()),
-                false => file.parent(),
-            };
-            let make = |dir| fs::create_dir_all(dir).map_err(|why| cannot(name, why.to_string()));
-            dir.map_or(Ok(()), make)?;
-            if name.ends_with('/') {
-                continue;
-            }
-            room = room.checked_sub(*size).ok_or_else(|| {
+        if let Some(left) = room {
+            *left = left.checked_sub(size).ok_or_else(|| {
                 let most = listing::show_size(BIGGEST);
                 cannot(rest, format!("Koil unpacks up to {most} for a command"))
             })?;
-            let bytes = archive.read(name).map_err(|why| cannot(name, why))?;
-            fs::write(&file, bytes).map_err(|why| cannot(name, why.to_string()))?;
         }
-        unpacked.push(place_path(rest)?);
+        (archive.write(i, &file, stop)).map_err(|why| cannot(&name, why))?;
     }
-    Ok(unpacked)
+    Ok(())
+}
+
+/// What's unpacked for koil to copy (see pasted.rs), and where it was, as
+/// Koil shows it (`~/a.zip/src/main.rs`): it's shown as that (see
+/// [`came_from`]), as Koil's temp dir says nothing to the user.
+static UNPACKED: Mutex<BTreeMap<PathBuf, String>> = Mutex::new(BTreeMap::new());
+
+/// Has `path` shown as the place in a zip it was unpacked from, `shown` (an
+/// icon's hidden text, after `IN_ZIP`).
+pub fn set_came_from(path: &Path, shown: &str) {
+    let shown = visible(shown.trim_end_matches('/'));
+    UNPACKED.lock().unwrap().insert(path.to_path_buf(), shown);
+}
+
+/// The place in a zip that `path`, or a dir it's in, was unpacked from for
+/// koil to copy, as Koil shows it: `~/a.zip/src/main.rs`. None for any
+/// other path.
+pub fn came_from(path: &Path) -> Option<String> {
+    let unpacked = UNPACKED.lock().unwrap();
+    path.ancestors().find_map(|at| {
+        let shown = unpacked.get(at)?;
+        let rest = path.strip_prefix(at).ok()?;
+        match rest.as_os_str().is_empty() {
+            true => Some(shown.clone()),
+            false => Some(format!("{shown}/{}", with_slashes(rest).display())),
+        }
+    })
+}
+
+/// The zip, and the place in it (see [`View::at`]), that an entry's icon
+/// hides as `shown` (after `IN_ZIP`): `~/a.zip/src/main.rs`. The zip is the
+/// first file on that way, as nothing on disk is in a file. None if none
+/// is: it's gone.
+pub fn place_of(shown: &str) -> Option<(PathBuf, &str)> {
+    let ends = shown.match_indices('/').map(|(end, _)| end);
+    (ends.filter(|&end| end > 0)).find_map(|end| {
+        let path = link::home_expanded(Path::new(&shown[..end]));
+        path.is_file().then(|| (path, &shown[end + 1..]))
+    })
 }
 
 /// `name` (a path in a zip) as a path in a dir on disk, or None if it isn't

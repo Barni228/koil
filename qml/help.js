@@ -945,7 +945,7 @@ function sections(help) {
         },
         {
             title: "Zips",
-            tags: ["zips", "archive", "archives", "unzip", "unpack", "jar", "read-only", "readonly", "E21"]
+            tags: ["zips", "archive", "archives", "unzip", "unpack", "extract", "jar", "read-only", "readonly", "E21"]
                 .concat(web ? [] : ["zip"]),
             intro: "`Enter` on a zip (by what it has, not its name, so a `.jar` too) shows it as a folder, "
                 + "without unpacking it: `Enter` goes into a folder in it, a zip in it, or a text file, and `-` "
@@ -955,6 +955,8 @@ function sections(help) {
                 ["`Enter`  `gf`", "Open the folder, the zip or the text file on the line."],
                 ["`-`  `3-`", "One folder up (three), out of the zip from its top."],
                 ["`[`", "Out of the zip at once."],
+                ["`yy`  `p`", "Copy the entry on the line (or the selected ones) out of the zip: yank it, go to a "
+                    + "folder, paste it there, and apply the changes. A folder comes with all it has."],
                 ["`:sav ~/a.txt`", "In a file in a zip: save it there, unpacked, and open that one, which can be "
                     + "changed."],
                 ...(web ? [] : [["`!`", "Run a shell command on the entry on the line (or the marked or selected "
@@ -962,8 +964,8 @@ function sections(help) {
                     ["`Space o`  `Space r`", "Open the zip itself in its default app, or show it in "
                     + fileManager + "."]])
             ],
-            note: "Nothing in a zip can be changed (`E21`), nor pasted in a folder yet. Moving, searching and "
-                + "yanking work as ever."
+            note: "Nothing in a zip can be changed (`E21`), nor can anything be pasted in one. Moving, searching "
+                + "and yanking work as ever."
         },
         {
             title: "Recent folders",

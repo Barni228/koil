@@ -833,7 +833,8 @@
 - **Clipboard**: the `"+` data carries `session`, random per run; another
   Koil's hidden texts (IDs, which mean other paths there) are dropped on
   paste, so its lines become new entries rather than copies of whatever has
-  that ID here. On the web the system clipboard is the browser's, which Qt
+  that ID here; but not those of a zip's entries, which say where they are
+  (see Zips). On the web the system clipboard is the browser's, which Qt
   learns of only from its paste event (Cmd+V, which so pastes what was
   copied elsewhere), so `"+p` pasted what was copied before that: there
   (`Vim.asyncClipboard`) a key that reads `"+` or `"*` (the `+` or `*`

@@ -1,6 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
+use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 use std::time::SystemTime;
 
@@ -21,6 +22,7 @@ use crate::history::History;
 use crate::info::{self, Info};
 use crate::link;
 use crate::listing::{self, Hidden, Notes};
+use crate::pasted::Pasted;
 use crate::preview;
 use crate::recent::{self, Recent};
 use crate::sizes::{Measure, SizeOf, Sizes};
@@ -160,6 +162,7 @@ pub mod qobject {
         /// Reads the listing `text` (with `hidden`), uses the settings, and
         /// opens `open` (relative to the open dir) if it isn't empty, else
         /// `path` (the path field) if it changed. Returns `listing::Updated`.
+        /// Entries pasted from a zip are unpacked first (see pasted.rs).
         #[qinvokable]
         fn update(
             self: Pin<&mut Koil>,
@@ -446,6 +449,9 @@ pub struct KoilRust {
     /// whether it can be run, for the watcher (see `Filter`).
     executables: HashSet<Id>,
     files: Arc<HashMap<PathBuf, bool>>,
+    /// What was unpacked of the entries pasted from zips. After `watcher`,
+    /// which may watch its dir, so it goes after that.
+    pasted: Pasted,
 }
 
 /// What `unapply` takes to undo an apply as if it never ran, which `apply`
@@ -1072,15 +1078,45 @@ impl qobject::Koil {
         }
         let settings = self.settings();
         let (path, text, open) = (path.to_string(), text.to_string(), open.to_string());
-        let hidden = read_hidden(hidden);
+        let mut hidden = read_hidden(hidden);
         let slow = self.reads_remote(&[path.trim(), &open]);
+        let update = move |koil: &mut _, text: &str, hidden: &[Hidden]| {
+            let open = (!open.is_empty()).then_some(open.as_str());
+            listing::update(koil, &path, text, hidden, &settings, open)
+        };
+        if !hidden.iter().any(|h| h.text.starts_with(listing::IN_ZIP)) {
+            let updated = self
+                .as_mut()
+                .with_koil("Reading", (slow, true), move |koil, _| {
+                    update(koil, &text, &hidden)
+                });
+            return to_json(&updated.unwrap_or_else(|| failed(STOPPED.to_string())));
+        }
+        // Entries pasted from a zip are unpacked first, however big.
+        let mut unpacking = match self.as_mut().rust_mut().pasted.unpacking() {
+            Ok(unpacking) => unpacking,
+            Err(why) => return to_json(&failed(format!("Can't make a dir to unpack in: {why}"))),
+        };
+        let stop = unpacking.stop.clone();
         let updated = self
             .as_mut()
-            .with_koil("Reading", (slow, true), move |koil, _| {
-                let open = (!open.is_empty()).then_some(open.as_str());
-                listing::update(koil, &path, &text, &hidden, &settings, open)
+            .with_koil("Unpacking", (true, true), move |koil, _| {
+                let updated = match unpacking.give_ids(koil, &text, &mut hidden) {
+                    Ok(()) => update(koil, &text, &hidden),
+                    Err(problem) => listing::Updated {
+                        message: problem.message.clone(),
+                        problems: vec![problem],
+                        ..listing::Updated::default()
+                    },
+                };
+                (updated, unpacking)
             });
-        to_json(&updated.unwrap_or_else(|| failed(STOPPED.to_string())))
+        let Some((updated, unpacking)) = updated else {
+            stop.store(true, Ordering::Relaxed);
+            return to_json(&failed(STOPPED.to_string()));
+        };
+        self.rust_mut().pasted.keep(unpacking);
+        to_json(&updated)
     }
 
     fn pending_lines(&self, text: &QString, hidden: &QString) -> QString {

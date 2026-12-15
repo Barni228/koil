@@ -6,6 +6,7 @@
 //!
 //! Positions in the text are in UTF-16 code units, as QML counts them.
 
+use std::borrow::Cow;
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::error::Error;
@@ -22,6 +23,7 @@ use koil_core::{
 };
 use serde::{Deserialize, Serialize};
 
+use crate::archive;
 use crate::link;
 use crate::sizes::{DirSize, Measure, SizeOf};
 
@@ -56,7 +58,8 @@ pub enum Severity {
 }
 
 /// What an icon hides for an entry in a zip (see archive.rs), before where
-/// it is (`~/a.zip/src/main.rs`): it's no ID of an entry on disk.
+/// it is (`~/a.zip/src/main.rs`): it's no ID of an entry on disk, until
+/// it's unpacked to be copied where it's pasted (see pasted.rs).
 pub const IN_ZIP: &str = "zip:";
 
 /// A warning or an error about a line of the listing.
@@ -473,8 +476,13 @@ pub fn pasted_looks(koil: &Koil, ids: &[String]) -> PastedLooks {
     let looks = looks(koil, ids.iter().copied());
     let mut infos = HashMap::new();
     for id in &ids {
-        let dir = koil.path_of(*id).and_then(Path::parent);
-        if let Some(dir) = dir.filter(|dir| *dir != koil.current_dir()) {
+        let path = koil.path_of(*id);
+        let dir = path.and_then(Path::parent);
+        if let Some(from) = path.and_then(archive::came_from) {
+            // The folder of the zip it's in, not where it's unpacked.
+            let dir = from.rfind('/').map_or(0, |at| at + 1);
+            infos.insert(id.0.to_string(), from[..dir].to_string());
+        } else if let Some(dir) = dir.filter(|dir| *dir != koil.current_dir()) {
             infos.insert(id.0.to_string(), slashed(relative(koil, dir), true));
         }
     }
@@ -745,6 +753,19 @@ pub struct Parsed {
     /// Lines that can't be read: an icon that hides something other than an
     /// ID.
     pub problems: Vec<Problem>,
+    /// Which of `entries` are from a zip, and have no ID yet.
+    pub zipped: Vec<Zipped>,
+}
+
+/// An entry yanked in a zip, pasted in a listing. To koil it's a new one
+/// until the next update, which unpacks it first (see pasted.rs), and so
+/// makes it a copy.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Zipped {
+    /// Its index in [`Parsed::entries`].
+    pub entry: usize,
+    /// Where it is, as its icon hides it, after `IN_ZIP`.
+    pub place: String,
 }
 
 impl Parsed {
@@ -761,7 +782,8 @@ impl Parsed {
 /// Reads the listing back from its text and hidden texts. A line is an
 /// existing entry if its first character is an icon that hides an ID, and a
 /// new one otherwise (an icon without an ID, as `render` gives a new entry,
-/// isn't part of the name). Blank lines are left out, and names are trimmed.
+/// isn't part of the name), which can be from a zip (see [`Zipped`]). Blank
+/// lines are left out, and names are trimmed.
 pub fn parse(text: &str, hidden: &[Hidden]) -> Parsed {
     let hidden: HashMap<usize, &Hidden> = hidden.iter().map(|h| (h.at, h)).collect();
     let mut parsed = Parsed::default();
@@ -774,15 +796,13 @@ pub fn parse(text: &str, hidden: &[Hidden]) -> Parsed {
             continue;
         }
         let (icon, rest) = line_icon(&hidden, line, start);
+        let place = icon.and_then(|h| h.text.strip_prefix(IN_ZIP));
         let (id, rest) = match icon {
+            Some(h) if place.is_some() => (None, &rest[h.icon.len()..]),
             Some(h) => match h.text.parse() {
                 Ok(id) => (Some(Id(id)), &rest[h.icon.len()..]),
                 Err(_) => {
-                    let why = match h.text.strip_prefix(IN_ZIP) {
-                        // Not where in which: a long path left no room for why.
-                        Some(_) => "Koil can't copy this out of its zip".into(),
-                        None => format!("The icon hides `{}`, which isn't an ID", h.text),
-                    };
+                    let why = format!("The icon hides `{}`, which isn't an ID", h.text);
                     parsed.problem(i, 0, why);
                     continue;
                 }
@@ -795,6 +815,12 @@ pub fn parse(text: &str, hidden: &[Hidden]) -> Parsed {
             Some(dir) => (dir.trim_end_matches('/'), true),
             None => (name, false),
         };
+        // What it is in its zip, as an ID says whether it's a dir.
+        let is_dir = place.map_or(is_dir, |place| place.ends_with('/'));
+        parsed.zipped.extend(place.map(|place| Zipped {
+            entry: parsed.entries.len(),
+            place: place.to_string(),
+        }));
         parsed.entries.push(Entry {
             id,
             name: name.into(),
@@ -880,6 +906,11 @@ fn warning_problems(parsed: &Parsed, warnings: &[EntryWarning]) -> Vec<Problem> 
     problems.collect()
 }
 
+/// An error about the line of the `entry`th of `parsed.entries`.
+pub fn error_on(parsed: &Parsed, entry: usize, message: String) -> Problem {
+    problem(parsed, entry, Severity::Error, message)
+}
+
 fn problem(parsed: &Parsed, entry: usize, severity: Severity, message: String) -> Problem {
     let (line, column) = parsed.spots[entry];
     Problem {
@@ -950,7 +981,9 @@ pub struct Updated {
 /// field, as written) if it changed, or if the pattern open must be read
 /// again with `settings` (see [`rereads`]), all in `Koil::update_and_open`,
 /// which reads the entries with the settings they were listed with. If
-/// anything fails, `koil` is left as it was.
+/// anything fails, `koil` is left as it was. Entries from zips have IDs by
+/// then (see `pasted::Unpacking`): one without would be made empty, so it's
+/// an error.
 pub fn update(
     koil: &mut Koil,
     path: &str,
@@ -959,7 +992,12 @@ pub fn update(
     settings: &Settings,
     open: Option<&str>,
 ) -> Updated {
-    let parsed = read(koil, text, hidden);
+    let mut parsed = read(koil, text, hidden);
+    for i in 0..parsed.zipped.len() {
+        let message = "Koil can't copy this out of its zip".to_string();
+        let problem = error_on(&parsed, parsed.zipped[i].entry, message);
+        parsed.problems.push(problem);
+    }
     let failed = |problems: Vec<Problem>, path_problems: Vec<Problem>, message: String| Updated {
         problems,
         path_problems,
@@ -1097,7 +1135,13 @@ pub struct Question {
 /// its dirs' as far as they're counted.
 pub fn sync(koil: &mut Koil, sizes: &dyn SizeOf, text: &str, hidden: &[Hidden]) -> Synced {
     let parsed = read(koil, text, hidden);
-    let synced = match koil.sync(&parsed.entries) {
+    // Not those from a zip, which koil would take for new: what appeared on
+    // disk with the name of one would be it, and the paste would be lost.
+    let mut entries = Cow::Borrowed(&parsed.entries);
+    for zipped in parsed.zipped.iter().rev() {
+        entries.to_mut().remove(zipped.entry);
+    }
+    let synced = match koil.sync(&entries) {
         Ok(synced) => synced,
         Err(error) => {
             let dir = show_path(koil.current_dir());
@@ -1551,7 +1595,8 @@ pub enum Target {
 /// or else the file the entry is on disk; for an entry renamed or moved
 /// here, where its ID is on disk, as it's the same file or dir, which
 /// applying then moves. But a copy isn't the file it copies, whose changes
-/// the copy would get, nor a new file: it's made first (see [`copies`]).
+/// the copy would get, nor a new file: it's made first (see [`copies`]),
+/// and so is one from a zip (see [`Zipped`]).
 /// None on a line without an entry, or with an ID koil doesn't know.
 pub fn target_on_line(koil: &Koil, text: &str, hidden: &[Hidden], line: usize) -> Option<Target> {
     let parsed = read(koil, text, hidden);
@@ -1560,6 +1605,15 @@ pub fn target_on_line(koil: &Koil, text: &str, hidden: &[Hidden], line: usize) -
     let name = entry.name.to_string_lossy().into_owned();
     let at = koil.current_dir().join(&entry.name);
     let by_name = || unicode(&entry.name).map(Target::Dir);
+    if let Some(zipped) = parsed.zipped.iter().find(|zipped| zipped.entry == i) {
+        let copy = unicode(&at).map(|path| Target::Copy {
+            path,
+            name,
+            from: archive::visible(&zipped.place),
+            dir: entry.is_dir,
+        });
+        return Some(copy.unwrap_or_else(Target::Error));
+    }
     let target = match entry.id.map(|id| koil.path_of(id)) {
         None if entry.is_dir => by_name(),
         None => unicode(&at).map(|path| Target::New { path, name }),
@@ -2003,9 +2057,10 @@ pub fn copies_of(
 ) -> Result<Copies, String> {
     let copies = |koil: &Koil| match path {
         Some(path) => koil.copies_of(path),
+        // Not what's unpacked from a zip, which no command changes.
         None => (koil.changes().into_iter())
             .filter_map(|change| match change.action {
-                Action::Copy(_, to) => Some(to),
+                Action::Copy(from, to) => archive::came_from(&from).is_none().then_some(to),
                 _ => None,
             })
             .collect(),
@@ -2059,7 +2114,25 @@ pub fn describe_apply(koil: &Koil, error: &KoilError) -> String {
             "`{}` can't go to the trash, as its folder has none",
             relative(koil, path)
         ),
-        error => describe(error),
+        error => describe_failed(error),
+    }
+}
+
+/// Why an action failed, with what was unpacked from a zip to be copied
+/// named as where it is in the zip (see `archive::came_from`).
+fn describe_failed(error: &KoilError) -> String {
+    let why = describe(error);
+    let KoilError::ApplyFailed {
+        action: Action::Copy(from, _),
+        ..
+    } = error
+    else {
+        return why;
+    };
+    let unpacked = with_slashes(from).to_string_lossy().into_owned();
+    match archive::came_from(from) {
+        Some(shown) => why.replace(&unpacked, &shown),
+        None => why,
     }
 }
 
@@ -2072,7 +2145,7 @@ pub fn describe_create(koil: &Koil, error: &KoilError) -> String {
             "`{}` can't be created before the other changes are applied (Space Space)",
             relative(koil, path)
         ),
-        error => describe(error),
+        error => describe_failed(error),
     }
 }
 
@@ -2239,13 +2312,14 @@ pub fn describe_blocked(dir: &Path, blocked: &Blocked) -> String {
     }
 }
 
-/// `path` relative to `dir` if it's in it, else as [`show_path`] does.
+/// `path` relative to `dir` if it's in it, else as [`show_path`] does, or as
+/// where it is in a zip, if it was unpacked to be copied (see pasted.rs).
 fn shown_in(dir: &Path, path: &Path) -> String {
     match path.strip_prefix(dir) {
         Ok(rest) if !rest.as_os_str().is_empty() => {
             with_slashes(rest).to_string_lossy().into_owned()
         }
-        _ => show_path(path),
+        _ => archive::came_from(path).unwrap_or_else(|| show_path(path)),
     }
 }
 

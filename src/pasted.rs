@@ -1,0 +1,152 @@
+//! Entries yanked in a zip and pasted in a listing (see Zips in
+//! docs/files.md): unpacked in Koil's temp dir, and given IDs there, so
+//! koil copies them from there as it does any entry pasted from another
+//! dir. Without Qt.
+
+use std::collections::{BTreeMap, HashMap};
+use std::fs;
+use std::io;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
+
+use koil_core::{Id, Koil};
+
+use crate::archive;
+use crate::document::Stamp;
+use crate::listing::{self, Hidden, IN_ZIP, Problem};
+use crate::temp::TempDir;
+
+#[cfg(test)]
+mod tests;
+
+/// What was unpacked so far, by the hidden text of the entry (`zip:` and
+/// where it is), so one pasted twice, or read again, is unpacked once.
+type Known = HashMap<String, Unpacked>;
+
+/// An entry of a zip, unpacked.
+#[derive(Clone)]
+struct Unpacked {
+    /// The zip, as it was then: changed since, it may have another there.
+    zip: PathBuf,
+    stamp: Option<Stamp>,
+    /// Where it is now, and its ID there.
+    path: PathBuf,
+    id: Id,
+}
+
+impl Unpacked {
+    /// Whether it's still what the zip has, or what it had last, if the
+    /// zip is gone.
+    fn holds(&self) -> bool {
+        let now = Stamp::of(&self.zip);
+        (now.is_none() || now == self.stamp) && self.path.symlink_metadata().is_ok()
+    }
+}
+
+/// What was unpacked of zips, kept as long as the window, as koil can copy
+/// it until then: a change undone, or a line pasted again.
+#[derive(Default)]
+pub struct Pasted {
+    temp: TempDir,
+    /// How many times something was unpacked, which names each one's dir.
+    times: usize,
+    known: Known,
+}
+
+impl Pasted {
+    /// What gives the entries pasted in a listing IDs, on a thread of its
+    /// own, as a zip can have a big file; [`Pasted::keep`] takes it back.
+    pub fn unpacking(&mut self) -> io::Result<Unpacking> {
+        self.times += 1;
+        Ok(Unpacking {
+            into: self.temp.path()?.join(format!("paste-{}", self.times)),
+            known: self.known.clone(),
+            stop: Arc::default(),
+        })
+    }
+
+    /// Keeps what `unpacking` unpacked, unless it was stopped.
+    pub fn keep(&mut self, unpacking: Unpacking) {
+        self.known = unpacking.known;
+    }
+}
+
+/// See [`Pasted::unpacking`].
+pub struct Unpacking {
+    /// A dir of its own, not made yet.
+    into: PathBuf,
+    known: Known,
+    /// Once set, it stops, and leaves nothing (see `archive::unpack`).
+    pub stop: Arc<AtomicBool>,
+}
+
+impl Unpacking {
+    /// Has the icons of the entries of zips in the listing `text` hide IDs
+    /// of `koil`, rather than where they are in their zips, unpacking those
+    /// that aren't yet; or why one can't be, on its line, and then it
+    /// changes nothing.
+    pub fn give_ids(
+        &mut self,
+        koil: &mut Koil,
+        text: &str,
+        hidden: &mut [Hidden],
+    ) -> Result<(), Problem> {
+        let parsed = listing::parse(text, hidden);
+        // Each once, where it's first.
+        let mut missing: BTreeMap<&str, usize> = BTreeMap::new();
+        for zipped in &parsed.zipped {
+            let known = self.known.get(&format!("{IN_ZIP}{}", zipped.place));
+            if !known.is_some_and(Unpacked::holds) {
+                missing.entry(&zipped.place).or_insert(zipped.entry);
+            }
+        }
+        let mut made = Vec::new();
+        for (i, (&shown, &entry)) in missing.iter().enumerate() {
+            let dir = self.into.join(i.to_string());
+            match self.unpack(shown, dir) {
+                Ok(unpacked) => made.push((shown, unpacked)),
+                Err(why) => {
+                    let _ = fs::remove_dir_all(&self.into);
+                    return Err(listing::error_on(&parsed, entry, why));
+                }
+            }
+        }
+        let paths = made.iter().map(|(_, (_, _, path))| path.clone()).collect();
+        for (id, (shown, (zip, stamp, path))) in koil.ids_for(paths).into_iter().zip(made) {
+            archive::set_came_from(&path, shown);
+            let unpacked = Unpacked {
+                zip,
+                stamp,
+                path,
+                id,
+            };
+            self.known.insert(format!("{IN_ZIP}{shown}"), unpacked);
+        }
+        for h in hidden.iter_mut().filter(|h| h.text.starts_with(IN_ZIP)) {
+            if let Some(unpacked) = self.known.get(&h.text) {
+                h.text = unpacked.id.0.to_string();
+            }
+        }
+        Ok(())
+    }
+
+    /// Unpacks the entry `shown` (as its icon hides it, after `IN_ZIP`)
+    /// into the new dir `dir`: its zip, as it was before, and where it is.
+    fn unpack(
+        &self,
+        shown: &str,
+        dir: PathBuf,
+    ) -> Result<(PathBuf, Option<Stamp>, PathBuf), String> {
+        let (zip, place) = archive::place_of(shown).ok_or_else(|| {
+            let shown = archive::visible(shown);
+            format!("Can't copy `{shown}`: its zip isn't there any more")
+        })?;
+        // Before it's read: a change after it is one.
+        let stamp = Stamp::of(&zip);
+        fs::create_dir_all(&dir)
+            .map_err(|why| format!("Can't make a dir to unpack it in: {why}"))?;
+        let path = archive::unpack_entry(&zip, place, &dir, &self.stop)?;
+        Ok((zip, stamp, path))
+    }
+}

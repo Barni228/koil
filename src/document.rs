@@ -1,7 +1,8 @@
 use std::io;
 use std::path::{Component, Path, PathBuf};
 use std::pin::Pin;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::sync::atomic::AtomicBool;
+use std::time::SystemTime;
 
 use cxx_qt::casting::{Downcast, Upcast};
 use cxx_qt::{CxxQtThread, CxxQtType, Threading};
@@ -12,6 +13,7 @@ use serde_json::json;
 use crate::convert::{Coalesced, path_string, to_json};
 #[cfg(target_os = "macos")]
 use crate::install;
+use crate::temp::TempDir;
 use crate::{archive, cli, ffi, listing, remote, web};
 
 /// Files the editor opens and saves, and the path on the command line.
@@ -309,9 +311,9 @@ pub struct DocumentRust {
     scratch_known: Option<(PathBuf, Option<Stamp>)>,
     /// Watches the file shown, for `file_changed`.
     watcher: Option<FileWatcher>,
-    /// Koil's own dir in the temp dir, once it's made (see `temp_dir`), and
-    /// how many times something was unpacked in it (see `unpack_zip`).
-    temp_dir: Option<PathBuf>,
+    /// For what shell commands are given that isn't on disk, and how many
+    /// times something was unpacked in it (see `unpack_zip`).
+    temp_dir: TempDir,
     unpacked: usize,
     /// Whether the line break at the end of the scratchpad's file was added.
     scratch_break: bool,
@@ -331,35 +333,7 @@ enum Picking {
 impl DocumentRust {
     /// The scratchpad's file (see `Document::write_scratchpad`).
     fn scratchpad_file(&mut self) -> io::Result<PathBuf> {
-        Ok(self.temp_dir()?.join(SCRATCHPAD))
-    }
-
-    /// The dir for what shell commands are given that isn't on disk, made
-    /// the first time, and taken away as the window goes: a new one, which
-    /// only the user can read, so nothing else can be in its place (`/tmp`
-    /// is everyone's on Linux).
-    fn temp_dir(&mut self) -> io::Result<PathBuf> {
-        if self.temp_dir.is_none() {
-            let nanos = SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .map_or(0, |d| d.subsec_nanos());
-            let dir = std::env::temp_dir().join(format!("koil-{}-{nanos}", std::process::id()));
-            #[cfg_attr(not(unix), allow(unused_mut))]
-            let mut builder = std::fs::DirBuilder::new();
-            #[cfg(unix)]
-            std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
-            builder.create(&dir)?;
-            self.temp_dir = Some(dir);
-        }
-        Ok(self.temp_dir.clone().unwrap())
-    }
-}
-
-impl Drop for DocumentRust {
-    fn drop(&mut self) {
-        if let Some(dir) = &self.temp_dir {
-            let _ = std::fs::remove_dir_all(dir);
-        }
+        Ok(self.temp_dir.path()?.join(SCRATCHPAD))
     }
 }
 
@@ -369,14 +343,14 @@ const SCRATCHPAD: &str = "scratchpad.txt";
 /// What tells that a file changed on disk: its size, and when it was
 /// modified.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct Stamp {
+pub struct Stamp {
     len: u64,
     modified: Option<SystemTime>,
 }
 
 impl Stamp {
     /// The file `path`'s, or None if it isn't there.
-    fn of(path: &Path) -> Option<Stamp> {
+    pub fn of(path: &Path) -> Option<Stamp> {
         let metadata = std::fs::metadata(path).ok()?;
         Some(Stamp {
             len: metadata.len(),
@@ -479,10 +453,11 @@ impl qobject::Document {
         // given, or an app it opened still has it.
         rust.unpacked += 1;
         let name = format!("zip-{}", rust.unpacked);
-        let unpacked = (rust.temp_dir())
+        let unpacked = (rust.temp_dir.path())
             .map_err(|why| format!("Can't make a dir to unpack it in: {why}"))
             .and_then(|dir| {
-                archive::unpack(Path::new(&path.to_string()), &places, &dir.join(name))
+                let (zip, into) = (path.to_string(), dir.join(name));
+                archive::unpack(Path::new(&zip), &places, &into, &AtomicBool::new(false))
             });
         to_json(&match unpacked {
             Ok(paths) => json!({ "paths": paths, "message": "" }),
@@ -713,7 +688,7 @@ impl qobject::Document {
     }
 
     fn read_scratchpad(&self) -> QString {
-        let file = self.temp_dir.as_ref().map(|dir| dir.join(SCRATCHPAD));
+        let file = self.temp_dir.made().map(|dir| dir.join(SCRATCHPAD));
         let bytes = file.and_then(|file| std::fs::read(file).ok());
         let text = decode_lossy(bytes.unwrap_or_default());
         let text = match self.scratch_break {

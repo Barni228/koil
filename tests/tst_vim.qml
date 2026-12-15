@@ -6485,6 +6485,25 @@ TestCase {
         });
         keys("u\"+p");
         compare(render(), "xy<M:ok>");
+        // But where an entry of a zip is means the same in all of them.
+        clipboard.data = JSON.stringify({
+            text: mushroom + mushroom,
+            hidden: [
+                {
+                    at: 0,
+                    icon: mushroom,
+                    text: "12"
+                },
+                {
+                    at: mushroom.length,
+                    icon: mushroom,
+                    text: "zip:~/a.zip/b"
+                }
+            ],
+            session: "another"
+        });
+        keys("u\"+p");
+        compare(render(), "xM<M:zip:~/a.zip/b>");
     }
 
     function test_mouseSelection() {

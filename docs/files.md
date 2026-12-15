@@ -346,12 +346,47 @@
     its command runs), and `replaceRange`, which every edit goes through,
     refuses too. Moving, searching, marking, yanking and visual mode work.
     Not while vim edits the command-line window over it.
-  - An entry's icon hides where it is (`listing::IN_ZIP`, `zip:`, and its
-    path), not an ID, so a line yanked there and pasted in a listing is an
-    error that says Koil can't copy it out, where without it, it would
-    have created an empty file of that name. Copying out so would need
-    koil-core to create a file from bytes. `:sav` in a file in a zip saves
-    it elsewhere, and shows that one.
+  - A line yanked there and pasted in a listing is copied out of the zip
+    (pasted.rs), as a line from another dir is copied. Its icon hides where
+    it is (`listing::IN_ZIP`, `zip:`, and its path, like
+    `~/a.zip/src/main.rs`: the zip is the first file on that way,
+    `archive::place_of`), not an ID, so to koil it's a new entry
+    (`Parsed::zipped`) until the next update. That one (`Koil.update`)
+    unpacks it into a dir of its own in Koil's temp dir (temp.rs), has
+    koil-core give it an ID there (`Koil::ids_for`), and gives koil the
+    listing with that ID, so it's a copy like any other from then on: it
+    can be renamed, applied in part, undone, and Enter makes it first.
+    Unpacked then rather than when it's applied, as everything that asks
+    about an entry (its size, whether it can be run, a copy's question)
+    finds it on disk, and the zip can be changed or deleted meanwhile, also
+    by the same apply; and not when it's yanked or pasted, which would
+    unpack what's never used.
+    - It's on the work's thread ("Unpacking… (Esc to stop)", see Waiting)
+      and written as it's read, so it can be of any size, unlike what's
+      shown or given to a command; but a zip in the zip it's in is still
+      read into memory. Esc stops the unpacking too (`stop`), not only the
+      wait, as it would go on filling the disk.
+    - If one can't be unpacked (its zip is gone, a file in a folder has a
+      name that goes out of it), it's an error on its line, and the update
+      changes nothing. A single entry's own name is never why, as the line
+      can give it another.
+    - Each is unpacked once (`Pasted::known`, by its hidden text), also
+      pasted twice or read again after `u`, unless the zip changed since
+      (its `Stamp`); one whose zip is gone is as it was. They stay until
+      the window closes, as `u` in the apply's question can have the copy
+      pending again.
+    - Everything Koil shows of it says where it was in the zip, not where
+      it is in the temp dir (`archive::came_from`, which `shown_in` asks):
+      `COPY   ~/a.zip/src/main.rs -> main.rs`, the hover, an error. It's
+      in a `static`, as the functions that show paths have only koil's.
+    - `listing::sync` doesn't give koil the ones not unpacked yet: a file
+      that appeared with the name of one would have been taken for it
+      (a new entry that's on disk now), and the paste lost without a word.
+      The two lines of one name are an error instead.
+    - It works between windows (and Koils) too, through `"+`: a hidden text
+      with `zip:` means the same in each, where an ID doesn't (see
+      Clipboard).
+    - `:sav` in a file in a zip saves it elsewhere, and shows that one.
 - **Links** (link.rs, `openLink` in main.qml): in a file or the
   scratchpad, gf (vim's `linkRequested`) opens the link under the cursor
   in Koil, as a drop does (`openDropped`: a dir is listed, a file opened,
