@@ -38,7 +38,10 @@ the only record of why things are as they are. A section named elsewhere
 A line a file; `docs/layout.md` says what each has, by function.
 
 - `src/lib.rs`: the modules and `run`, the startup; loads `qml/main.qml`.
-  `src/main.rs` calls it. `src/cli.rs`: the command line.
+  `src/main.rs` calls it. `src/args.rs` (the command line's options,
+  without Qt) and `src/cli.rs` (what Koil does with them): the command
+  line. `src/bin/koil-cli.rs`: the `koil` command on Windows, which runs
+  Koil's program; it must not use Koil's library, which brings Qt.
 - `src/listing.rs`: the listing as text, without Qt; most of Koil's logic.
 - `src/history.rs` (undo history's file), `recent.rs` (the recent
   folders' file), `info.rs` (`K`), `shell.rs`,
@@ -82,7 +85,9 @@ A line a file; `docs/layout.md` says what each has, by function.
   Running Koil): `cargo run -- --foreground dir` runs it there, logs and
   all, as a test's `./target/debug/koil dir 2>&1 | grep` does when no
   debug Koil runs. With `-c q`, a window closes itself, so `-w` and `-p`
-  can be tried without keys. Try applying in a
+  can be tried without keys. `cargo run` runs Koil (`default-run`);
+  `cargo run --bin koil-cli -- dir` the `koil` command Windows installs
+  (which runs `koil.exe` beside it). Try applying in a
   scratch dir: it really moves and trashes files.
 - `cargo test` runs the Rust tests (install.rs's run `osascript`, but
   never as admin); `cargo clippy --all-targets`, `cargo fmt`.

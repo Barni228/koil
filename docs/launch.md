@@ -1,6 +1,7 @@
 # Starting Koil
 
-- **Command line** (cli.rs, read in `main` before the app, so `--help`
+- **Command line** (args.rs, which the `koil` command on Windows compiles
+  too, and cli.rs, read in `main` before the app, so `--help`
   doesn't show it in the Dock): `koil [OPTIONS] [PATH] [+N]`, parsed by
   clap's builder (`arg!`, not derive), its help and errors clap's (exit
   2), printed by `clap::Error::exit` once `attach_console` ran. The path
@@ -108,11 +109,13 @@
   (`start_apart`: the same exe with a hidden `--serve`, no window until a
   request, in a session of its own (`setsid`) or a detached process on
   Windows, with null stdin, stdout and stderr, which would keep a pipe,
-  `koil -p | sort`, or the terminal waiting; `listening` waits up to
+  `koil -p | sort`, or the terminal waiting, and on Windows without
+  inheriting this one's (`keep_handles`, see The koil command); `listening` waits up to
   15 s for it to listen, and a `--serve` Koil asked nothing in 30 s
   quits), so the terminal is free at once, and `-w` waits for one
   window, not for a Koil that more windows keep running; but only when
-  something waits for it, `-w`, `-p`, or a terminal (stdin, stdout or
+  something waits for it, `-w`, `-p`, the `koil` command on Windows
+  (`--from-cli`, see The koil command), or a terminal (stdin, stdout or
   stderr, `from_terminal`; on Windows also a program that started Koil
   with a console, `parent_console`, as a release build is a GUI app,
   whose handles are no terminal's even there: so from a terminal with
@@ -154,12 +157,43 @@
   what's there, which the window reads whenever it's active: this
   Koil's script, another Koil's (by `MARK`, the line after `#!`: one
   moved, or another copy; Replace makes it this one's), another program,
-  or nothing. On Windows, the installer's `addtopath` task puts Koil's
-  folder last in the PATH (the user's, or the machine's for all users),
-  in `[Code]` (`SetPath`), which takes it out when uninstalled or
-  reinstalled without the task; last, as Koil's Qt DLLs are on the PATH
-  with it, and mustn't come before another Qt's. Untried, but CI's ISCC
-  compiles the code.
+  or nothing. On Windows, the command is a program of its own,
+  `bin\koil.exe` where Koil is installed (src/bin/koil-cli.rs, cargo's
+  `koil-cli`, which package-windows.ps1 copies there, with the
+  `vcruntime` it uses): Koil's program is a GUI app, which cmd and
+  PowerShell don't wait for, so `koil -w` didn't wait there, and `-p`'s
+  text came after the prompt; this one is a console program, which every
+  shell waits for, as Zed's `bin\Zed.exe` and VS Code's `bin\code.cmd`
+  are. It reads the command line with args.rs (so `--help`, `--version`
+  and a mistake are told at once), runs Koil's program (`..\koil.exe`, or
+  beside it as cargo builds them: `koil_beside`) with it and a hidden
+  `--from-cli`, and returns when that does, with its exit code: it hands
+  what's asked for over, starting Koil apart even with none running, as
+  from a terminal, and never runs as Koil (see Running Koil). Koil's
+  program can't read this console, nor write to it: so the command reads
+  stdin itself (`-`, or piped text, as `read_stdin` would) and hands it
+  on in a pipe, and relays the output to its console (a pipe or a file,
+  `koil -p | sort`, is given on as it is). Not a `.cmd`, as VS Code's:
+  cmd reads `%`, `^`, `&` and `!` in its arguments, which `-c` has
+  (`-c 's/%/x/'`). It's Rust's std and args.rs alone, compiled in, not
+  Koil's library, which would bring Qt with it (cxx-qt's initializers are
+  linked whole, `+whole-archive`): so the installer's `addtopath` task
+  puts Koil's `bin` folder on the PATH, last (the user's, or the
+  machine's for all users), with no Qt DLLs, which mustn't come before
+  another Qt's, and takes out Koil's own folder, which earlier versions
+  put there; in `[Code]` (`SetPath`), which takes it out when
+  uninstalled or reinstalled without the task (untried: CI's ISCC
+  compiles the code; the staged install was tried with only Windows' own
+  folders and `bin` on the PATH). Windows gives a program every handle
+  that can be inherited, not only the stdin, stdout and stderr it's
+  given, so the command keeps its own from Koil's program, which keeps
+  its own from what it starts (`keep_handles` in each): else the Koil
+  started apart had the command's output pipe, and `koil dir | cat`
+  waited until that Koil quit. Tried in a console's PowerShell and Git
+  Bash: `--version`, a mistake (exit 2), `koil dir` with none running
+  (returns at once), `-w` (waits until the window closes), `-p` with
+  piped text and to the console (before the prompt, accents and CJK
+  right), and `koil dir | cat` (returns at once, Koil running on).
 - **Open in Koil**: on macOS, a service (`NSServices` in Info.plist) on
   what's selected in Finder, only there (`NSRequiredContext`, without
   which macOS also has a service off at first): in its right-click menu

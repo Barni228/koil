@@ -145,12 +145,15 @@ Name: "{autodesktop}\Koil"; Filename: "{app}\{#AppExe}"; Tasks: desktopicon
 Filename: "{app}\{#AppExe}"; Description: "{cm:LaunchProgram,Koil}"; Flags: nowait postinstall skipifsilent
 
 [Code]
-// The addtopath task: Koil's folder last in the PATH, the current user's,
-// or the machine's in an all-users install (as HKA is). Last, as its Qt
-// DLLs are on the PATH then too, and must not come before another Qt's.
-// [Registry] could only append to the value, without seeing whether it's
-// there already or taking it out again, so this does that: when Koil is
-// uninstalled, or reinstalled without the task.
+// The addtopath task: Koil's bin folder last in the PATH, the current
+// user's, or the machine's in an all-users install (as HKA is). It has the
+// `koil` command alone (a console program that runs Koil's, which shells
+// wait for; see src/bin/koil-cli.rs), not Qt's DLLs, which mustn't come
+// before another Qt's. Koil's own folder, which earlier versions put on
+// the PATH, is taken out. [Registry] could only append to the value,
+// without seeing whether it's there already or taking it out again, so
+// this does that: when Koil is uninstalled, or reinstalled without the
+// task.
 
 function EnvironmentRoot: Integer;
 begin
@@ -194,15 +197,16 @@ begin
   end;
 end;
 
-// Puts Koil's folder last in the PATH if Add, or else takes it out.
+// Puts Koil's bin folder last in the PATH if Add, or else takes it out;
+// Koil's own folder, either way.
 procedure SetPath(Add: Boolean);
 var
   Path, NewPath, Dir: String;
 begin
-  Dir := ExpandConstant('{app}');
+  Dir := ExpandConstant('{app}\bin');
   if not RegQueryStringValue(EnvironmentRoot, EnvironmentKey, 'Path', Path) then
     Path := '';
-  NewPath := WithoutDir(Path, Dir);
+  NewPath := WithoutDir(WithoutDir(Path, ExpandConstant('{app}')), Dir);
   if Add then
   begin
     if (NewPath <> '') and (NewPath[Length(NewPath)] <> ';') then

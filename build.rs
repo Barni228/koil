@@ -80,7 +80,8 @@ fn main() {
         }
     }
 
-    // The exe's icon on Windows (nothing elsewhere).
+    // The exe's icon on Windows (nothing elsewhere), Koil's and the `koil`
+    // command's (`rustc-link-arg-bins` links it into both).
     println!("cargo::rerun-if-changed=packaging/windows/koil.ico");
     embed_resource::compile("packaging/windows/koil.rc", embed_resource::NONE)
         .manifest_optional()

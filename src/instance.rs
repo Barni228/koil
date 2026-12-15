@@ -148,10 +148,14 @@ fn ask(mut stream: Stream, start: &Start) -> io::Result<Answer> {
 /// process is done. False if this process should be Koil: with
 /// `--foreground` (or `--serve`, which the command line started), or with
 /// none running when nothing waits for it to return, as when Finder, the
-/// Dock or Explorer start Koil (not from a terminal, nor `-w` or `-p`),
-/// or if the one started apart didn't answer. It exits if the Koil asked
-/// says it can't.
+/// Dock or Explorer start Koil (not from a terminal, nor the `koil` command,
+/// nor `-w` or `-p`), or if the one started apart didn't answer. It exits
+/// if the Koil asked says it can't.
 pub fn hand_over(args: &Args) -> bool {
+    #[cfg(windows)]
+    if args.from_cli {
+        keep_handles();
+    }
     if args.foreground || args.serve {
         return false;
     }
@@ -160,7 +164,7 @@ pub fn hand_over(args: &Args) -> bool {
         finish(ask(stream, &start), &start);
         return true;
     }
-    if !start.wait && !from_terminal() {
+    if !start.wait && !args.from_cli && !from_terminal() {
         return false;
     }
     match start_apart().and_then(listening) {
@@ -218,6 +222,27 @@ fn parent_console() -> bool {
     true
 }
 
+/// Keeps this process's stdin, stdout and stderr from the programs it
+/// starts (Koil started apart, or `:!` commands, in a Koil the `koil`
+/// command started). Windows gives a program every handle that can be
+/// inherited, not only the stdin, stdout and stderr it's given, and a
+/// pipe (the `koil` command's, or `| sort`'s) isn't done until every
+/// program that has it ends: so that command, or sort, waited until the
+/// Koil started apart quit.
+#[cfg(windows)]
+fn keep_handles() {
+    use windows_sys::Win32::Foundation::{HANDLE_FLAG_INHERIT, SetHandleInformation};
+    use windows_sys::Win32::System::Console::{
+        GetStdHandle, STD_ERROR_HANDLE, STD_INPUT_HANDLE, STD_OUTPUT_HANDLE,
+    };
+
+    for kind in [STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, STD_ERROR_HANDLE] {
+        // SAFETY: only the handle's flag changes; for none (a GUI app's
+        // stdout, unless it was given one) it fails, as it may.
+        unsafe { SetHandleInformation(GetStdHandle(kind), HANDLE_FLAG_INHERIT, 0) };
+    }
+}
+
 /// Prints what the Koil asked answered for `start`: `-p`'s text, or why
 /// it couldn't (then exits).
 fn finish(answer: io::Result<Answer>, start: &Start) {
@@ -269,6 +294,8 @@ fn start_apart() -> io::Result<Child> {
         const DETACHED_PROCESS: u32 = 0x8;
         const CREATE_NEW_PROCESS_GROUP: u32 = 0x200;
         command.creation_flags(DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP);
+        // nor the handles of them (see `keep_handles`)
+        keep_handles();
     }
     command.spawn()
 }

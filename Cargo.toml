@@ -9,6 +9,15 @@ publish = false
 # cxx-qt-build hands the C++ it builds (and the QML module) on to a crate
 # that depends on this one only by a links key: the web build's (`web/`).
 links = "koil"
+# `cargo run` runs Koil, not the `koil` command beside it.
+default-run = "koil"
+
+# The `koil` command on Windows, `bin\koil.exe` as installed: a console
+# program that runs Koil's (a GUI app, which cmd and PowerShell don't wait
+# for) and waits for it. Without Qt (see the file).
+[[bin]]
+name = "koil-cli"
+path = "src/bin/koil-cli.rs"
 
 [dependencies]
 # First-party dependencies

@@ -27,6 +27,11 @@ if ($LASTEXITCODE) { throw "cargo build failed" }
 if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
 New-Item -ItemType Directory $stage | Out-Null
 Copy-Item "$root\target\release\koil.exe" $stage
+# The `koil` command (src/bin/koil-cli.rs), a console program, in a folder
+# of its own, which the installer puts on the PATH: without Qt's DLLs,
+# which then aren't on it.
+New-Item -ItemType Directory "$stage\bin" | Out-Null
+Copy-Item "$root\target\release\koil-cli.exe" "$stage\bin\koil.exe"
 
 # Without what Koil never loads, as bundle-macos.sh: the plugins for
 # pictures (image formats, SVG icons), the network (TLS, network
@@ -60,8 +65,10 @@ foreach ($path in $unused) {
 }
 
 # Ship the MSVC runtime DLLs app-locally so a fresh Windows install doesn't
-# need the Visual C++ Redistributable.
+# need the Visual C++ Redistributable; the `koil` command, in bin, uses
+# only vcruntime (it's Rust's std alone).
 Copy-Item "$env:VCToolsRedistDir\x64\Microsoft.VC*.CRT\*.dll" $stage
+Copy-Item "$env:VCToolsRedistDir\x64\Microsoft.VC*.CRT\vcruntime140*.dll" "$stage\bin"
 
 $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
 & $iscc "/DAppVersion=$version" "/DSourceDir=$stage" "/DOutputDir=$dist" "$root\packaging\windows\installer.iss"

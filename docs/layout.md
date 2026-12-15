@@ -6,13 +6,20 @@
   gives the engine the preview pane's thumbnails, loads `qml/main.qml`. Koil is a library so the web build (`web/`) can
   link it as a static one (see Web).
 - `src/main.rs`: the desktop app, which calls `koil::run`.
-- `src/cli.rs`: the command line, with clap's builder and `arg!`
-  (`command`, `parse`), the scratchpad's text from stdin (`read_stdin`),
+- `src/args.rs`: the command line's options, with clap's builder and
+  `arg!` (`Args`, `command`, `parse`), without Qt or anything else of
+  Koil's, as the `koil` command compiles it too (see Command line).
+- `src/cli.rs`: what Koil does with the command line: the scratchpad's
+  text from stdin (`read_stdin`), `-p`'s output (`print_scratchpad`),
   and `ARGS`, which `Document` gives QML as a `Start`, what a window
-  shows (see Command line).
+  shows (see Command line). Its tests are `parse`'s too.
 - `src/instance.rs`: one Koil at a time: handing the command line's
   `Start` to the Koil running, or one started apart, on a local socket
   (`hand_over`, `name`; see Running Koil). Its tests use a socket pair.
+- `src/bin/koil-cli.rs`: the `koil` command on Windows, a console program
+  that runs Koil's and waits for it, with args.rs and Rust's std alone,
+  not Koil's library, which brings Qt (see The koil command). Its test
+  finds Koil's program in a temp dir.
 - `src/install.rs`: the `koil` command on macOS, which the Settings window
   installs and removes (see The koil command). Its tests use a temp dir.
 - `src/listing.rs`: the listing as text, without Qt: `render`, `parse`
