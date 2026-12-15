@@ -14,6 +14,7 @@ fn main() {
     qml_files.sort();
     // Rebuild when a file is added or removed, not only when one changes.
     println!("cargo::rerun-if-changed=qml");
+    forget_types();
 
     let builder = CxxQtBuilder::new_qml_module(QmlModule::new("Koil").qml_files(qml_files));
     // MSVC reads a source file in the system's code page unless told it's
@@ -87,4 +88,20 @@ fn main() {
     embed_resource::compile("packaging/windows/koil.rc", embed_resource::NONE)
         .manifest_optional()
         .expect("koil.rc should compile");
+}
+
+/// Takes away what the last build in the same dir said of Koil's types
+/// (`System`, `Document` and `Koil`: their `plugin.qmltypes`). cxx-qt-build
+/// (0.10) compiles the QML before it writes that, so a build that changed
+/// them compiled it by the old ones, whose methods it calls by number: once
+/// one was added, Koil called another, and crashed as it started, until the
+/// next build. Without it, as in a new dir, those calls are left to Qt to
+/// find by name as Koil runs.
+fn forget_types() {
+    let out = std::env::var("OUT_DIR").expect("cargo should set OUT_DIR");
+    let types = format!("{out}/qt-build-utils/qml_modules/Koil/plugin.qmltypes");
+    if let Err(err) = std::fs::remove_file(&types) {
+        // None, in a new dir.
+        assert_eq!(err.kind(), std::io::ErrorKind::NotFound, "{types}: {err}");
+    }
 }

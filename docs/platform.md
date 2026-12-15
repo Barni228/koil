@@ -16,6 +16,16 @@
   (declaring it again fails); plain bridges like `ffi.rs` must declare it
   themselves. `#[auto_cxx_name]` turns snake_case into camelCase for QML.
   qmlcachegen rejects `native` as a QML property name (hence `System`).
+  cxx-qt-build (0.10) runs qmlcachegen before it writes Koil's types
+  (`plugin.qmltypes`), so a build in the same dir compiled the QML by the
+  last build's: the compiled code calls a method by its number, so after
+  one was added to `Document`, the first build called another method as it
+  started, and crashed in `QMetaObject::method` (the next build worked,
+  and so did `QML_DISK_CACHE=qmlc`, which leaves the compiled code out).
+  `build.rs` takes the old types away first (`forget_types`), so every
+  build is as one in a new dir, as CI's: qmlcachegen then leaves those
+  calls (some 40 functions of main.qml's 237) to Qt, which finds them by
+  name.
 - **macOS**: `MACOSX_DEPLOYMENT_TARGET` is set to 13.0 in `bundle-macos.sh`.
   Without it, cc and rustc target the build machine's macOS version.
   `macdeployqt` breaks signatures, so the bundle is re-signed ad hoc. The
