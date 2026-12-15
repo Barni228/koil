@@ -601,12 +601,22 @@
     asked each time (`System.quickLookShown`), as its own keys close it.
     On Windows, in PowerToys' Peek, or else QuickLook (QL-Win), the
     first installed of system.rs's `previewers` (Peek in
-    `%LOCALAPPDATA%\PowerToys\WinUI3Apps`, then `%ProgramFiles%`'s, then
+    `%LOCALAPPDATA%\PowerToys\WinUI3Apps`, a per-user install's, then
+    `%ProgramFiles%`'s, as PowerToys' installer has them, then
     QuickLook's in `%LOCALAPPDATA%\Programs\QuickLook` and
     `%ProgramFiles%`), started with the path (`peek`), or a message that
     says to install one: other apps, which can't be told what to show
     once open, nor closed, so they take the keys (their Esc closes
-    them), and don't follow the cursor; untried there: CI compiles it.
+    them), and don't follow the cursor. Peek shows a file it's given
+    only from PowerToys 0.96 on (PowerToys' #38754, `PEEK_SHOWS_PATHS`):
+    an older one (tried with 0.93) takes the path for nothing and runs on
+    without a window, waiting for its shortcut, so Space P did nothing
+    and left it running. So `previewer` passes over a Peek whose file
+    says it's older (`file_version`, its version resource, as
+    Explorer's Details show it), and says to update PowerToys if that's
+    all there is. Tried with Peek 0.99.1, also on a path with spaces and
+    accents. QuickLook from the Microsoft Store isn't found: it's a
+    package in `WindowsApps`, with no command of its own on the PATH.
     Nothing elsewhere (Linux, the web).
 - **Update** (`updateListing`): koil reads the entries with the settings they
   were shown with, then takes vim's `:set hidden/gitignore/regex`, then opens

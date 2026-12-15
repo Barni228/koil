@@ -112,25 +112,55 @@ fn previewer_found() {
     let local = tempfile::tempdir().unwrap();
     let programs = tempfile::tempdir().unwrap();
     let (local, programs) = (Some(local.path()), Some(programs.path()));
-    assert_eq!(previewer(local, programs), None);
-    assert_eq!(previewer(None, None), None);
+    let new = |_: &Path| Some((0, 99));
+    let install_one = "Space P shows files with PowerToys' Peek or QuickLook: install one";
+    assert_eq!(previewer(local, programs, new), Err(install_one.into()));
+    assert_eq!(previewer(None, None, new), Err(install_one.into()));
     let install = |dir: Option<&Path>, path: &str| {
         let program = dir.unwrap().join(path);
         std::fs::create_dir_all(program.parent().unwrap()).unwrap();
         std::fs::write(&program, "").unwrap();
         program
     };
-    let quick_look = install(programs, "QuickLook/QuickLook.exe");
-    assert_eq!(previewer(local, programs), Some(quick_look));
     let peek = install(programs, "PowerToys/WinUI3Apps/PowerToys.Peek.UI.exe");
-    assert_eq!(previewer(local, programs), Some(peek));
+    assert_eq!(previewer(local, programs, new), Ok(peek.clone()));
+    // One that can't be read is tried.
+    assert_eq!(previewer(local, programs, |_| None), Ok(peek.clone()));
+    // A Peek before 0.96 doesn't show a path it's given.
+    let old = |program: &Path| match program.ends_with("PowerToys.Peek.UI.exe") {
+        true => Some((0, 93)),
+        false => Some((4, 6)),
+    };
+    let update = "Space P needs PowerToys 0.96 or later, whose Peek shows a file it's \
+                  given (this is 0.93): update it, or install QuickLook";
+    assert_eq!(previewer(local, programs, old), Err(update.into()));
+    assert_eq!(previewer(local, programs, |_| Some((1, 0))), Ok(peek));
+    let quick_look = install(programs, "QuickLook/QuickLook.exe");
+    assert_eq!(previewer(local, programs, old), Ok(quick_look));
     let users_peek = install(local, "PowerToys/WinUI3Apps/PowerToys.Peek.UI.exe");
-    assert_eq!(previewer(local, programs), Some(users_peek));
+    assert_eq!(previewer(local, programs, new), Ok(users_peek));
     // Only where it's looked for.
     assert_eq!(
-        previewer(None, programs).unwrap().parent(),
+        previewer(None, programs, new).unwrap().parent(),
         programs
             .map(|dir| dir.join("PowerToys/WinUI3Apps"))
             .as_deref()
     );
+}
+
+/// A file's version as its version resource has it: Qt's DLL's is Qt's
+/// (6.x), and a file without one has none. Not one of Windows' own files,
+/// which a program not made for Windows 10 is told are 6.2.
+#[cfg(windows)]
+#[test]
+fn file_version_read() {
+    let file = tempfile::NamedTempFile::new().unwrap();
+    assert_eq!(file_version(file.path()), None);
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    let qt = std::env::split_paths(&path)
+        .map(|dir| dir.join("Qt6Core.dll"))
+        .find(|dll| dll.is_file())
+        .expect("Qt's DLLs are on the PATH, as the tests need them");
+    let version = file_version(&qt);
+    assert!(version.is_some_and(|(major, _)| major == 6), "{version:?}");
 }

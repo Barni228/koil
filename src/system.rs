@@ -958,12 +958,79 @@ fn previewers(local: Option<&Path>, programs: Option<&Path>) -> Vec<PathBuf> {
     found
 }
 
-/// The first of `previewers` that's installed.
+/// The first PowerToys whose Peek shows a file it's given on its command
+/// line (0.96, PowerToys' #38754): an older one takes the path for nothing
+/// and runs on without a window, waiting for its shortcut.
 #[cfg_attr(not(windows), allow(dead_code))]
-fn previewer(local: Option<&Path>, programs: Option<&Path>) -> Option<PathBuf> {
-    previewers(local, programs)
-        .into_iter()
-        .find(|program| program.is_file())
+const PEEK_SHOWS_PATHS: (u16, u16) = (0, 96);
+
+/// The first of `previewers` that's installed and shows a path it's
+/// given: not a Peek older than `PEEK_SHOWS_PATHS` (by `version`, a
+/// program's major and minor version, as its file says; one it can't
+/// read is tried), or else why there's none.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn previewer(
+    local: Option<&Path>,
+    programs: Option<&Path>,
+    version: impl Fn(&Path) -> Option<(u16, u16)>,
+) -> Result<PathBuf, String> {
+    let mut old_peek = None;
+    for program in previewers(local, programs) {
+        if !program.is_file() {
+            continue;
+        }
+        let name = program.file_name().unwrap_or_default();
+        let peek = name.eq_ignore_ascii_case("PowerToys.Peek.UI.exe");
+        match version(&program) {
+            Some(old) if peek && old < PEEK_SHOWS_PATHS => old_peek = old_peek.or(Some(old)),
+            _ => return Ok(program),
+        }
+    }
+    Err(match old_peek {
+        Some((major, minor)) => {
+            let (needed, needed_minor) = PEEK_SHOWS_PATHS;
+            format!(
+                "Space P needs PowerToys {needed}.{needed_minor} or later, whose Peek shows a \
+                 file it's given (this is {major}.{minor}): update it, or install QuickLook"
+            )
+        }
+        None => "Space P shows files with PowerToys' Peek or QuickLook: install one".into(),
+    })
+}
+
+/// `program`'s major and minor version, as its file's version resource
+/// says (Explorer's Properties > Details), if it has one.
+#[cfg(windows)]
+fn file_version(program: &Path) -> Option<(u16, u16)> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Storage::FileSystem::{
+        GetFileVersionInfoSizeW, GetFileVersionInfoW, VS_FIXEDFILEINFO, VerQueryValueW,
+    };
+
+    let name: Vec<u16> = program.as_os_str().encode_wide().chain([0]).collect();
+    // SAFETY: `name` ends with a NUL.
+    let size = unsafe { GetFileVersionInfoSizeW(name.as_ptr(), std::ptr::null_mut()) };
+    if size == 0 {
+        return None;
+    }
+    let mut data = vec![0u8; size as usize];
+    // SAFETY: `data` is as long as said.
+    if unsafe { GetFileVersionInfoW(name.as_ptr(), 0, size, data.as_mut_ptr().cast()) } == 0 {
+        return None;
+    }
+    let root = [u16::from(b'\\'), 0];
+    let mut fixed: *mut std::ffi::c_void = std::ptr::null_mut();
+    let mut length = 0u32;
+    // SAFETY: `data` is what GetFileVersionInfoW filled, and `root` ends
+    // with a NUL; what `fixed` points to is in `data`.
+    let found =
+        unsafe { VerQueryValueW(data.as_ptr().cast(), root.as_ptr(), &mut fixed, &mut length) };
+    if found == 0 || fixed.is_null() || (length as usize) < size_of::<VS_FIXEDFILEINFO>() {
+        return None;
+    }
+    // SAFETY: checked above to be a whole VS_FIXEDFILEINFO, in `data`.
+    let ms = unsafe { (*fixed.cast::<VS_FIXEDFILEINFO>()).dwFileVersionMS };
+    Some(((ms >> 16) as u16, (ms & 0xffff) as u16))
 }
 
 /// Space P away from macOS: `path` in PowerToys' Peek, or else QuickLook
@@ -977,11 +1044,7 @@ fn peek(path: &Path) -> Result<(), String> {
         let dir = |name: &str| std::env::var_os(name).map(PathBuf::from);
         let local = dir("LOCALAPPDATA");
         let programs = dir("ProgramFiles");
-        let Some(program) = previewer(local.as_deref(), programs.as_deref()) else {
-            return Err(
-                "Space P shows files with PowerToys' Peek or QuickLook: install one".into(),
-            );
-        };
+        let program = previewer(local.as_deref(), programs.as_deref(), file_version)?;
         let path = path.to_string_lossy().replace('/', "\\");
         // Windows has no zombies: what it starts needn't be waited for.
         Command::new(&program)
