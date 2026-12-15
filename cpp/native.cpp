@@ -15,6 +15,7 @@
 #include <QtCore/QJsonDocument>
 #include <QtCore/QJsonObject>
 #include <QtCore/QMimeData>
+#include <QtCore/QMimeDatabase>
 #include <QtCore/QMutex>
 #include <QtCore/QCache>
 #include <QtCore/QPointer>
@@ -2143,11 +2144,11 @@ namespace {
 class ThumbnailResponse : public QQuickImageResponse
 {
 public:
-  ThumbnailResponse(const QString& path, const QSize& size)
+  ThumbnailResponse(const QString& path, const QSize& size, bool icon)
     : made(std::make_shared<Made>())
   {
     made->response = this;
-    cancelIt = makeThumbnail(path, size, [made = made](const QImage& image) {
+    cancelIt = makeThumbnail(path, size, icon, [made = made](const QImage& image) {
       QMutexLocker lock(&made->mutex);
       if (!made->response)
         return;
@@ -2198,6 +2199,12 @@ private:
 class ThumbnailProvider : public QQuickAsyncImageProvider
 {
 public:
+  // Whether it gives icons, not thumbnails.
+  explicit ThumbnailProvider(bool icon)
+    : icon(icon)
+  {
+  }
+
   QQuickImageResponse* requestImageResponse(const QString& id, const QSize& requestedSize) override
   {
     // Qt gives the id with some of the URL's escapes decoded (spaces),
@@ -2207,8 +2214,11 @@ public:
     // The Image's sourceSize, in pixels: Qt multiplies it by the screen's
     // ratio for an image provider's.
     const QSize size = requestedSize.isValid() && !requestedSize.isEmpty() ? requestedSize : QSize(512, 512);
-    return new ThumbnailResponse(path, size);
+    return new ThumbnailResponse(path, size, icon);
   }
+
+private:
+  const bool icon;
 };
 
 } // namespace
@@ -2216,7 +2226,8 @@ public:
 void
 useThumbnails(QQmlApplicationEngine& engine)
 {
-  engine.addImageProvider(QStringLiteral("thumbnail"), new ThumbnailProvider);
+  engine.addImageProvider(QStringLiteral("thumbnail"), new ThumbnailProvider(false));
+  engine.addImageProvider(QStringLiteral("icon"), new ThumbnailProvider(true));
 }
 #endif
 
@@ -2225,11 +2236,12 @@ useThumbnails(QQmlApplicationEngine& engine)
 // plugins, on its pool's threads: those the system's Qt has on Linux,
 // whose desktops share no one way to make thumbnails.
 std::function<void()>
-makeThumbnail(const QString& path, const QSize& size, std::function<void(const QImage&)> done)
+makeThumbnail(const QString& path, const QSize& size, bool icon, std::function<void(const QImage&)> done)
 {
   auto canceled = std::make_shared<std::atomic_bool>(false);
   QThreadPool::globalInstance()->start([=] {
-    if (*canceled) {
+    // No icon: the pane shows the listing's.
+    if (*canceled || icon) {
       done({});
       return;
     }
@@ -2247,6 +2259,21 @@ makeThumbnail(const QString& path, const QSize& size, std::function<void(const Q
     done(reader.read());
   });
   return [canceled] { *canceled = true; };
+}
+#endif
+
+#if !defined(Q_OS_MACOS) && !defined(Q_OS_WIN)
+// macOS's is in finder_mac.mm, Windows' in apps_win.cpp.
+QString
+fileProperties(const QString& path)
+{
+#ifdef Q_OS_WASM
+  Q_UNUSED(path);
+  return {};
+#else
+  const QJsonObject found{ { QStringLiteral("kind"), QMimeDatabase().mimeTypeForFile(path).comment() } };
+  return QString::fromUtf8(QJsonDocument(found).toJson(QJsonDocument::Compact));
+#endif
 }
 #endif
 

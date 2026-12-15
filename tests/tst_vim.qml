@@ -9591,6 +9591,34 @@ TestCase {
         compare(pane.colors.x[0], "red");
         pane.show({ path: "/empty", kind: "folder", text: "", count: 0 });
         compare(pane.note, "Empty folder");
+        // A zip's entries, as a folder's, with what all of it is.
+        pane.show({ path: "/a.zip", kind: "archive", text: "x  a/", count: 1, summary: "3 files, 2 KB unpacked" });
+        verify(pane.showsFolder);
+        compare([pane.note, pane.summary], ["", "3 files, 2 KB unpacked"]);
+        pane.show({ path: "/empty.zip", kind: "archive", count: 0, summary: "0 files, 0 B unpacked" });
+        verify(!pane.showsFolder);
+        compare(pane.note, "Empty archive");
+        // A file without a picture (there's no image provider here, so none
+        // has one): its icon, its name and what's known of it.
+        ignoreWarning(/image:\/\/thumbnail/);
+        ignoreWarning(/image:\/\/icon/);
+        pane.show({ path: "/a.exe", kind: "picture", name: "a.exe", icon: "x", colors: { x: ["red", "blue"] },
+            details: [["Type", "Application"], ["Size", "1.2 KB"]] });
+        tryVerify(() => pane.showsDetails);
+        compare(pane.note, "");
+        const shown = [];
+        const collect = item => {
+            if (item.visible && item.text)
+                shown.push(item.text);
+            for (const child of item.children)
+                collect(child);
+        };
+        tryVerify(() => {
+            shown.length = 0;
+            collect(pane);
+            return shown.includes("x");
+        });
+        compare(shown.filter(text => text !== "x"), ["a.exe", "Type", "Application", "Size", "1.2 KB"]);
         // Why there's none, or that there's none.
         pane.show({ path: "/locked", kind: "none", message: "Can't read it: Permission denied" });
         compare(pane.note, "Can't read it: Permission denied");
@@ -9601,6 +9629,8 @@ TestCase {
         pane.show({});
         compare([pane.path, pane.kind, pane.text, pane.count, pane.note], ["", "", "", 0, ""]);
         verify(!pane.showsText);
+        verify(!pane.showsDetails);
+        compare(pane.details.length, 0);
     }
 
     // A key typed in normal mode with nothing typed before it goes to

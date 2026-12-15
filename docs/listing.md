@@ -482,9 +482,24 @@
     each its icon, two spaces and its name (`listing::icon`, `slashed`),
     colored as the listing (`setListingColors`), and under them how many
     it has ("1,234 items"). Empty, it says so. A link to one is one.
+  - A zip (`Kind::Archive`, `archive`), by how it starts rather than its
+    name, so a `.jar` or a `.mcpack` too: its entries as a folder's, with
+    the listing's dirs first, read from its index alone (the `zip` crate,
+    which the web's export has anyway), so nothing is unpacked, however
+    big. Those at its top, or if that's only a dir, as many zips have,
+    those in the deepest dir all of it is in (`common_dir`), which the
+    line under them says, as before each name, a long one left no room
+    for the names: "22 files, 268 MB unpacked, in app/". All of them, also
+    hidden ones, but not macOS's `__MACOSX/`. A name is shown on one
+    line, what can't be seen in it as `\u{fffd}` (`printable`). Not a
+    document or a drawing that is a zip inside (`ZIPPED`: a `.docx`, an
+    `.epub`), which nobody opens as one: its picture, or else its details,
+    as one that's broken. Other archives have their details: 7z and RAR
+    would each need a reader of its own, and a tar has no index, so a
+    `.tar.gz` would be unpacked to be listed.
   - A pipe, a socket or a device (`Kind::None`), which reading could
-    wait on forever, or what can't be read, which says why ("Can't read
-    it: …"): "No preview".
+    wait on forever: "No preview", or what can't be read, which says why
+    ("Can't read it: …").
   - Else (`Kind::Picture`), the system's thumbnail of it, as Finder
     makes them, rather than Qt's image plugins decoding it. Those cover
     more (a camera's RAW, HEIC, PSD, a video's frame, a PDF's first
@@ -524,15 +539,40 @@
     holds the window. The response may finish on any thread, also after
     Qt deleted it, so what it made is kept apart under a mutex, and
     `finished` is queued on its thread: Qt has it even if the thumbnail
-    came before it had the response. No thumbnail (a folder) is an empty
+    came before it had the response. No thumbnail is an empty
     image, not an error, which Qt writes to the console for every one:
-    the pane says "No preview". The thumbnail is made for the pane's
+    the pane shows its details. The thumbnail is made for the pane's
     size (`sourceSize`, in steps of 128, so a window resized by dragging
     makes it again only now and then; Qt multiplies it by the screen's
     ratio for an image provider), and shown no bigger than it is, so a
     small picture stays small; the last one stays until the next is made
     (`retainWhileLoading`), and none is cached (`cache: false`), as the
     file can change on disk, and the system's cache knows.
+  - A file that has no thumbnail, as most do on Windows (a program, a
+    sound, an installer), where the pane said only "No preview": its
+    icon, its name and its details (`Preview::details`; `showsDetails`).
+    The icon is the system's, as Explorer or Finder shows it (`image://icon/`,
+    the same provider: `SIIGBF_ICONONLY`, Quick Look's icon
+    representation), or where it has none (Linux, a share on Windows) the
+    listing's. The details are its type, size and when it was modified,
+    and what the system knows of it besides (`fileProperties`, a
+    `preview::Properties` as JSON): the type as Explorer's Type column has
+    it (`SHGetFileInfo`), Finder's Kind (`NSURLLocalizedTypeDescriptionKey`)
+    or the MIME type's description on Linux, else by the extension; and
+    only on Windows, from its property store, a program's description,
+    company and version, and a sound's title, artist, album, length and bit
+    rate. An installer's (`.msi`) title is always "Installation
+    Database", so its subject is the description and its author the
+    company. They're read with the preview, on its thread, before it's
+    known whether there's a thumbnail, so they come at once with the icon,
+    which takes some 5 to 30 ms, so not of a photo or a video (by its
+    perceived type), which would wait for nothing. On macOS, where Quick
+    Look has a thumbnail of more, a sound's would need AudioToolbox
+    (`AudioFile`'s info dictionary, duration and bit rate, read at once on
+    any thread, unlike AVFoundation's), and a program's its bundle's
+    `Info.plist`, with an app, which is a folder there, shown by its
+    details rather than its entries; Spotlight's `MDItem` has both, but
+    only of what it indexed. The icon and the type on macOS are untried.
   - The pane follows the cursor as K's box does (`followCursor`:
     `followPreview`, by `infoSpot`, also after `showListing`, as another
     dir can have the cursor where it was), 50 ms after it stops

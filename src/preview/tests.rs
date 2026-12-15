@@ -4,6 +4,11 @@ use koil_core::Settings;
 
 use super::*;
 
+/// What the pane shows of `path`, which the system knows nothing of.
+fn read(path: &Path, settings: &Settings) -> Preview {
+    super::read(path, settings, |_| Properties::default())
+}
+
 /// What the pane shows of the file `name` in a temp dir, with `bytes`.
 fn of_file(name: &str, bytes: &[u8]) -> Preview {
     let dir = tempfile::tempdir().unwrap();
@@ -55,6 +60,158 @@ fn not_text() {
         of_file("a.bin", &[0xff, 0xfe, 0, 0, b'a', 0]).kind,
         Kind::Picture
     );
+}
+
+/// A file that may have no picture has its details, which need no reading
+/// for one shown otherwise.
+#[test]
+fn file_details() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("setup.EXE");
+    fs::write(&path, [b"MZ\0".as_slice(), &[0; 1197]].concat()).unwrap();
+    let known = |_: &Path| Properties {
+        kind: "Application".into(),
+        description: " Setup\nof it ".into(),
+        version: "1.2".into(),
+        ..Properties::default()
+    };
+    let preview = super::read(&path, &Settings::default(), known);
+    assert_eq!(
+        (preview.kind, preview.name.as_str()),
+        (Kind::Picture, "setup.EXE")
+    );
+    let (modified, rest) = preview.details.split_last().unwrap();
+    let row = |label, value: &str| (label, value.to_string());
+    assert_eq!(
+        rest,
+        [
+            row("Type", "Application"),
+            // On one line, what isn't known left out.
+            row("Description", "Setup\u{fffd}of it"),
+            row("Version", "1.2"),
+            row("Size", "1.2 KB"),
+        ]
+    );
+    assert_eq!(modified.0, "Modified");
+    assert!(modified.1.ends_with(" (just now)"), "{}", modified.1);
+    // Its icon in the listing, with its colors.
+    assert!(preview.colors.contains_key(&preview.icon));
+    // Without the system, the type is the extension's.
+    let unknown = read(&path, &Settings::default());
+    assert_eq!(unknown.details[0], row("Type", "EXE file"));
+    assert_eq!(of_file("noext", b"\0").details[0], row("Type", "File"));
+    // Text isn't asked about.
+    let text = dir.path().join("a.txt");
+    fs::write(&text, "hi").unwrap();
+    let read = super::read(&text, &Settings::default(), |_| panic!("asked"));
+    assert!(read.details.is_empty());
+}
+
+#[test]
+fn sound_details() {
+    assert_eq!(length(0.0), "");
+    assert_eq!(length(400.0), "0.4 s");
+    assert_eq!(length(5800.0), "0:06");
+    assert_eq!(length(285_360.0), "4:45");
+    assert_eq!(length(3_723_000.0), "1:02:03");
+    assert_eq!(kbps(0.0), "");
+    assert_eq!(kbps(320_000.0), "320 kbps");
+    assert_eq!(kbps(127_900.0), "128 kbps");
+}
+
+/// What the system gives, as native.cpp writes it.
+#[test]
+fn properties_read() {
+    let json = r#"{"artist":"A; B","bitrate":320000,"duration":28536,"kind":"MP3 File"}"#;
+    let known: Properties = serde_json::from_str(json).unwrap();
+    assert_eq!(
+        (
+            known.kind.as_str(),
+            known.artist.as_str(),
+            known.title.as_str()
+        ),
+        ("MP3 File", "A; B", "")
+    );
+    assert_eq!((known.duration, known.bitrate), (28536.0, 320_000.0));
+}
+
+/// A zip with `files`, by name, each of 1000 bytes, or a dir.
+fn zip_of(files: &[&str]) -> Vec<u8> {
+    use std::io::Write;
+    let mut zip = zip::ZipWriter::new(io::Cursor::new(Vec::new()));
+    let options = zip::write::SimpleFileOptions::default();
+    for name in files {
+        zip.start_file(*name, options).unwrap();
+        if !name.ends_with('/') {
+            zip.write_all(&[b'x'; 1000]).unwrap();
+        }
+    }
+    zip.finish().unwrap().into_inner()
+}
+
+#[test]
+fn zip_contents() {
+    // Its top, dirs first, as the listing has them: also those only in the
+    // paths of files, once, and hidden ones.
+    let zip = zip_of(&["b.txt", "src/main.rs", "src/a/b.rs", ".git/", ".hidden"]);
+    let preview = of_file("a.ZIP", &zip);
+    assert_eq!(preview.kind, Kind::Archive);
+    assert_eq!(names(&preview), [".git/", "src/", ".hidden", "b.txt"]);
+    assert_eq!(preview.count, 4);
+    assert_eq!(preview.summary, "4 files, 4.0 KB unpacked");
+    for line in preview.text.lines() {
+        let icon = line.split_once("  ").unwrap().0;
+        assert!(preview.colors.contains_key(icon), "{icon}");
+    }
+    // By its contents, whatever its name, but a document isn't one.
+    assert_eq!(of_file("pack.mcpack", &zip).kind, Kind::Archive);
+    assert_eq!(of_file("noext", &zip).kind, Kind::Archive);
+    assert_eq!(of_file("report.docx", &zip).kind, Kind::Picture);
+    // All in one dir: what's in that, without what macOS adds beside it.
+    let one = of_file(
+        "a.zip",
+        &zip_of(&[
+            "app/",
+            "app/x/1",
+            "app/x/2",
+            "app/README",
+            "__MACOSX/app/._README",
+        ]),
+    );
+    assert_eq!(names(&one), ["x/", "README"]);
+    assert_eq!(one.summary, "3 files, 3.0 KB unpacked, in app/");
+    // The same names' start isn't a dir.
+    let start = of_file("a.zip", &zip_of(&["app1/a", "app2/a"]));
+    assert_eq!(names(&start), ["app1/", "app2/"]);
+    assert_eq!(names(&of_file("a.zip", &zip_of(&["a/b/c.txt"]))), ["c.txt"]);
+    // Only an empty dir.
+    let empty_dir = of_file("a.zip", &zip_of(&["a/", "a/b/"]));
+    assert_eq!(names(&empty_dir), ["b/"]);
+    assert_eq!(empty_dir.summary, "0 files, 0 B unpacked, in a/");
+    assert_eq!(names(&of_file("a.zip", &zip_of(&["a/"]))), ["a/"]);
+}
+
+#[test]
+fn odd_zips() {
+    let empty = of_file("a.zip", &zip_of(&[]));
+    assert_eq!((empty.kind, empty.count), (Kind::Archive, 0));
+    // Names that aren't a path in it, or would be two lines.
+    let odd = of_file("a.zip", &zip_of(&["/abs", "./here", "..\\up", "a\nb"]));
+    assert_eq!(names(&odd), ["../", "a\u{fffd}b", "abs", "here"]);
+    // One that's cut short is a file like any other.
+    let mut cut = zip_of(&["a.txt"]);
+    cut.truncate(40);
+    let cut = of_file("a.zip", &cut);
+    assert_eq!(cut.kind, Kind::Picture);
+    assert_eq!(cut.details[0].1, "ZIP file");
+    // As many as a pane has room for, but all of them counted.
+    let many: Vec<String> = (0..LINES + 5).map(|i| format!("{i:04}")).collect();
+    let many = of_file(
+        "a.zip",
+        &zip_of(&many.iter().map(String::as_str).collect::<Vec<_>>()),
+    );
+    assert_eq!((many.text.lines().count(), many.count), (LINES, LINES + 5));
+    assert!(many.summary.starts_with("305 files, "));
 }
 
 #[test]

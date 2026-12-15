@@ -79,9 +79,11 @@ function sections(help) {
                 // A browser has no thumbnails.
                 ...(web ? [] : [["`Space p`  `:preview`", "Show or hide the preview pane, right of the listing, "
                     + "with what the entry on the line is: a text file's first lines, a folder's entries (and how "
-                    + "many), or else a picture of it"
+                    + "many), what's in a zip (a `.jar` is one too), or else a picture of it"
                     + (isMac ? " as Finder shows it (a photo, a video's frame, a PDF's first page)"
                         : isWindows ? " as Explorer shows it (a photo, a video's frame)" : "")
+                    + ", or if there's none, its icon, type, size and when it was modified"
+                    + (isWindows ? " (and a program's version and who made it, or a song's length, title and artist)" : "")
                     + ". It follows the cursor (in the scratchpad, as `Space r` takes it), and doesn't scroll: "
                     + "`Enter` opens the file. A window opens "
                     + "without it (View > Preview shows it too). Drag its edge to resize it, which is saved (as "
@@ -813,7 +815,7 @@ function sections(help) {
                 ["`Space O`  `:openwith`", "Open it with an app picked from those that can, or with "
                     + "`:openwith app`, the app of that name, listed or not (see `:h openwith`)."],
                 ...(web ? [] : [["`Space p`  `:preview`", "Show or hide the preview pane: what the entry on the "
-                    + "line is (its text, its entries or a picture), in the listing and the scratchpad (see "
+                    + "line is (its text, its entries, a picture or its details), in the listing and the scratchpad (see "
                     + "`:h preview`)."]]),
                 ...(isMac && !web ? [["`Space P`  `:quicklook`", "Show the entry on the line (in a file, the file) "
                     + "in Quick Look, which follows the cursor, or close it, as `Space` does (see `:h quicklook`)."]]

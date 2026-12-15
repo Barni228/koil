@@ -61,12 +61,13 @@ fn main() {
         }
         // The apps of Explorer's Open With and the preview pane's
         // thumbnails, through the shell's COM interfaces (uuid has their
-        // IDs, as BHID_DataObject), GDI for the thumbnail's bitmap, and
-        // the registry for an app's `Applications` key.
+        // IDs, as BHID_DataObject), its details (propsys), GDI for the
+        // thumbnail's bitmap, and the registry for an app's `Applications`
+        // key.
         Ok("windows") => {
             builder.cpp_file("cpp/apps_win.cpp").build();
             for lib in [
-                "shell32", "shlwapi", "ole32", "uuid", "gdi32", "user32", "advapi32",
+                "shell32", "shlwapi", "ole32", "uuid", "propsys", "gdi32", "user32", "advapi32",
             ] {
                 println!("cargo::rustc-link-lib={lib}");
             }

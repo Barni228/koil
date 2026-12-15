@@ -16,6 +16,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 use crate::convert::{Coalesced, from_json, path_string, paths, to_json};
+use crate::ffi;
 use crate::history::History;
 use crate::info::{self, Info};
 use crate::link;
@@ -1223,7 +1224,11 @@ impl qobject::Koil {
         let (thread, settings) = (self.qt_thread(), self.koil.settings().clone());
         let path = path.to_string();
         std::thread::spawn(move || {
-            let preview = to_json(&preview::read(Path::new(&path), &settings));
+            let properties = |file: &Path| {
+                let json = ffi::file_properties(&QString::from(&*file.to_string_lossy()));
+                serde_json::from_str(&json.to_string()).unwrap_or_default()
+            };
+            let preview = to_json(&preview::read(Path::new(&path), &settings, properties));
             let _ = thread.queue(move |koil| koil.preview_read(QString::from(&path), preview));
         });
     }

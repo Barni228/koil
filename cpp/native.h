@@ -140,12 +140,12 @@ QString appsToOpen(const QString& path);
 // can't.
 QString openWithApp(const QString& path, const QString& app);
 
-// Gives `engine` the image provider `thumbnail`, whose images are the
-// preview pane's (see Preview): `image://thumbnail/` and a path, encoded
-// as encodeURIComponent does, is a picture of that file as big as the
-// Image's sourceSize at most, or an empty one (not an error) if there's
-// none, made on a thread (see makeThumbnail). Not on the web, which has
-// no threads.
+// Gives `engine` the image providers `thumbnail` and `icon`, whose images
+// are the preview pane's (see Preview): `image://thumbnail/` and a path,
+// encoded as encodeURIComponent does, is a picture of that file as big as
+// the Image's sourceSize at most, or an empty one (not an error) if
+// there's none, made on a thread (see makeThumbnail), and `image://icon/`
+// likewise its icon. Not on the web, which has no threads.
 void useThumbnails(QQmlApplicationEngine& engine);
 
 // Makes a picture of the file at `path` that fits in `size` (pixels), and
@@ -154,9 +154,22 @@ void useThumbnails(QQmlApplicationEngine& engine);
 // shows them (a photo upright, in its colors, a video's frame, a PDF's
 // first page, …, in finder_mac.mm), on Windows the shell's, as Explorer
 // does (in apps_win.cpp); elsewhere the file read as an image, as Qt's
-// image plugins can. Gives what cancels it, after which `done` may not
-// be called. Not on the web.
-std::function<void()> makeThumbnail(const QString& path, const QSize& size, std::function<void(const QImage&)> done);
+// image plugins can. Or with `icon`, its icon, as they show a file that
+// has no thumbnail; elsewhere none. Gives what cancels it, after which
+// `done` may not be called. Not on the web.
+std::function<void()> makeThumbnail(const QString& path,
+                                    const QSize& size,
+                                    bool icon,
+                                    std::function<void(const QImage&)> done);
+
+// What the system knows of the file at `path`, for the preview pane's
+// details (see Preview), as a JSON object of what it has of
+// preview::Properties (preview.rs): `kind`, what it calls the type (as
+// Finder does, in finder_mac.mm, or Explorer, in apps_win.cpp, or as its
+// MIME type's description), and on Windows a program's or a sound's
+// properties, as Explorer's Details have them. Empty on the web. Can take
+// a moment (a share): call it on a thread of its own.
+QString fileProperties(const QString& path);
 
 // Quick Look's panel, as Finder's Space shows it, for Space P (see
 // Preview): shows the file or folder at `path` in it, opening it if it's

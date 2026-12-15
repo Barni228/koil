@@ -180,6 +180,12 @@ mod bridge {
         #[cxx_name = "useThumbnails"]
         fn use_thumbnails(engine: Pin<&mut QQmlApplicationEngine>);
 
+        /// What the system knows of the file at `path`, for the preview
+        /// pane: a `preview::Properties` as JSON, or empty (see native.h).
+        /// Can take a moment: call it on a thread of its own.
+        #[cxx_name = "fileProperties"]
+        fn file_properties(path: &QString) -> QString;
+
         /// Shows `path` in Quick Look's panel, opening it (see native.h).
         /// False where there's none: only macOS has it.
         #[cxx_name = "quickLook"]

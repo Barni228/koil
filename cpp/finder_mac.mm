@@ -271,18 +271,20 @@ mountShare(const QString& url, QString& mounted)
 }
 
 std::function<void()>
-makeThumbnail(const QString& path, const QSize& size, std::function<void(const QImage&)> done)
+makeThumbnail(const QString& path, const QSize& size, bool icon, std::function<void(const QImage&)> done)
 {
   @autoreleasepool {
     NSURL* url = [NSURL fileURLWithPath:path.toNSString()];
     // In pixels, so a scale of 1. A thumbnail alone, not the file's icon,
     // which Quick Look gives a file it has none for (a folder): the pane
-    // says there's no preview instead.
+    // asks for that apart (`icon`), to show it with what's known of the
+    // file.
     QLThumbnailGenerationRequest* request =
       [[QLThumbnailGenerationRequest alloc] initWithFileAtURL:url
                                                          size:CGSizeMake(size.width(), size.height())
                                                         scale:1
-                                          representationTypes:QLThumbnailGenerationRequestRepresentationTypeThumbnail];
+                                          representationTypes:icon ? QLThumbnailGenerationRequestRepresentationTypeIcon
+                                                                   : QLThumbnailGenerationRequestRepresentationTypeThumbnail];
     const Retained kept(request);
     [request release];
     // On a queue of Quick Look's. Its extensions make it in processes of
@@ -297,6 +299,22 @@ makeThumbnail(const QString& path, const QSize& size, std::function<void(const Q
                            }
                          }];
     return [kept] { [QLThumbnailGenerator.sharedGenerator cancelRequest:kept.object]; };
+  }
+}
+
+QString
+fileProperties(const QString& path)
+{
+  // On a thread of its own, which has no pool.
+  @autoreleasepool {
+    // As Finder's Kind column: "Unix Executable File".
+    NSURL* url = [NSURL fileURLWithPath:path.toNSString()];
+    NSString* kind = nil;
+    if (![url getResourceValue:&kind forKey:NSURLLocalizedTypeDescriptionKey error:nil]
+        || ![kind isKindOfClass:NSString.class])
+      return {};
+    const QJsonObject found{ { QStringLiteral("kind"), QString::fromNSString(kind) } };
+    return QString::fromUtf8(QJsonDocument(found).toJson(QJsonDocument::Compact));
   }
 }
 

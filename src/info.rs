@@ -567,7 +567,7 @@ fn short_size(bytes: u64) -> Text {
 }
 
 /// `n` with a `,` between each three digits: `1,234,567`.
-fn grouped(n: u64) -> String {
+pub fn grouped(n: u64) -> String {
     let digits = n.to_string();
     let mut shown = String::new();
     for (i, digit) in digits.chars().enumerate() {
@@ -647,6 +647,16 @@ fn time_text(time: SystemTime, now: SystemTime) -> Text {
     match time_ago(time, now) {
         (ago, Some(_)) => full.and(format!(" ({ago})"), Kind::Muted),
         _ => full,
+    }
+}
+
+/// When a file was modified, for the preview pane: `time` in the local time
+/// zone, to the minute, and how long before `now` it was, as `time_text`.
+pub fn modified(time: SystemTime, now: SystemTime) -> String {
+    let shown = crate::listing::local_time(time).format("%Y-%m-%d %H:%M");
+    match time_ago(time, now) {
+        (ago, Some(_)) => format!("{shown} ({ago})"),
+        _ => shown.to_string(),
     }
 }
 

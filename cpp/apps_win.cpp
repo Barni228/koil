@@ -2,7 +2,8 @@
 // file with one of them, or another app of a name or path the user typed
 // (appsToOpen and openWithApp in native.h), through the shell's
 // association handlers and ShellExecuteEx; and the preview pane's
-// thumbnails, as Explorer shows them (makeThumbnail). Windows only, which
+// thumbnails and icons, as Explorer shows them (makeThumbnail), and what
+// its Details say of a file (fileProperties). Windows only, which
 // build.rs adds only there (native.cpp has what the others get): apart,
 // as windows.h's macros would clash with native.cpp's names.
 
@@ -22,6 +23,9 @@
 #include <string>
 
 #include <QtCore/qt_windows.h>
+#include <propkey.h>
+#include <propsys.h>
+#include <propvarutil.h>
 #include <shellapi.h>
 #include <shlobj.h>
 #include <shlwapi.h>
@@ -250,7 +254,7 @@ openWithApp(const QString& path, const QString& app)
 }
 
 std::function<void()>
-makeThumbnail(const QString& path, const QSize& size, std::function<void(const QImage&)> done)
+makeThumbnail(const QString& path, const QSize& size, bool icon, std::function<void(const QImage&)> done)
 {
   auto canceled = std::make_shared<std::atomic_bool>(false);
   // On Qt's pool's threads, as the shell can take a while (a video's
@@ -265,16 +269,18 @@ makeThumbnail(const QString& path, const QSize& size, std::function<void(const Q
     ComScope com;
     const std::wstring file = QString(path).replace(u'/', u'\\').toStdWString();
     // A thumbnail alone, not the file's icon, which the shell gives a file
-    // it has none for (a text): the pane says there's no preview instead.
+    // it has none for (a text): the pane asks for that apart (`icon`), to
+    // show it with what's known of the file.
     // As big as `size` at most, in its proportions, and no bigger than the
     // picture is (no SIIGBF_SCALEUP), as Explorer has them (a photo
     // upright), and kept, so going back to a file shows it at once. A
     // provider runs in a process of its own by default (dllhost), so a
     // file that breaks one doesn't break Koil.
+    const SIIGBF which = icon ? SIIGBF_ICONONLY : SIIGBF_THUMBNAILONLY;
     ComPtr<IShellItemImageFactory> factory;
     HBITMAP bitmap = nullptr;
     if (FAILED(SHCreateItemFromParsingName(file.c_str(), nullptr, IID_PPV_ARGS(&factory)))
-        || FAILED(factory->GetImage(SIZE{ size.width(), size.height() }, SIIGBF_THUMBNAILONLY, &bitmap)))
+        || FAILED(factory->GetImage(SIZE{ size.width(), size.height() }, which, &bitmap)))
       bitmap = nullptr;
     const QImage image = bitmap ? imageOf(bitmap) : QImage();
     if (bitmap)
@@ -282,4 +288,60 @@ makeThumbnail(const QString& path, const QSize& size, std::function<void(const Q
     done(image);
   });
   return [canceled] { *canceled = true; };
+}
+
+QString
+fileProperties(const QString& path)
+{
+  ComScope com;
+  const std::wstring file = QString(path).replace(u'/', u'\\').toStdWString();
+  QJsonObject found;
+  // By its extension alone, as Explorer's Type column.
+  SHFILEINFOW info = {};
+  if (SHGetFileInfoW(
+        file.c_str(), FILE_ATTRIBUTE_NORMAL, &info, sizeof(info), SHGFI_TYPENAME | SHGFI_USEFILEATTRIBUTES))
+    found[QStringLiteral("kind")] = QString::fromWCharArray(info.szTypeName);
+  // Not what a photo or a video has, which are shown by their thumbnails:
+  // reading it would only make them wait.
+  PERCEIVED perceived = PERCEIVED_TYPE_UNSPECIFIED;
+  PERCEIVEDFLAG flag = PERCEIVEDFLAG_UNDEFINED;
+  const std::wstring extension = extensionOf(path);
+  const bool pictured = SUCCEEDED(AssocGetPerceivedType(extension.c_str(), &perceived, &flag, nullptr))
+                        && (perceived == PERCEIVED_TYPE_IMAGE || perceived == PERCEIVED_TYPE_VIDEO);
+  ComPtr<IPropertyStore> store;
+  if (!pictured && SUCCEEDED(SHGetPropertyStoreFromParsingName(file.c_str(), nullptr, GPS_DEFAULT, IID_PPV_ARGS(&store)))) {
+    const auto text = [&](const PROPERTYKEY& key) {
+      PROPVARIANT value;
+      PropVariantInit(&value);
+      LPWSTR string = nullptr;
+      // Several artists come as one string, with `; ` between them.
+      const bool has = SUCCEEDED(store->GetValue(key, &value)) && value.vt != VT_EMPTY
+                       && SUCCEEDED(PropVariantToStringAlloc(value, &string));
+      PropVariantClear(&value);
+      return has ? taken(string) : QString();
+    };
+    const auto number = [&](const PROPERTYKEY& key) {
+      PROPVARIANT value;
+      PropVariantInit(&value);
+      ULONGLONG n = 0;
+      if (FAILED(store->GetValue(key, &value)) || FAILED(PropVariantToUInt64(value, &n)))
+        n = 0;
+      PropVariantClear(&value);
+      return double(n);
+    };
+    // An installer's title is always "Installation Database", and its
+    // subject and author are the product's and who made it.
+    const bool installer = QStringView(extension).compare(u".msi", Qt::CaseInsensitive) == 0;
+    found[QStringLiteral("description")] = text(installer ? PKEY_Subject : PKEY_FileDescription);
+    found[QStringLiteral("company")] = text(installer ? PKEY_Author : PKEY_Company);
+    found[QStringLiteral("version")] = text(PKEY_FileVersion);
+    if (!installer)
+      found[QStringLiteral("title")] = text(PKEY_Title);
+    found[QStringLiteral("artist")] = text(PKEY_Music_Artist);
+    found[QStringLiteral("album")] = text(PKEY_Music_AlbumTitle);
+    // In 100 ns.
+    found[QStringLiteral("duration")] = number(PKEY_Media_Duration) / 10000;
+    found[QStringLiteral("bitrate")] = number(PKEY_Audio_EncodingBitrate);
+  }
+  return QString::fromUtf8(QJsonDocument(found).toJson(QJsonDocument::Compact));
 }

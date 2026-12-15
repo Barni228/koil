@@ -72,7 +72,8 @@
   window draws (`run`, see Waiting).
 - `src/preview.rs`: what the preview pane shows of a path (`read`, see
   Preview): a text file's first lines, a folder's entries as its listing
-  would have them, or that its picture shows it. Its tests
+  would have them, what a zip has (`archive`), or that its picture shows
+  it, with its `details` if it has none. Its tests
   (`src/preview/tests.rs`) use a temp dir.
 - `src/syntax.rs`: a file's colors, found without knowing its language
   (`spans`, see Syntax), which native.cpp's `TextColors` asks for a line
@@ -130,20 +131,22 @@
   (`regexMatches`, see Regular expressions), the event loop that
   waits for work (`waitForWork`, see Waiting), Koil's windows
   (`openWindow`, `RequestServer` for the command line's requests, see
-  New windows and Running Koil), and the preview pane's thumbnails
-  (`ThumbnailProvider`, `useThumbnails`, and `makeThumbnail` but on
-  macOS and Windows, see Preview)).
+  New windows and Running Koil), and the preview pane's thumbnails and
+  icons (`ThumbnailProvider`, `useThumbnails`, and `makeThumbnail` and
+  `fileProperties` but on macOS and Windows, see Preview)).
 - `cpp/finder_mac.mm`: the "Open in Koil" service on macOS (see Open in
   Koil), what Finder says is available on a volume
   (`importantCapacity`, see Info), the apps its Open With lists
   (`appsToOpen`, see Keys), mounting a share (`mountShare`, NetFS,
-  see Shares), and the preview pane's thumbnails (`makeThumbnail`, Quick
-  Look's, see Preview) and Quick Look's panel (`quickLook`, Space P),
+  see Shares), and the preview pane's thumbnails and icons
+  (`makeThumbnail`, Quick Look's, see Preview), a file's type as Finder
+  calls it (`fileProperties`) and Quick Look's panel (`quickLook`, Space P),
   Objective-C++, which `build.rs` adds only there (native.cpp has what
   the others get).
 - `cpp/apps_win.cpp`: the apps Explorer's Open With lists and opening a
   file with one (`appsToOpen`, `openWithApp`, see Keys), and the preview
-  pane's thumbnails (`makeThumbnail`, see Preview), through the shell's
+  pane's thumbnails, icons (`makeThumbnail`) and details
+  (`fileProperties`, see Preview), through the shell's
   COM interfaces, which `build.rs` adds only on Windows.
 - `qml/main.qml`: the window: settings, menus (`MacMenuBar.qml`, and
   `WindowMenuBar.qml` elsewhere, which run its functions), dialogs, the
