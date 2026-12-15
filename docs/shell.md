@@ -141,6 +141,20 @@
   that were on the screen (`told_tail`), the only ones that can change,
   and finds the first that did by them. Blank lines at the end are told
   only once something follows them, as they're left out in the end.
+  It's told more only once Koil showed what it was told before, and had as
+  long again for anything else (`Pace`, which `System.runShell` tells when
+  that is): told every 100 ms whatever Koil did, `cat` on a 109 MB log
+  (1000 new lines each time) left it frozen for 12 s in a debug build, and
+  on a 150 MB zip for a minute, as each took longer than that to lay out
+  and all of them waited in line, with Esc after them. What isn't text
+  (`Binary`: over one byte in 50 of 4 KB is a control character no text
+  has; not a NUL, which `find -print0` and UTF-16 write, nor what isn't
+  UTF-8, as text in another encoding isn't either) isn't shown, from where
+  it's found on, but for a line that says so and how much it was ("Binary
+  data, which isn't shown: 150 MB"): as text it's 1000 lines of nothing,
+  each odd character looked for in every font. It isn't put in by a filter
+  or `:_!` either (an error), nor kept in `"!` (`Written::Binary`). Less
+  than 4 KB is shown as it is, whatever it is.
   Until the box shows it, `shellOutput` in main.qml keeps it
   (`shellRun.lines`, as the box would) and the status line shows its
   last line that isn't blank, in place of the command, as it does all

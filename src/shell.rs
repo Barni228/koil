@@ -323,6 +323,57 @@ pub struct Ran {
 pub enum Written {
     Text(String),
     TooLong,
+    /// It wrote bytes, not text (see `Binary`).
+    Binary,
+}
+
+/// How fast Koil takes what a running command writes (see
+/// `Started::finish`): it's told more only once it showed what it was told
+/// before, and has had as long again for anything else (keys, like Esc to
+/// stop the command). Laying out 1000 lines can take longer than
+/// `LIVE_EVERY`, and then what was told before it was done waited in line,
+/// more of it the longer the command ran, with Koil frozen until all of it
+/// was shown.
+#[derive(Debug, Default, Clone)]
+pub struct Pace(Arc<Mutex<Turn>>);
+
+#[derive(Debug, Default, Clone, Copy)]
+enum Turn {
+    /// It can be told more.
+    #[default]
+    Ready,
+    /// It was told something, then, which it hasn't shown yet.
+    Told(Instant),
+    /// It showed it, and is left alone until then.
+    Resting(Instant),
+}
+
+impl Pace {
+    fn set(&self, turn: Turn) {
+        *self.0.lock().unwrap_or_else(PoisonError::into_inner) = turn;
+    }
+
+    /// Koil is told something.
+    pub fn told(&self) {
+        self.set(Turn::Told(Instant::now()));
+    }
+
+    /// It showed what it was told.
+    pub fn shown(&self) {
+        let turn = *self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Turn::Told(at) = turn {
+            let now = Instant::now();
+            self.set(Turn::Resting(now + now.duration_since(at)));
+        }
+    }
+
+    fn is_ready(&self) -> bool {
+        match *self.0.lock().unwrap_or_else(PoisonError::into_inner) {
+            Turn::Ready => true,
+            Turn::Told(_) => false,
+            Turn::Resting(until) => Instant::now() >= until,
+        }
+    }
 }
 
 /// The command running, if any, which `stop` ends.
@@ -505,6 +556,8 @@ pub struct Started {
     scratchpad: bool,
     /// How many rows the screen it's shown on has (see `Screen`).
     rows: usize,
+    /// How fast what it writes is told (see `finish`), for who's told.
+    pub pace: Pace,
 }
 
 /// Why a command was stopped that switched to the alternate screen (see
@@ -570,6 +623,7 @@ pub fn start(request: &Request, running: &Running) -> Result<(String, Started), 
         filter,
         scratchpad: request.scratchpad,
         rows: usize::from(rows),
+        pace: Pace::default(),
     };
     Ok((line, started))
 }
@@ -598,8 +652,10 @@ impl Started {
     /// Waits for the command to end, keeping what it writes, and a moment
     /// longer for what it started (`&`), if that still has its output open.
     /// Meanwhile `tell` gets what it wrote since, as shown (see `Live`),
+    /// as fast as it's shown (see `Pace`),
     /// and all of it has been told once this returns; not a filter's, whose
-    /// output is the lines it gives back.
+    /// output is the lines it gives back. What isn't text (see `Binary`) is
+    /// left out, but for how much there was of it.
     pub fn finish(mut self, running: &Running, mut tell: impl FnMut(Output)) -> Ran {
         // What it writes is kept as written, for a filter's lines, the
         // scratchpad, or else the "! register (less of it); what's shown,
@@ -610,6 +666,7 @@ impl Started {
         });
         let mut live = Live::new(self.rows);
         let mut errors = Screen::last(self.rows);
+        let mut binary = Binary::default();
         let mut full_screen = false;
         let mut open = if self.filter { 2 } else { 1 };
         let mut ended: Option<Instant> = None;
@@ -621,9 +678,18 @@ impl Started {
             };
             match self.output.recv_timeout(wait) {
                 Ok((0, Some(bytes))) => {
-                    kept.add(&bytes);
-                    if !self.filter {
-                        live.add(&bytes);
+                    let was = binary.found;
+                    binary.add(&bytes);
+                    if !binary.found {
+                        kept.add(&bytes);
+                        if !self.filter {
+                            live.add(&bytes);
+                        }
+                    } else if !was {
+                        kept.bytes = Vec::new();
+                        // On a line of its own, after the text it wrote.
+                        let line = if live.screen.column > 0 { "\r\n" } else { "" };
+                        live.add(format!("{line}\x1b[m{BINARY}").as_bytes());
                     }
                 }
                 Ok((_, Some(bytes))) => errors.write(&bytes),
@@ -632,7 +698,9 @@ impl Started {
                 Err(RecvTimeoutError::Timeout) => {}
                 Err(RecvTimeoutError::Disconnected) => break,
             }
-            if let Some(output) = live.due(false) {
+            if self.pace.is_ready()
+                && let Some(output) = live.due(false)
+            {
                 tell(output);
             }
             if live.screen.full_screen && !full_screen {
@@ -652,6 +720,9 @@ impl Started {
             None => self.child.wait(),
         };
         let stopped = running.end();
+        if binary.found {
+            live.add(format!(": {}", listing::show_size(binary.written)).as_bytes());
+        }
         live.screen.end();
         errors.end();
         if let Some(output) = live.due(true) {
@@ -665,6 +736,9 @@ impl Started {
         };
         if kept.over && (self.filter || self.scratchpad) {
             ran.error = "The output is too long to put in".to_string();
+        }
+        if binary.found && (self.filter || self.scratchpad) {
+            ran.error = "The output is binary data, not text to put in".to_string();
         }
         // Koil stopped it, not the user.
         if full_screen {
@@ -682,6 +756,7 @@ impl Started {
         } else if self.scratchpad {
             ran.output = as_shown(kept.bytes, true);
             ran.written = Some(match kept.over || ran.output.len() > REGISTER_BYTES {
+                _ if binary.found => Written::Binary,
                 true => Written::TooLong,
                 false => Written::Text(ran.output.clone()),
             });
@@ -690,11 +765,62 @@ impl Started {
             ran.colors = colors_of(&shown);
             (ran.output, ran.cut) = (text_of(&shown), live.screen.cut());
             ran.written = Some(match kept.over {
+                _ if binary.found => Written::Binary,
                 true => Written::TooLong,
                 false => Written::Text(shown_on(kept.bytes, true, self.rows)),
             });
         }
         ran
+    }
+}
+
+/// What's shown in place of what a command writes that isn't text, before
+/// how much it was.
+const BINARY: &str = "Binary data, which isn't shown";
+
+/// Whether what a command writes isn't text, but a file's bytes (`cat` on a
+/// zip): shown as text, it's 1000 lines of nothing, which take Qt seconds to
+/// lay out (a font looked for, for each odd character).
+#[derive(Default)]
+struct Binary {
+    /// How many bytes it wrote in all.
+    written: u64,
+    /// Those of the last `BINARY_WINDOW` looked at so far, and how many of
+    /// them are control characters no text has.
+    looked: usize,
+    odd: usize,
+    /// Whether it was found to be, from where nothing of it is shown.
+    found: bool,
+    /// Whether it's UTF-16, by its BOM, half of whose bytes can be any.
+    utf16: bool,
+}
+
+/// How many bytes `Binary` goes by at a time: a short output is shown as it
+/// is, whatever it is.
+const BINARY_WINDOW: usize = 4096;
+
+impl Binary {
+    fn add(&mut self, bytes: &[u8]) {
+        if self.written == 0 {
+            self.utf16 = bytes.starts_with(&[0xff, 0xfe]) || bytes.starts_with(&[0xfe, 0xff]);
+        }
+        self.written += bytes.len() as u64;
+        for &byte in bytes {
+            if self.found || self.utf16 {
+                return;
+            }
+            // Not those a terminal takes (a backspace, an escape), nor a
+            // NUL, which `find -print0` writes, and UTF-16 (`wsl --list`).
+            // Text in another encoding has none either, so it isn't told by
+            // what isn't UTF-8.
+            self.odd += usize::from(matches!(byte, 1..=6 | 14..=26 | 28..=31));
+            self.looked += 1;
+            if self.looked == BINARY_WINDOW {
+                // A byte in 50: packed data has one in 11.
+                self.found = self.odd * 50 > BINARY_WINDOW;
+                (self.looked, self.odd) = (0, 0);
+            }
+        }
     }
 }
 

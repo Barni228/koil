@@ -185,7 +185,7 @@ pub mod qobject {
 
         /// What the last shell command but a filter wrote, for vim's "!
         /// register (see `shell::Written`), as JSON: `{ text }`, `{ tooLong:
-        /// true }`, or `{}` before any ran.
+        /// true }`, `{ binary: true }`, or `{}` before any ran.
         #[qinvokable]
         fn last_output(self: &System) -> QString;
 
@@ -773,10 +773,14 @@ impl qobject::System {
             Ok((line, started)) => {
                 let thread = self.qt_thread();
                 let running = self.running.clone();
+                let pace = started.pace.clone();
                 thread::spawn(move || {
                     let mut ran = started.finish(&running, |output| {
+                        pace.told();
+                        let pace = pace.clone();
                         let _ = thread.queue(move |system| {
                             system.shell_output(to_json(&output));
+                            pace.shown();
                         });
                     });
                     // Before Koil hears it's done, as `_` in the box reads it.
@@ -803,6 +807,7 @@ impl qobject::System {
         to_json(&match &*self.written.borrow() {
             Some(shell::Written::Text(text)) => json!({ "text": text }),
             Some(shell::Written::TooLong) => json!({ "tooLong": true }),
+            Some(shell::Written::Binary) => json!({ "binary": true }),
             None => json!({}),
         })
     }

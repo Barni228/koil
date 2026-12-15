@@ -6164,12 +6164,17 @@ TestCase {
         compare(scratchPuts.signalArguments.map(a => a[0]), ["one\n\ttwo\n"]);
         vim.lastOutput = () => ({ tooLong: true });
         keys("\"!p");
-        compare(vim.message, vim.outputTooLong);
+        compare(vim.message, vim.outputMissing({ tooLong: true }));
         compare(editor.text, "a1f3ab\none\n\ttwo");
         compare(vim.registerList("!"), []);
         keys("<Esc>:_put !<CR>");
-        compare(vim.message, vim.outputTooLong);
+        compare(vim.message, vim.outputMissing({ tooLong: true }));
         compare(scratchPuts.count, 1);
+        // Nor what isn't text.
+        vim.lastOutput = () => ({ binary: true });
+        keys("\"!p");
+        compare(vim.message, "The output was binary data, not text");
+        compare(editor.text, "a1f3ab\none\n\ttwo");
         vim.lastOutput = () => ({});
         keys(":_put !<CR>");
         compare(vim.message, "E353: Nothing in register !");

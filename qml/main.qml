@@ -2352,8 +2352,8 @@ ApplicationWindow {
     // entry the command deleted).
     function outputToScratch() {
         const o = boxShowsWritten ? JSON.parse(system.lastOutput()) : { text: help.outputShown() };
-        if (o.tooLong) {
-            vim.showError(vim.outputTooLong);
+        if (vim.outputMissing(o)) {
+            vim.showError(vim.outputMissing(o));
             return;
         }
         if (listing && !updateListing())

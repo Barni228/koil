@@ -396,10 +396,9 @@ QtObject {
     // "! is Koil's: what the last shell command wrote (see lastOutput).
     readonly property var readOnlyRegisters: [".", ":", "/", "%", "!"]
     // main.qml's: what the last shell command but a filter wrote, for "!
-    // (see System.lastOutput): { text }, { tooLong: true } or {}.
+    // (see System.lastOutput): { text }, { tooLong: true }, { binary: true }
+    // or {}.
     property var lastOutput: null
-    // Why "! holds nothing, after one that wrote too much to keep.
-    readonly property string outputTooLong: "The output was too long to keep: run it with :_!"
     readonly property var writingActions: ["d", "c", "y", "x", "<Del>", "X", "s", "S", "C", "D", "Y"]
     readonly property var visualModes: ({ "v": "visual", "V": "visualLine", "<C-v>": "visualBlock" })
     // Marks the clipboard data this Koil writes. Another Koil's hidden texts
@@ -5763,6 +5762,13 @@ QtObject {
         registers["\""] = entry;
     }
 
+    // Why "! holds nothing, after a command that wrote too much to keep, or
+    // what isn't text, by what lastOutput gives; "" if it holds it.
+    function outputMissing(o) {
+        return o?.tooLong ? "The output was too long to keep: run it with :_!"
+            : o?.binary ? "The output was binary data, not text" : "";
+    }
+
     // What register `name` holds, or null. `name` can also be what one
     // holds itself, which is then what's pasted (see putRegisters).
     function getRegister(name, quiet) {
@@ -5774,8 +5780,8 @@ QtObject {
         // was too long to keep, which is said, but not by :reg (`quiet`).
         if (name === "!") {
             const o = lastOutput ? lastOutput() : {};
-            if (o.tooLong && !quiet)
-                showError(outputTooLong);
+            if (outputMissing(o) && !quiet)
+                showError(outputMissing(o));
             if (!o.text)
                 return null;
             const lines = o.text.includes("\n");
@@ -8015,9 +8021,9 @@ QtObject {
             return;
         }
         const r = getRegister(name);
-        // "! said why, if it was too long.
+        // "! said why, if it wasn't kept.
         if (!r) {
-            if (name !== "!" || !lastOutput?.()?.tooLong)
+            if (name !== "!" || !outputMissing(lastOutput?.()))
                 showError("E353: Nothing in register " + (name || "\""));
             return;
         }

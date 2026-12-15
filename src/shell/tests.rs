@@ -534,6 +534,71 @@ fn test_live() {
     assert_eq!(live.due(true), None);
 }
 
+/// Whether all of `bytes`, as written, is found not to be text.
+fn is_binary(bytes: &[u8]) -> bool {
+    let mut binary = Binary::default();
+    // However it's read.
+    for part in bytes.chunks(1000) {
+        binary.add(part);
+    }
+    assert_eq!(binary.written, bytes.len() as u64);
+    binary.found
+}
+
+#[test]
+fn test_binary() {
+    // Packed data: any byte as often as another.
+    let mut seed = 1u32;
+    let packed: Vec<u8> = std::iter::repeat_with(|| {
+        seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        (seed >> 24) as u8
+    })
+    .take(20_000)
+    .collect();
+    assert!(is_binary(&packed));
+    // Also after text (a tar).
+    let after = ["some text\n".repeat(2000).as_bytes(), &packed].concat();
+    assert!(is_binary(&after));
+    // Little of it is shown as it is.
+    assert!(!is_binary(&packed[..1000]));
+    // Text: in colors, with a progress bar, in another encoding (CP 866's
+    // Cyrillic), with NULs between names, or UTF-16.
+    for text in [
+        "\x1b[1;31mred\x1b[0m\t1\r\n",
+        "50%\x08\x08\x08\r",
+        "naïve ファイル\n",
+        "a\0b\0",
+    ] {
+        assert!(!is_binary(text.repeat(5000).as_bytes()), "{text:?}");
+    }
+    assert!(!is_binary(&b"\x8f\xe0\xa8\xa2\xa5\xe2\r\n".repeat(5000)));
+    let utf16 = |text: &str| -> Vec<u8> {
+        let units = text.encode_utf16();
+        units.flat_map(u16::to_le_bytes).collect()
+    };
+    assert!(!is_binary(&utf16(&"plain\n".repeat(5000))));
+    assert!(!is_binary(&utf16(&format!(
+        "\u{feff}{}",
+        "Привет\n".repeat(5000)
+    ))));
+}
+
+#[test]
+fn test_pace() {
+    let pace = Pace::default();
+    assert!(pace.is_ready());
+    // Not while what it was told isn't shown, however long that takes.
+    pace.told();
+    assert!(!pace.is_ready());
+    thread::sleep(Duration::from_millis(60));
+    assert!(!pace.clone().is_ready());
+    // Then not at once, but after as long again.
+    pace.shown();
+    assert!(!pace.is_ready());
+    thread::sleep(Duration::from_millis(90));
+    assert!(pace.is_ready());
+}
+
 #[cfg(unix)]
 mod running {
     use super::*;
