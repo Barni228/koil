@@ -308,13 +308,23 @@
   (`DOCUMENTS`: a `.docx`), which nobody opens as one, as in the preview
   pane, which reads them with the same code (see Preview).
   - It's a file to the rest of Koil: `filePath` is the zip's, so `Space
-    r`, `Space o`, `K` and a `%` in `:!` are about the zip, its changes on
+    r`, `Space o` and `K` are about the zip, its changes on
     disk are watched (`checkFile`, which shows it again, where it was if
     that's still there, else its top), and from its top `-` goes back to
     the listing, as `[` does from anywhere in it. `zip` (main.qml) says
     what's shown of it: `at`, a folder's path in it (with a `/` after it)
     or a file's. Not koil-core's: its listing is of dirs on disk, whose
     entries have IDs and are changed, and here neither is so.
+  - A `%` in `:!` (and `!`, which types it) isn't the zip, but the entry on
+    the line, as in the listing (or those on a range's lines, or the file
+    shown): `!rm` on a file in it would have deleted all of it. They
+    aren't on disk, so it's copies of them (`zipPaths`,
+    `Document.unpackZip`, `archive::unpack`), a folder with all it has, up
+    to 100 MB together, in a dir of its own for each command (an app one
+    opened may still have the last one's) in Koil's temp dir, where the
+    scratchpad's file is, taken away as the window closes. What a command
+    does to them stays there. A name that goes out of that dir (`../a`,
+    `C:a`), or that no file here can have, is an error (`path_of`).
   - A folder in it looks like the listing (Editor's `listing`,
     `linePrefixes`), by the listing's order of names, dirs first as `:set
     dirsfirst` says, but always all of it, also hidden entries, as `g.`

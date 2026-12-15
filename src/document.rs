@@ -5,7 +5,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use cxx_qt::casting::{Downcast, Upcast};
 use cxx_qt::{CxxQtThread, CxxQtType, Threading};
-use cxx_qt_lib::{QString, QUrl};
+use cxx_qt_lib::{QString, QStringList, QUrl};
 use notify::{EventKind, RecommendedWatcher, RecursiveMode, Watcher};
 use serde_json::json;
 
@@ -20,6 +20,8 @@ pub mod qobject {
     unsafe extern "C++" {
         include!("cxx-qt-lib/qstring.h");
         type QString = cxx_qt_lib::QString;
+        include!("cxx-qt-lib/qstringlist.h");
+        type QStringList = cxx_qt_lib::QStringList;
         include!("cxx-qt-lib/qurl.h");
         type QUrl = cxx_qt_lib::QUrl;
     }
@@ -153,6 +155,13 @@ pub mod qobject {
             at: &QString,
             dirs_first: bool,
         ) -> QString;
+
+        /// Unpacks what's at `places` (each as `open_zip`'s `at`) in the zip
+        /// `path` for a shell command to run on (see `archive::unpack`), in
+        /// a dir of its own next to the scratchpad's file, and gives where,
+        /// as JSON, `{ paths, message }`, as `shell::Paths` (why it can't).
+        #[qinvokable]
+        fn unpack_zip(self: Pin<&mut Document>, path: &QString, places: &QStringList) -> QString;
 
         /// Has `file_opened` emitted from now on, here rather than by
         /// another window's Document (see main.qml's `onActiveChanged`).
@@ -300,9 +309,11 @@ pub struct DocumentRust {
     scratch_known: Option<(PathBuf, Option<Stamp>)>,
     /// Watches the file shown, for `file_changed`.
     watcher: Option<FileWatcher>,
-    /// The dir the scratchpad's file is in, once it's made, and whether
-    /// the line break at its end was added.
-    scratch_dir: Option<PathBuf>,
+    /// Koil's own dir in the temp dir, once it's made (see `temp_dir`), and
+    /// how many times something was unpacked in it (see `unpack_zip`).
+    temp_dir: Option<PathBuf>,
+    unpacked: usize,
+    /// Whether the line break at the end of the scratchpad's file was added.
     scratch_break: bool,
     /// What the browser's picker is open for, while it is.
     picking: Option<Picking>,
@@ -318,11 +329,17 @@ enum Picking {
 }
 
 impl DocumentRust {
-    /// The scratchpad's file (see `Document::write_scratchpad`), making its
-    /// dir the first time: a new one, which only the user can read, so
-    /// nothing else can be in its place (`/tmp` is everyone's on Linux).
+    /// The scratchpad's file (see `Document::write_scratchpad`).
     fn scratchpad_file(&mut self) -> io::Result<PathBuf> {
-        if self.scratch_dir.is_none() {
+        Ok(self.temp_dir()?.join(SCRATCHPAD))
+    }
+
+    /// The dir for what shell commands are given that isn't on disk, made
+    /// the first time, and taken away as the window goes: a new one, which
+    /// only the user can read, so nothing else can be in its place (`/tmp`
+    /// is everyone's on Linux).
+    fn temp_dir(&mut self) -> io::Result<PathBuf> {
+        if self.temp_dir.is_none() {
             let nanos = SystemTime::now()
                 .duration_since(UNIX_EPOCH)
                 .map_or(0, |d| d.subsec_nanos());
@@ -332,15 +349,15 @@ impl DocumentRust {
             #[cfg(unix)]
             std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
             builder.create(&dir)?;
-            self.scratch_dir = Some(dir);
+            self.temp_dir = Some(dir);
         }
-        Ok(self.scratch_dir.as_ref().unwrap().join(SCRATCHPAD))
+        Ok(self.temp_dir.clone().unwrap())
     }
 }
 
 impl Drop for DocumentRust {
     fn drop(&mut self) {
-        if let Some(dir) = &self.scratch_dir {
+        if let Some(dir) = &self.temp_dir {
             let _ = std::fs::remove_dir_all(dir);
         }
     }
@@ -453,6 +470,24 @@ impl qobject::Document {
             }
             Err(error) => to_json(&json!({ "error": error })),
         }
+    }
+
+    fn unpack_zip(mut self: Pin<&mut Self>, path: &QString, places: &QStringList) -> QString {
+        let places: Vec<String> = (places.iter()).map(|place| place.to_string()).collect();
+        let mut rust = self.as_mut().rust_mut();
+        // A new one each time: a command before may have changed what it was
+        // given, or an app it opened still has it.
+        rust.unpacked += 1;
+        let name = format!("zip-{}", rust.unpacked);
+        let unpacked = (rust.temp_dir())
+            .map_err(|why| format!("Can't make a dir to unpack it in: {why}"))
+            .and_then(|dir| {
+                archive::unpack(Path::new(&path.to_string()), &places, &dir.join(name))
+            });
+        to_json(&match unpacked {
+            Ok(paths) => json!({ "paths": paths, "message": "" }),
+            Err(message) => json!({ "paths": [], "message": message }),
+        })
     }
 
     /// This Document as the QObject native.cpp emits its signals on.
@@ -678,7 +713,7 @@ impl qobject::Document {
     }
 
     fn read_scratchpad(&self) -> QString {
-        let file = self.scratch_dir.as_ref().map(|dir| dir.join(SCRATCHPAD));
+        let file = self.temp_dir.as_ref().map(|dir| dir.join(SCRATCHPAD));
         let bytes = file.and_then(|file| std::fs::read(file).ok());
         let text = decode_lossy(bytes.unwrap_or_default());
         let text = match self.scratch_break {

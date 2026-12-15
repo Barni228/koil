@@ -170,3 +170,85 @@ fn visible_names() {
         "hi"
     );
 }
+
+/// What a command in a zip is given: copies of what's on the lines it's on.
+#[test]
+fn unpacked() {
+    let inner = zip_of(&[("scripts/a.js", b"let a"), ("b.txt", b"")]);
+    let files: &[(&str, &[u8])] = &[
+        ("src/main.rs", b"fn main"),
+        ("src/deep/x.txt", b"x"),
+        ("src/empty/", b""),
+        ("srcs.txt", b"not in src"),
+        ("pack.mcpack", &inner),
+        ("../out.txt", b"out"),
+        ("bad/../../out.txt", b"out"),
+        ("big/1", &[b'x'; 60_000]),
+        ("big/2", &[b'x'; 60_000]),
+    ];
+    let temp = tempfile::tempdir().unwrap();
+    let zip = temp.path().join("a.zip");
+    fs::write(&zip, zip_of(files)).unwrap();
+    let before = fs::read(&zip).unwrap();
+    let into = temp.path().join("into");
+    let unpack = |places: &[&str]| {
+        let places: Vec<String> = places.iter().map(|place| place.to_string()).collect();
+        unpack(&zip, &places, &into)
+    };
+    let read = |path: &str| fs::read_to_string(into.join(path)).unwrap();
+    // A file, by its own name, and a folder, with all it has and no more.
+    assert_eq!(unpack(&["src/main.rs"]), Ok(vec![into.join("src/main.rs")]));
+    assert_eq!(read("src/main.rs"), "fn main");
+    assert!(!into.join("src/deep").exists());
+    let both = unpack(&["src/", "srcs.txt"]).unwrap();
+    assert_eq!(both, [into.join("src"), into.join("srcs.txt")]);
+    assert_eq!(read("src/deep/x.txt"), "x");
+    assert!(into.join("src/empty").is_dir());
+    // In a zip in it.
+    let script = unpack(&["pack.mcpack/scripts/"]).unwrap();
+    assert_eq!(script, [into.join("pack.mcpack/scripts")]);
+    assert_eq!(read("pack.mcpack/scripts/a.js"), "let a");
+    // Nothing goes out of the dir.
+    let out = "no file here can have its name";
+    assert!(unpack(&["../out.txt"]).unwrap_err().ends_with(out));
+    assert!(unpack(&["../"]).unwrap_err().ends_with(out));
+    assert!(unpack(&["bad/"]).unwrap_err().ends_with(out));
+    assert!(!temp.path().join("out.txt").exists());
+    // Too much together, and what isn't there.
+    assert_eq!(
+        unpack(&["big/"]).unwrap_err(),
+        "Can't unpack `big`: Koil unpacks up to 100 KB for a command"
+    );
+    assert_eq!(
+        unpack(&["gone"]).unwrap_err(),
+        "Can't unpack `gone`: it isn't in the zip any more"
+    );
+    assert_eq!(fs::read(&zip).unwrap(), before);
+}
+
+#[test]
+fn paths_on_disk() {
+    assert_eq!(
+        path_of("a/b c.txt"),
+        Some(PathBuf::from("a").join("b c.txt"))
+    );
+    assert_eq!(path_of("COMA.txt"), Some("COMA.txt".into()));
+    for out in [
+        "../a",
+        "a/../../b",
+        "/a",
+        "a//b",
+        ".",
+        "a/./b",
+        "a\0b",
+        "",
+        "/",
+    ] {
+        assert_eq!(path_of(out), None, "{out}");
+    }
+    for odd in [
+        "C:a", "a:b", "a\\..\\b", "nul", "Com1.txt", "a.", "a ", "a?", "a\nb",
+    ] {
+        assert_eq!(path_of(odd).is_none(), cfg!(windows), "{odd}");
+    }
+}

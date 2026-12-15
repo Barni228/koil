@@ -4,9 +4,9 @@
 //! read into memory. Without Qt.
 
 use std::collections::{BTreeSet, HashMap};
-use std::fs::File;
+use std::fs::{self, File};
 use std::io::{BufReader, Cursor, Read, Seek};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 use zip::ZipArchive;
@@ -213,25 +213,26 @@ pub struct View {
     pub colors: HashMap<String, [String; 2]>,
 }
 
-/// What Koil shows at `at` (see [`View::at`]) in the zip at `path`, a
-/// folder's entries as its listing would have them (with `dirs_first`), all
-/// of them, also hidden ones, and how a file's text is stored; or why it
-/// can't.
-pub fn view(path: &Path, at: &str, dirs_first: bool) -> Result<(View, Encoding), String> {
-    let cannot = |name: &str, why: String| {
-        let name = match name.trim_end_matches('/').rsplit('/').next() {
-            Some("") | None => path.file_name().unwrap_or_default().to_string_lossy(),
-            Some(name) => name.into(),
-        };
-        format!("Can't open `{}`: {why}", visible(&name))
+/// Why `name` in the zip at `path` (or the zip itself, if it's empty) can't
+/// be opened or unpacked (`doing`), as the status line says it.
+fn cannot(doing: &str, path: &Path, name: &str, why: String) -> String {
+    let name = match name.trim_end_matches('/').rsplit('/').next() {
+        Some("") | None => path.file_name().unwrap_or_default().to_string_lossy(),
+        Some(name) => name.into(),
     };
-    let shown = format!("{}/{at}", listing::show_path(path));
+    format!("Can't {doing} `{}`: {why}", visible(&name))
+}
+
+/// The zip that `at` (see [`View::at`]) in the zip at `path` is in, which is
+/// that one, or one in it that `at` goes into, and what's left of `at` in
+/// it; or why it can't be read.
+fn resolve<'a>(path: &Path, at: &'a str) -> Result<(Archive, &'a str), String> {
+    let cannot = |name: &str, why: String| cannot("open", path, name, why);
     let mut archive = Archive::open(path).map_err(|why| cannot("", why))?;
-    // What's left of `at` in the zip it's in: past a file in it that `at`
-    // goes into, a zip in the zip, it's in that.
     let mut rest = at;
     for _ in 0..DEEPEST {
         let ends = rest.match_indices('/').map(|(end, _)| end);
+        // Past a file in it: that's a zip in the zip.
         let inner = ends
             .map(|end| &rest[..end])
             .find(|file| archive.has_file(file) && !archive.has_dir(&format!("{file}/")));
@@ -240,6 +241,86 @@ pub fn view(path: &Path, at: &str, dirs_first: bool) -> Result<(View, Encoding),
         archive = Archive::of(Box::new(Cursor::new(bytes))).map_err(|why| cannot(inner, why))?;
         rest = &rest[inner.len() + 1..];
     }
+    Ok((archive, rest))
+}
+
+/// Unpacks what's at each of `places` (see [`View::at`]) in the zip at
+/// `path`, a folder with all it has, into the dir `into`, for a command to
+/// run on, and gives where each is there; or why it can't: more than
+/// `BIGGEST` together, or a name that's no file's here.
+pub fn unpack(path: &Path, places: &[String], into: &Path) -> Result<Vec<PathBuf>, String> {
+    let mut room = BIGGEST;
+    let mut unpacked = Vec::new();
+    for place in places {
+        let cannot = |name: &str, why: String| cannot("unpack", path, name, why);
+        let (mut archive, rest) = resolve(path, place)?;
+        // Where the zip it's in is in `into`, as if it was a folder.
+        let zip = &place[..place.len() - rest.len()];
+        let wanted = |entry: &&Entry| match rest.is_empty() || rest.ends_with('/') {
+            true => entry.name.starts_with(rest),
+            false => entry.name == rest,
+        };
+        let entries = archive.entries.iter().filter(wanted);
+        let entries: Vec<(String, u64)> = entries.map(|e| (e.name.clone(), e.size)).collect();
+        if entries.is_empty() {
+            return Err(cannot(rest, "it isn't in the zip any more".into()));
+        }
+        let place_path = |name: &str| {
+            let path = path_of(&format!("{zip}{name}"))
+                .ok_or_else(|| cannot(name, "no file here can have its name".into()))?;
+            Ok::<_, String>(into.join(path))
+        };
+        for (name, size) in &entries {
+            let file = place_path(name)?;
+            let dir = match name.ends_with('/') {
+                true => Some(file.as_path()),
+                false => file.parent(),
+            };
+            let make = |dir| fs::create_dir_all(dir).map_err(|why| cannot(name, why.to_string()));
+            dir.map_or(Ok(()), make)?;
+            if name.ends_with('/') {
+                continue;
+            }
+            room = room.checked_sub(*size).ok_or_else(|| {
+                let most = listing::show_size(BIGGEST);
+                cannot(rest, format!("Koil unpacks up to {most} for a command"))
+            })?;
+            let bytes = archive.read(name).map_err(|why| cannot(name, why))?;
+            fs::write(&file, bytes).map_err(|why| cannot(name, why.to_string()))?;
+        }
+        unpacked.push(place_path(rest)?);
+    }
+    Ok(unpacked)
+}
+
+/// `name` (a path in a zip) as a path in a dir on disk, or None if it isn't
+/// one there: one that goes out of the dir (`../a`, `C:a`), which a zip can
+/// have, or has a name no file on this system can.
+fn path_of(name: &str) -> Option<PathBuf> {
+    let can_be = |part: &str| {
+        let reserved = |c: char| c.is_control() || "<>:\"|?*\\".contains(c);
+        let device = |part: &str| {
+            let stem = part.split('.').next().unwrap_or_default().trim_end();
+            let stem = stem.to_ascii_uppercase();
+            let numbered = stem.strip_prefix("COM").or(stem.strip_prefix("LPT"));
+            ["CON", "PRN", "AUX", "NUL"].contains(&stem.as_str())
+                || numbered.is_some_and(|n| matches!(n.as_bytes(), [b'0'..=b'9']))
+        };
+        let windows = !part.contains(reserved) && !part.ends_with(['.', ' ']) && !device(part);
+        !matches!(part, "" | "." | "..") && !part.contains('\0') && (windows || !cfg!(windows))
+    };
+    let parts = name.strip_suffix('/').unwrap_or(name).split('/');
+    parts.map(|part| can_be(part).then_some(part)).collect()
+}
+
+/// What Koil shows at `at` (see [`View::at`]) in the zip at `path`, a
+/// folder's entries as its listing would have them (with `dirs_first`), all
+/// of them, also hidden ones, and how a file's text is stored; or why it
+/// can't.
+pub fn view(path: &Path, at: &str, dirs_first: bool) -> Result<(View, Encoding), String> {
+    let cannot = |name: &str, why: String| cannot("open", path, name, why);
+    let shown = format!("{}/{at}", listing::show_path(path));
+    let (mut archive, rest) = resolve(path, at)?;
     if rest.is_empty() || rest.ends_with('/') {
         if !archive.has_dir(rest) {
             return Err(cannot(rest, "it isn't in the zip any more".into()));

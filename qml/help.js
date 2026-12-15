@@ -957,7 +957,9 @@ function sections(help) {
                 ["`[`", "Out of the zip at once."],
                 ["`:sav ~/a.txt`", "In a file in a zip: save it there, unpacked, and open that one, which can be "
                     + "changed."],
-                ...(web ? [] : [["`Space o`  `Space r`", "Open the zip itself in its default app, or show it in "
+                ...(web ? [] : [["`!`", "Run a shell command on the entry on the line (or the marked or selected "
+                    + "ones), as in a folder: on a copy of it, unpacked for the command, so the zip stays as it is."],
+                    ["`Space o`  `Space r`", "Open the zip itself in its default app, or show it in "
                     + fileManager + "."]])
             ],
             note: "Nothing in a zip can be changed (`E21`), nor pasted in a folder yet. Moving, searching and "

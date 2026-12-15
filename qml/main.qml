@@ -755,6 +755,20 @@ ApplicationWindow {
         return true;
     }
 
+    // What a % in a shell command stands for in a zip (see runShell), as
+    // Koil.pathsOnLines gives a listing's: the entries on `spans` ([first,
+    // last] lines, from 0) of a folder in it, or the file of it shown, which
+    // aren't on disk, so copies of them, unpacked for the command. Not the
+    // zip: `!rm` there would be about all of it.
+    function zipPaths(spans) {
+        const places = zip.dir ? [] : [zip.at];
+        for (const [first, last] of zip.dir ? spans : []) {
+            for (const name of zip.names.slice(first, last + 1))
+                places.push(zip.at + name);
+        }
+        return places.length ? JSON.parse(doc.unpackZip(filePath, places)) : { paths: [], message: "No entry on this line" };
+    }
+
     // `-` in a zip: `count` folders up in it, on the one it came from, or
     // past its top, back to the listing, as from a file (see leaveFile).
     function leaveInZip(count) {
@@ -2063,7 +2077,10 @@ ApplicationWindow {
         // shell::expand).
         const percent = /(^|[^\\])%/.test(command);
         const cfile = /(^|[^\\])<cfile>/.test(command);
-        const onLines = cfile || percent && listing;
+        // In a folder in a zip, both are its lines' entries, as in the
+        // listing.
+        const inZip = zip !== null, zipLines = inZip && zip.dir && (percent || cfile);
+        const onLines = cfile || percent && listing || zipLines;
         const filter = !!range && !onLines;
         // Before it runs, as what it writes would go nowhere.
         if (filter && !scratch && vim.refusesChange())
@@ -2081,6 +2098,7 @@ ApplicationWindow {
         // What they stand for, as { paths, message } (why there are none).
         const none = { paths: [], message: "" };
         const found = !onLines ? none
+            : zipLines ? zipPaths(spans)
             : listing ? JSON.parse(koil.pathsOnLines(editorView.textArea.latest.text, hidden,
                 JSON.stringify(activeView === pathView ? [] : spans)))
             : JSON.parse(koil.linksOnLines(t, hidden, JSON.stringify(spans),
@@ -2089,7 +2107,7 @@ ApplicationWindow {
         // It couldn't be written (the status line says why).
         if (percent && scratchpad && !scratchFile)
             return;
-        const file = listing ? found : { paths: scratchFile ? [scratchFile] : filePath ? [filePath] : [], message: "" };
+        const file = listing || zipLines ? found : inZip ? percent ? zipPaths([]) : none : { paths: scratchFile ? [scratchFile] : filePath ? [filePath] : [], message: "" };
         // The terminal it writes to is as big as the box (see shellTerminal).
         const size = help.outputSize();
         const request = JSON.stringify({
@@ -4016,7 +4034,7 @@ ApplicationWindow {
         // What's in a zip can't be changed, but for what's written in the
         // command-line window over it.
         locked: root.zip && root.activeView === editorView ? "it's in a zip" : ""
-        bangEntries: root.listing ? "%" : root.scratchpad ? "<cfile>" : ""
+        bangEntries: root.listing || root.zip !== null && root.zip.dir ? "%" : root.scratchpad ? "<cfile>" : ""
         clipboard: system
         regexEngine: system
         fileName: root.listing ? root.location : root.filePath
