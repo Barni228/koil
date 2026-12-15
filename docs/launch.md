@@ -271,7 +271,9 @@
   `installer.iss`; what the Open With menu shows), and those extensions as
   `Applications\koil.exe`'s `SupportedTypes` (so "Choose another app" offers
   it only for them). Its first is `.`, the key Windows looks up for a file
-  with no extension (untried: the docs for it are old); a dotfile's name
+  with no extension (tried on Windows 11, installed: the apps the shell
+  binds a `README` to for its Open With menu, `BHID_EnumAssocHandlers`,
+  were Koil alone, from `.`'s `OpenWithProgids`); a dotfile's name
   (`.gitignore`) is its extension there. Both give it the path on the
   command line, without taking any extension.
 - **New windows**: File > New Window (Cmd+N on macOS; Ctrl+Shift+N

@@ -271,9 +271,14 @@
   (`Request::dir`), `file_at` and `link::target` don't look in it, and
   `looks` reads nothing (a network drive that can't be reached would
   keep Koil waiting). `slashed` adds no `/` after a root's, which ends
-  with one, so the hover and K show `C:/`. Untried on Windows; the
-  `#[cfg(windows)]` tests (`test_drives` here, and koil-core's) say what
-  it should do, and core's CI runs its own there.
+  with one, so the hover and K show `C:/`. Tried on Windows 11, with a
+  drive `subst` made (`X:` for a dir): `koil /` listed `C:/` and `X:/`,
+  and `X:/`'s line deleted and `:w` left the drive and its files, its
+  line back. Tab, `C:` in the path field and a network drive that can't
+  be reached weren't; the `#[cfg(windows)]` tests (`test_drives` here,
+  and koil-core's) say what they should do. From Git Bash, `koil /` lists
+  Git's dir: its runtime makes `/` a Windows path (`MSYS_NO_PATHCONV=1`
+  keeps it).
 - **Shares** (remote.rs; `:h shares`): a folder on another computer, on a
   share the system mounted (SMB, NFS), is read and changed through the
   system as any other, but some of it differs there (tried on macOS with
