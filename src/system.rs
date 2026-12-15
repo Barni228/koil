@@ -935,28 +935,227 @@ fn gone(path: &Path) -> Option<String> {
     (path.symlink_metadata().is_err()).then(|| format!("“{shown}” isn't on disk any more"))
 }
 
+/// The dirs PowerToys' Peek and QuickLook may be installed in (see
+/// `previewers`).
+#[derive(Debug, Default)]
+#[cfg_attr(not(windows), allow(dead_code))]
+struct Places {
+    /// `%LOCALAPPDATA%`, a per-user install's (PowerToys' from the Store
+    /// too, whose installer it is).
+    local: Option<PathBuf>,
+    /// `%ProgramFiles%`, a machine-wide install's.
+    programs: Option<PathBuf>,
+    /// Where PowerToys' installer put it, as the list of installed programs
+    /// says (see `powertoys_locations`): elsewhere, if it was told to.
+    powertoys: Vec<PathBuf>,
+    /// Scoop's dir, whose `apps\<app>\current` has what it installed
+    /// (see `scoop_dir`).
+    scoop: Option<PathBuf>,
+}
+
 /// Where PowerToys' Peek and QuickLook (QL-Win) are installed, which show a
 /// file in full on Windows, as Quick Look does on macOS, in the order
-/// they're tried: Peek for the user (`local`, `%LOCALAPPDATA%`) and for
-/// all (`programs`, `%ProgramFiles%`), then QuickLook, likewise.
+/// they're tried: Peek for the user, for all, where PowerToys' installer
+/// put it and from Scoop, then QuickLook for the user, for all and from
+/// Scoop (see `Places`).
 #[cfg_attr(not(windows), allow(dead_code))]
-fn previewers(local: Option<&Path>, programs: Option<&Path>) -> Vec<PathBuf> {
+fn previewers(places: &Places) -> Vec<PathBuf> {
     // A part at a time, with the system's separators (`\` on Windows).
     let at = |dir: &Path, parts: &[&str]| {
         parts
             .iter()
             .fold(dir.to_path_buf(), |path, part| path.join(part))
     };
-    let peek = ["PowerToys", "WinUI3Apps", "PowerToys.Peek.UI.exe"];
-    let mut found: Vec<PathBuf> = [local, programs]
+    let (local, programs, scoop) = (&places.local, &places.programs, &places.scoop);
+    let peek = ["WinUI3Apps", PEEK];
+    let installed = [local, programs]
         .into_iter()
         .flatten()
-        .map(|dir| at(dir, &peek))
-        .collect();
-    found.extend(local.map(|dir| at(dir, &["Programs", "QuickLook", "QuickLook.exe"])));
-    found.extend(programs.map(|dir| at(dir, &["QuickLook", "QuickLook.exe"])));
+        .map(|dir| dir.join("PowerToys"));
+    let scoops = scoop
+        .iter()
+        .map(|dir| at(dir, &["apps", "powertoys", "current"]));
+    let dirs = installed
+        .chain(places.powertoys.iter().cloned())
+        .chain(scoops);
+    let mut found: Vec<PathBuf> = dirs.map(|dir| at(&dir, &peek)).collect();
+    found.extend(
+        local
+            .as_ref()
+            .map(|dir| at(dir, &["Programs", "QuickLook", "QuickLook.exe"])),
+    );
+    found.extend(
+        programs
+            .as_ref()
+            .map(|dir| at(dir, &["QuickLook", "QuickLook.exe"])),
+    );
+    found.extend(
+        scoop
+            .as_ref()
+            .map(|dir| at(dir, &["apps", "quicklook", "current", "QuickLook.exe"])),
+    );
     found
 }
+
+/// The places to look in for this user (see `Places`).
+#[cfg(windows)]
+fn places() -> Places {
+    let dir = |name: &str| std::env::var_os(name).map(PathBuf::from);
+    Places {
+        local: dir("LOCALAPPDATA"),
+        programs: dir("ProgramFiles"),
+        powertoys: powertoys_locations(),
+        scoop: scoop_dir(dir("SCOOP"), dir("USERPROFILE")),
+    }
+}
+
+/// Scoop's dir: `%SCOOP%` (`scoop`), where it was installed if not in the
+/// user's profile (`profile`), else `scoop` there, its default; if it's
+/// there.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn scoop_dir(scoop: Option<PathBuf>, profile: Option<PathBuf>) -> Option<PathBuf> {
+    (scoop.or_else(|| profile.map(|dir| dir.join("scoop")))).filter(|dir| dir.is_dir())
+}
+
+/// The name PowerToys has in the list of installed programs: the
+/// bundle's, `PowerToys (Preview)`, and the MSI's, with `x64` after it.
+#[cfg_attr(not(windows), allow(dead_code))]
+const POWERTOYS_NAME: &str = "PowerToys";
+
+/// Where PowerToys' installer put it, as the list of installed programs
+/// (the Uninstall key's, for the user and for all) says: its
+/// `InstallLocation`, which its `InstallFolder=` can make anywhere. Not
+/// another user's (see `own_install`), which the machine's list may have.
+#[cfg(windows)]
+fn powertoys_locations() -> Vec<PathBuf> {
+    use windows_sys::Win32::System::Registry::{
+        HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_READ, RegCloseKey, RegEnumKeyExW,
+        RegOpenKeyExW,
+    };
+    let wide = |text: &str| text.encode_utf16().chain([0]).collect::<Vec<u16>>();
+    let uninstall = wide(r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall");
+    let profile = std::env::var("USERPROFILE").unwrap_or_default();
+    let mut found: Vec<PathBuf> = Vec::new();
+    for root in [HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE] {
+        let mut key: HKEY = std::ptr::null_mut();
+        // SAFETY: `uninstall` ends with a NUL; `key` is closed below.
+        if unsafe { RegOpenKeyExW(root, uninstall.as_ptr(), 0, KEY_READ, &mut key) } != 0 {
+            continue;
+        }
+        for index in 0.. {
+            // A key's name has 255 characters at most.
+            let mut name = [0u16; 256];
+            let mut length = name.len() as u32;
+            use std::ptr::{null, null_mut};
+            // SAFETY: `name` is `length` long; it's NUL-terminated after.
+            let enumerated = unsafe {
+                RegEnumKeyExW(
+                    key,
+                    index,
+                    name.as_mut_ptr(),
+                    &mut length,
+                    null(),
+                    null_mut(),
+                    null_mut(),
+                    null_mut(),
+                )
+            };
+            if enumerated != 0 {
+                break;
+            }
+            let value = |value: &str| registry_string(key, &name, value);
+            let named = value("DisplayName").is_some_and(|name| name.starts_with(POWERTOYS_NAME));
+            let location = value("InstallLocation").filter(|_| named);
+            if let Some(location) = location.filter(|dir| own_install(dir, &profile)) {
+                let location = PathBuf::from(location);
+                if !found.contains(&location) {
+                    found.push(location);
+                }
+            }
+        }
+        // SAFETY: opened above.
+        unsafe { RegCloseKey(key) };
+    }
+    found
+}
+
+/// The string `value` of `key`'s subkey `subkey` (NUL-terminated), if it
+/// has one.
+#[cfg(windows)]
+fn registry_string(
+    key: windows_sys::Win32::System::Registry::HKEY,
+    subkey: &[u16],
+    value: &str,
+) -> Option<String> {
+    use windows_sys::Win32::System::Registry::{RRF_RT_REG_SZ, RegGetValueW};
+    let value: Vec<u16> = value.encode_utf16().chain([0]).collect();
+    let mut size = 0u32;
+    use std::ptr::null_mut;
+    // SAFETY: `subkey` and `value` end with a NUL; with no buffer, it says
+    // how many bytes the string takes.
+    let asked = unsafe {
+        RegGetValueW(
+            key,
+            subkey.as_ptr(),
+            value.as_ptr(),
+            RRF_RT_REG_SZ,
+            null_mut(),
+            null_mut(),
+            &mut size,
+        )
+    };
+    if asked != 0 || size == 0 {
+        return None;
+    }
+    let mut data = vec![0u16; (size as usize).div_ceil(2)];
+    // SAFETY: `data` has `size` bytes.
+    let read = unsafe {
+        RegGetValueW(
+            key,
+            subkey.as_ptr(),
+            value.as_ptr(),
+            RRF_RT_REG_SZ,
+            null_mut(),
+            data.as_mut_ptr().cast(),
+            &mut size,
+        )
+    };
+    if read != 0 {
+        return None;
+    }
+    let length = data
+        .iter()
+        .position(|&unit| unit == 0)
+        .unwrap_or(data.len());
+    Some(String::from_utf16_lossy(&data[..length]))
+}
+
+/// Whether the install in `location` isn't another user's, in a profile
+/// next to `profile` (this user's): a per-user install, which can be in
+/// the machine's list too. Without a `profile`, it is.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn own_install(location: &str, profile: &str) -> bool {
+    // Lowercase, with `\` after, so `C:\Users\a` isn't in `C:\Users\ab`.
+    let dir = |path: &str| {
+        path.to_lowercase()
+            .replace('/', "\\")
+            .trim_end_matches('\\')
+            .to_string()
+            + "\\"
+    };
+    let Some((users, _)) = profile
+        .trim_end_matches(['\\', '/'])
+        .rsplit_once(['\\', '/'])
+    else {
+        return true;
+    };
+    let location = dir(location);
+    !location.starts_with(&dir(users)) || location.starts_with(&dir(profile))
+}
+
+/// PowerToys' Peek, the program (see `previewers`).
+#[cfg_attr(not(windows), allow(dead_code))]
+const PEEK: &str = "PowerToys.Peek.UI.exe";
 
 /// The first PowerToys whose Peek shows a file it's given on its command
 /// line (0.96, PowerToys' #38754): an older one takes the path for nothing
@@ -970,17 +1169,16 @@ const PEEK_SHOWS_PATHS: (u16, u16) = (0, 96);
 /// read is tried), or else why there's none.
 #[cfg_attr(not(windows), allow(dead_code))]
 fn previewer(
-    local: Option<&Path>,
-    programs: Option<&Path>,
+    places: &Places,
     version: impl Fn(&Path) -> Option<(u16, u16)>,
 ) -> Result<PathBuf, String> {
     let mut old_peek = None;
-    for program in previewers(local, programs) {
+    for program in previewers(places) {
         if !program.is_file() {
             continue;
         }
         let name = program.file_name().unwrap_or_default();
-        let peek = name.eq_ignore_ascii_case("PowerToys.Peek.UI.exe");
+        let peek = name.eq_ignore_ascii_case(PEEK);
         match version(&program) {
             Some(old) if peek && old < PEEK_SHOWS_PATHS => old_peek = old_peek.or(Some(old)),
             _ => return Ok(program),
@@ -1033,19 +1231,152 @@ fn file_version(program: &Path) -> Option<(u16, u16)> {
     Some(((ms >> 16) as u16, (ms & 0xffff) as u16))
 }
 
+/// QuickLook's package from the Microsoft Store (its family name), which
+/// has no command of its own (no alias on the PATH), so it's started by
+/// its app's ID (see `start_store_quicklook`).
+#[cfg_attr(not(windows), allow(dead_code))]
+const QUICKLOOK_PACKAGE: &str = "21090PaddyXu.QuickLook_egxr34yet59cg";
+
+/// What QuickLook (running) is sent on its pipe to show `path`, or close
+/// it if it shows it: what its own `QuickLook.exe path` sends it.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn quicklook_message(path: &str) -> String {
+    format!("QuickLook.App.PipeMessages.Toggle|{path}\n")
+}
+
+/// The pipe QuickLook listens on, whichever way it was installed: one for
+/// each user, by their SID, as another user's may run too.
+#[cfg(windows)]
+fn quicklook_pipe() -> Option<String> {
+    Some(format!(r"\\.\pipe\QuickLook.App.Pipe.{}", user_sid()?))
+}
+
+/// Shows `path` in QuickLook, if it's running, through its pipe (see
+/// `quicklook_message`), as UTF-8. NotFound if it isn't running.
+#[cfg(windows)]
+fn tell_quicklook(path: &str) -> io::Result<()> {
+    use std::io::Write;
+    const ERROR_PIPE_BUSY: i32 = 231;
+    let pipe = quicklook_pipe().ok_or(io::ErrorKind::NotFound)?;
+    // Busy while it reads another's message, a moment.
+    let mut tries = 0;
+    let mut file = loop {
+        match std::fs::OpenOptions::new().write(true).open(&pipe) {
+            Err(why) if why.raw_os_error() == Some(ERROR_PIPE_BUSY) && tries < 20 => {
+                tries += 1;
+                thread::sleep(std::time::Duration::from_millis(25));
+            }
+            opened => break opened?,
+        }
+    };
+    file.write_all(quicklook_message(path).as_bytes())
+}
+
+/// Whether a package of `family` (from the Microsoft Store) is installed
+/// for the user.
+#[cfg(windows)]
+fn package_installed(family: &str) -> bool {
+    use windows_sys::Win32::Storage::Packaging::Appx::GetPackagesByPackageFamily;
+    let family: Vec<u16> = family.encode_utf16().chain([0]).collect();
+    let (mut count, mut length) = (0u32, 0u32);
+    let (names, buffer) = (std::ptr::null_mut(), std::ptr::null_mut());
+    // SAFETY: `family` ends with a NUL; with no buffers, it only counts.
+    unsafe { GetPackagesByPackageFamily(family.as_ptr(), &mut count, names, &mut length, buffer) };
+    count > 0
+}
+
+/// Starts QuickLook from the Microsoft Store, by its app's ID, as its Start
+/// menu item does (`shell:AppsFolder`, Explorer's), and shows `path` in it
+/// once it listens (some 4 s), on another thread; not if it doesn't in 20 s.
+#[cfg(windows)]
+fn start_store_quicklook(path: String) -> Result<(), String> {
+    let app = format!(r"shell:AppsFolder\{QUICKLOOK_PACKAGE}!Main");
+    (Command::new("explorer").arg(app).spawn())
+        .map_err(|why| format!("Can't start QuickLook: {why}"))?;
+    thread::spawn(move || {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        while tell_quicklook(&path).is_err() && std::time::Instant::now() < deadline {
+            thread::sleep(std::time::Duration::from_millis(200));
+        }
+    });
+    Ok(())
+}
+
+/// The SID of the user Koil runs as (`S-1-5-21-…`).
+#[cfg(windows)]
+fn user_sid() -> Option<String> {
+    use windows_sys::Win32::Foundation::{CloseHandle, HANDLE, LocalFree};
+    use windows_sys::Win32::Security::Authorization::ConvertSidToStringSidW;
+    use windows_sys::Win32::Security::{GetTokenInformation, TOKEN_QUERY, TOKEN_USER, TokenUser};
+    use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
+
+    let mut token: HANDLE = std::ptr::null_mut();
+    // SAFETY: GetCurrentProcess's handle needn't be closed; `token` is.
+    if unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) } == 0 {
+        return None;
+    }
+    let mut length = 0u32;
+    // SAFETY: with no buffer, it says how long one must be.
+    unsafe { GetTokenInformation(token, TokenUser, std::ptr::null_mut(), 0, &mut length) };
+    // u64s, so it's aligned for the TOKEN_USER at its start.
+    let mut buffer = vec![0u64; (length as usize).div_ceil(8)];
+    // SAFETY: `buffer` has `length` bytes.
+    let read = unsafe {
+        GetTokenInformation(
+            token,
+            TokenUser,
+            buffer.as_mut_ptr().cast(),
+            length,
+            &mut length,
+        )
+    };
+    // SAFETY: `token` was opened above.
+    unsafe { CloseHandle(token) };
+    if read == 0 || (length as usize) < size_of::<TOKEN_USER>() {
+        return None;
+    }
+    let mut text = std::ptr::null_mut();
+    // SAFETY: GetTokenInformation filled `buffer` with a TOKEN_USER, whose
+    // SID is in it too; the SID's text is freed with LocalFree.
+    unsafe {
+        let user = buffer.as_ptr().cast::<TOKEN_USER>();
+        if ConvertSidToStringSidW((*user).User.Sid, &mut text) == 0 || text.is_null() {
+            return None;
+        }
+        let length = (0..).take_while(|&at| *text.add(at) != 0).count();
+        let sid = String::from_utf16_lossy(std::slice::from_raw_parts(text, length));
+        LocalFree(text.cast());
+        Some(sid)
+    }
+}
+
 /// Space P away from macOS: `path` in PowerToys' Peek, or else QuickLook
 /// (see `previewer`), with the path as their argument, without waiting for
-/// it. Neither can be told what to show once it's open, nor closed: they
-/// take the keys, which close them (Esc), and don't follow the cursor.
-/// Why it can't, if it can't.
+/// it. QuickLook that's running, however it was installed, is told through
+/// its pipe instead (`tell_quicklook`), and QuickLook from the Microsoft
+/// Store, which has no command, is started, then told (see
+/// `start_store_quicklook`). Neither can be told what to show once it's open,
+/// nor closed: they take the keys, which close them (Esc), and don't follow
+/// the cursor. Why it can't, if it can't.
 fn peek(path: &Path) -> Result<(), String> {
     #[cfg(windows)]
     {
-        let dir = |name: &str| std::env::var_os(name).map(PathBuf::from);
-        let local = dir("LOCALAPPDATA");
-        let programs = dir("ProgramFiles");
-        let program = previewer(local.as_deref(), programs.as_deref(), file_version)?;
+        let found = previewer(&places(), file_version);
         let path = path.to_string_lossy().replace('/', "\\");
+        let peek = (found.as_ref()).is_ok_and(|program| program.ends_with(PEEK));
+        if !peek {
+            match tell_quicklook(&path) {
+                Ok(()) => return Ok(()),
+                Err(why) if why.kind() != io::ErrorKind::NotFound => {
+                    return Err(format!("Can't show it in QuickLook: {why}"));
+                }
+                Err(_) if found.is_err() && package_installed(QUICKLOOK_PACKAGE) => {
+                    return start_store_quicklook(path);
+                }
+                Err(_) => {}
+            }
+        }
+        let program = found?;
         // Windows has no zombies: what it starts needn't be waited for.
         Command::new(&program)
             .arg(path)

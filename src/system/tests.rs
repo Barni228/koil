@@ -106,26 +106,51 @@ fn apps_not_listed() {
 }
 
 /// Space P on Windows: PowerToys' Peek for the user, then for all, then
-/// QuickLook likewise, the first installed.
+/// where its installer put it, then from Scoop, then QuickLook likewise,
+/// the first installed.
 #[test]
 fn previewer_found() {
     let local = tempfile::tempdir().unwrap();
     let programs = tempfile::tempdir().unwrap();
-    let (local, programs) = (Some(local.path()), Some(programs.path()));
+    let elsewhere = tempfile::tempdir().unwrap();
+    let scoop = tempfile::tempdir().unwrap();
+    let places = Places {
+        local: Some(local.path().into()),
+        programs: Some(programs.path().into()),
+        powertoys: vec![elsewhere.path().join("PowerToys")],
+        scoop: Some(scoop.path().into()),
+    };
     let new = |_: &Path| Some((0, 99));
     let install_one = "Space P shows files with PowerToys' Peek or QuickLook: install one";
-    assert_eq!(previewer(local, programs, new), Err(install_one.into()));
-    assert_eq!(previewer(None, None, new), Err(install_one.into()));
-    let install = |dir: Option<&Path>, path: &str| {
-        let program = dir.unwrap().join(path);
+    assert_eq!(previewer(&places, new), Err(install_one.into()));
+    assert_eq!(previewer(&Places::default(), new), Err(install_one.into()));
+    let install = |dir: &Path, path: &str| {
+        let program = dir.join(path);
         std::fs::create_dir_all(program.parent().unwrap()).unwrap();
         std::fs::write(&program, "").unwrap();
         program
     };
-    let peek = install(programs, "PowerToys/WinUI3Apps/PowerToys.Peek.UI.exe");
-    assert_eq!(previewer(local, programs, new), Ok(peek.clone()));
+    // Scoop's QuickLook, then its Peek
+    let quick_look = install(scoop.path(), "apps/quicklook/current/QuickLook.exe");
+    assert_eq!(previewer(&places, new), Ok(quick_look));
+    let scoops_peek = install(
+        scoop.path(),
+        "apps/powertoys/current/WinUI3Apps/PowerToys.Peek.UI.exe",
+    );
+    assert_eq!(previewer(&places, new), Ok(scoops_peek));
+    // where the installer was told to put it
+    let installed = install(
+        elsewhere.path(),
+        "PowerToys/WinUI3Apps/PowerToys.Peek.UI.exe",
+    );
+    assert_eq!(previewer(&places, new), Ok(installed));
+    let peek = install(
+        programs.path(),
+        "PowerToys/WinUI3Apps/PowerToys.Peek.UI.exe",
+    );
+    assert_eq!(previewer(&places, new), Ok(peek.clone()));
     // One that can't be read is tried.
-    assert_eq!(previewer(local, programs, |_| None), Ok(peek.clone()));
+    assert_eq!(previewer(&places, |_| None), Ok(peek.clone()));
     // A Peek before 0.96 doesn't show a path it's given.
     let old = |program: &Path| match program.ends_with("PowerToys.Peek.UI.exe") {
         true => Some((0, 93)),
@@ -133,19 +158,111 @@ fn previewer_found() {
     };
     let update = "Space P needs PowerToys 0.96 or later, whose Peek shows a file it's \
                   given (this is 0.93): update it, or install QuickLook";
-    assert_eq!(previewer(local, programs, old), Err(update.into()));
-    assert_eq!(previewer(local, programs, |_| Some((1, 0))), Ok(peek));
-    let quick_look = install(programs, "QuickLook/QuickLook.exe");
-    assert_eq!(previewer(local, programs, old), Ok(quick_look));
-    let users_peek = install(local, "PowerToys/WinUI3Apps/PowerToys.Peek.UI.exe");
-    assert_eq!(previewer(local, programs, new), Ok(users_peek));
+    // only for all, where there's only Peek
+    let peeks_only = Places {
+        programs: Some(programs.path().into()),
+        ..Places::default()
+    };
+    assert_eq!(previewer(&peeks_only, old), Err(update.into()));
+    assert_eq!(previewer(&places, |_| Some((1, 0))), Ok(peek));
+    let quick_look = install(programs.path(), "QuickLook/QuickLook.exe");
+    assert_eq!(previewer(&places, old), Ok(quick_look));
+    let users_peek = install(local.path(), "PowerToys/WinUI3Apps/PowerToys.Peek.UI.exe");
+    assert_eq!(previewer(&places, new), Ok(users_peek));
     // Only where it's looked for.
     assert_eq!(
-        previewer(None, programs, new).unwrap().parent(),
-        programs
-            .map(|dir| dir.join("PowerToys/WinUI3Apps"))
-            .as_deref()
+        previewer(&peeks_only, new).unwrap().parent(),
+        Some(programs.path().join("PowerToys/WinUI3Apps").as_path())
     );
+}
+
+/// Another user's per-user install isn't this one's, though the machine's
+/// list of installed programs has it.
+#[test]
+fn own_install_found() {
+    let me = r"C:\Users\me";
+    assert!(own_install(r"C:\Program Files\PowerToys\", me));
+    assert!(own_install(r"D:\Tools\PowerToys", me));
+    assert!(own_install(r"C:\Users\me\AppData\Local\PowerToys\", me));
+    assert!(own_install(r"c:\users\ME\AppData\Local\PowerToys", me));
+    assert!(!own_install(r"C:\Users\other\AppData\Local\PowerToys\", me));
+    assert!(!own_install(r"C:\Users\meow\AppData\Local\PowerToys", me));
+    assert!(own_install(r"C:\Users\other\PowerToys", ""));
+}
+
+/// Scoop's dir: `%SCOOP%`, else `scoop` in the profile, if it's there.
+#[test]
+fn scoop_found() {
+    let temp = tempfile::tempdir().unwrap();
+    let elsewhere = temp.path().join("tools");
+    assert_eq!(
+        scoop_dir(Some(elsewhere.clone()), Some(temp.path().into())),
+        None
+    );
+    std::fs::create_dir(&elsewhere).unwrap();
+    assert_eq!(scoop_dir(Some(elsewhere.clone()), None), Some(elsewhere));
+    assert_eq!(scoop_dir(None, Some(temp.path().into())), None);
+    std::fs::create_dir(temp.path().join("scoop")).unwrap();
+    assert_eq!(
+        scoop_dir(None, Some(temp.path().into())),
+        Some(temp.path().join("scoop"))
+    );
+    assert_eq!(scoop_dir(None, None), None);
+}
+
+/// PowerToys as the list of installed programs has it, the machine's install
+/// here (CI's has none).
+#[cfg(windows)]
+#[test]
+fn powertoys_listed() {
+    let locations = powertoys_locations();
+    let profile = std::env::var("USERPROFILE").unwrap();
+    assert!(
+        locations
+            .iter()
+            .all(|dir| own_install(&dir.to_string_lossy(), &profile))
+    );
+    let programs = std::env::var_os("ProgramFiles").map(PathBuf::from).unwrap();
+    if programs
+        .join("PowerToys")
+        .join("WinUI3Apps")
+        .join(PEEK)
+        .is_file()
+    {
+        let machine = |dir: &PathBuf| dir.starts_with(programs.join("PowerToys"));
+        assert!(locations.iter().any(machine), "{locations:?}");
+    }
+}
+
+/// What QuickLook is sent on its pipe, as its own QuickLook.exe sends it.
+#[test]
+fn quicklook_told() {
+    assert_eq!(
+        quicklook_message(r"C:\a b\naïve.txt"),
+        "QuickLook.App.PipeMessages.Toggle|C:\\a b\\naïve.txt\n"
+    );
+}
+
+/// QuickLook's pipe is the user's, by their SID, as whoami says it.
+#[cfg(windows)]
+#[test]
+fn quicklook_pipe_named() {
+    let sid = user_sid().unwrap();
+    let whoami = Command::new("whoami")
+        .args(["/user", "/fo", "csv", "/nh"])
+        .output()
+        .unwrap();
+    let whoami = String::from_utf8_lossy(&whoami.stdout);
+    assert!(
+        sid.starts_with("S-1-5-") && whoami.trim_end().ends_with(&format!("\"{sid}\"")),
+        "{sid} {whoami}"
+    );
+    assert_eq!(
+        quicklook_pipe(),
+        Some(format!(r"\\.\pipe\QuickLook.App.Pipe.{sid}"))
+    );
+    // A package is looked up by its family name, as QuickLook's.
+    assert!(!package_installed("Koil.MadeUp_0123456789abc"));
 }
 
 /// A file's version as its version resource has it: Qt's DLL's is Qt's

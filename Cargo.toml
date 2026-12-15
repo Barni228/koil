@@ -54,12 +54,19 @@ libc = "0.2"
 uzers = { version = "0.12", default-features = false }
 
 # a drive's capacity and free space, which `K` shows, a program's version
-# (Peek's), and whether Koil was started from a terminal
+# (Peek's), whether Koil was started from a terminal, where PowerToys'
+# installer put it, and for QuickLook the user's SID (its pipe's name) and
+# whether its Store package is installed
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = [
     "Win32_Foundation",
+    "Win32_Security",
+    "Win32_Security_Authorization",
     "Win32_Storage_FileSystem",
+    "Win32_Storage_Packaging_Appx",
     "Win32_System_Console",
+    "Win32_System_Registry",
+    "Win32_System_Threading",
 ] }
 
 [dev-dependencies]

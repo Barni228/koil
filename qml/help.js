@@ -95,8 +95,9 @@ function sections(help) {
                     + "and File > Quick Look, `" + cmdKey + "Y`, does it too)."]]
                     : isWindows && !web ? [["`Space P`  `:quicklook`", "Show the entry on the line (in a file, the "
                     + "file; in the scratchpad, as `Space r`) in PowerToys' Peek (PowerToys 0.96 or later), or in "
-                    + "QuickLook, whichever is installed, to play a video or page through a PDF (File > Quick Look "
-                    + "does it too). They're apps of their own: `Esc` there closes them."]] : []),
+                    + "QuickLook (also the Microsoft Store's), whichever is installed, to play a video or page "
+                    + "through a PDF (File > Quick Look does it too). They're apps of their own: `Esc` there "
+                    + "closes them."]] : []),
                 ["`!`", "Run a shell command on the entry on the line (or the marked ones: see `:h m`): "
                     + "`!git add` or `!rm`, then `Enter` (see `:h !`)."],
                 ["`Shift+Enter`", "Vim's `Enter`: the first character of the next line."],

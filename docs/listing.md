@@ -600,11 +600,12 @@
     reload of what it shows comes a moment later. Whether it's open is
     asked each time (`System.quickLookShown`), as its own keys close it.
     On Windows, in PowerToys' Peek, or else QuickLook (QL-Win), the
-    first installed of system.rs's `previewers` (Peek in
+    first installed of system.rs's `previewers` (`Places`: Peek in
     `%LOCALAPPDATA%\PowerToys\WinUI3Apps`, a per-user install's, then
-    `%ProgramFiles%`'s, as PowerToys' installer has them, then
-    QuickLook's in `%LOCALAPPDATA%\Programs\QuickLook` and
-    `%ProgramFiles%`), started with the path (`peek`), or a message that
+    `%ProgramFiles%`'s, as PowerToys' installer has them, then where the
+    list of installed programs says it put it, then Scoop's, then
+    QuickLook's in `%LOCALAPPDATA%\Programs\QuickLook`, `%ProgramFiles%`
+    and Scoop's), started with the path (`peek`), or a message that
     says to install one: other apps, which can't be told what to show
     once open, nor closed, so they take the keys (their Esc closes
     them), and don't follow the cursor. Peek shows a file it's given
@@ -615,9 +616,40 @@
     says it's older (`file_version`, its version resource, as
     Explorer's Details show it), and says to update PowerToys if that's
     all there is. Tried with Peek 0.99.1, also on a path with spaces and
-    accents. QuickLook from the Microsoft Store isn't found: it's a
-    package in `WindowsApps`, with no command of its own on the PATH.
-    Nothing elsewhere (Linux, the web).
+    accents. PowerToys from the Microsoft Store is its per-user installer
+    (winget's `XP89DCGQ3K6VLD` is an `exe`, PowerToysUserSetup from
+    GitHub), so it's in `%LOCALAPPDATA%`, as winget's is too (unless
+    `--scope machine`). The installer's `InstallFolder=` (overridable, in
+    its `PowerToys.wxs`) puts it anywhere, which it says as its
+    `InstallLocation` in the list of installed programs (the Uninstall
+    key, HKCU's and HKLM's): `powertoys_locations` reads those named
+    `PowerToys…` (`POWERTOYS_NAME`), but not one in another user's
+    profile (`own_install`), which HKLM's had here (another user's
+    per-user 0.93). Microsoft's install page says a per-user install is
+    in `%LOCALAPPDATA%\Programs`, but the installer's source and that
+    install have it in `%LOCALAPPDATA%\PowerToys`. Scoop (its Extras)
+    unpacks PowerToys' installer and QuickLook's zip into its own
+    `apps\<app>\current` (`scoop_dir`: `%SCOOP%`, else `scoop` in the
+    user's profile). QuickLook from the Microsoft Store is a package in
+    `WindowsApps`, with no command of its own (no alias on the PATH), but
+    it starts with Windows (a startup task), and any QuickLook running
+    listens on a pipe of the user's, `QuickLook.App.Pipe.<SID>` (`user_sid`:
+    another user's runs too, with a pipe of its own), which its own
+    `QuickLook.exe path` sends `QuickLook.App.PipeMessages.Toggle|path` to.
+    So when Peek isn't there, Koil sends that first (`tell_quicklook`,
+    which covers a copy unzipped anywhere too), then starts a
+    QuickLook found as above, or else the Store's, if its package is
+    installed (`package_installed`, by its family name,
+    `QUICKLOOK_PACKAGE`), as its Start menu item does (`explorer
+    shell:AppsFolder\…!Main`), and sends it the path once it listens, on a
+    thread (`start_store_quicklook`; it listened after some 4 s, and
+    showed the file at 6). Its pipe could also switch what it shows, or
+    close it, but it has the keys by then. Tried with the Store's 4.6.0,
+    running and not, with Peek hidden (`ProgramFiles`, which Windows sets
+    from `ProgramW6432` for a 64-bit program, so both); its pipe by hand
+    on a name with accents. Its pipe's `Quit` left it running without its pipe, so a
+    second one said it was already running: Koil never sends it. Nothing
+    elsewhere (Linux, the web).
 - **Update** (`updateListing`): koil reads the entries with the settings they
   were shown with, then takes vim's `:set hidden/gitignore/regex`, then opens
   the Enter/`-` target, else the path field's path if it changed (like

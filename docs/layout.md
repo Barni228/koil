@@ -112,7 +112,7 @@
   Its methods that only hand a QML item to native.cpp are made by
   `forward!`. Space P's full preview (`quickLook`: Quick Look on macOS,
   through native.h, PowerToys' Peek or QuickLook on Windows,
-  `previewer`).
+  `previewer`, QuickLook running through its pipe, `tell_quicklook`).
 - `src/ffi.rs` + `cpp/native.{h,cpp}`: the C++ helpers behind `System` and
   `lib.rs` (menu title translator, Controls style, clipboard, fonts, the
   Nerd Font, the window icon, files macOS asks to open, Cmd+Backspace in
