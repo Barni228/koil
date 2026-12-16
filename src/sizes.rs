@@ -20,9 +20,10 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 /// What's known of the size of a dir: everything in it, as `Measure` says,
-/// but what's on another device (a disk mounted in it, as `du -x`), and a
-/// file with hard links in it once (as `du`: Cargo links its builds). A
-/// link is counted itself, not followed.
+/// but what's on another device (a disk mounted in it, as `du -x`) or on
+/// macOS's data volume (see `is_data_volume`), and a file with hard links in
+/// it once (as `du`: Cargo links its builds). A link is counted itself, not
+/// followed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DirSize {
     /// The bytes counted so far.
@@ -953,11 +954,23 @@ fn read(job: &Job) -> Read {
             }
         } else if read.device.is_none() || device(&meta) == read.device {
             let dir = entry.path();
+            if is_data_volume(&dir) {
+                continue;
+            }
             let own = size(job.measure, || dir.clone(), &meta);
             read.dirs.push((dir, own));
         }
     }
     read
+}
+
+/// Whether `dir` is where macOS mounts the data volume, which has the same
+/// device as `/`, the system's, as they're one to the user: what's in it
+/// shows in `/` (`/Users` is a firmlink to its `Users`). So it's another
+/// disk in the dir it's in, or `/System` would count every file there is. A
+/// count of it, or of a dir in it, isn't asked.
+fn is_data_volume(dir: &Path) -> bool {
+    cfg!(target_os = "macos") && dir == Path::new("/System/Volumes/Data")
 }
 
 /// The size of a file as `measure` counts it (with `Measure::Disk`, a dir's

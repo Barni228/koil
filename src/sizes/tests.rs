@@ -471,3 +471,35 @@ fn test_counts_disk_size() {
         Some(DirSize::Counted(kept))
     );
 }
+
+/// macOS's data volume, which is on the same device as the system's, isn't
+/// counted in the dirs it's in (`/System` had all of the user's files), but
+/// is on its own, and so are the dirs in it.
+#[cfg(target_os = "macos")]
+#[test]
+fn test_data_volume() {
+    let read_dir = |path: &str| {
+        read(&Job {
+            dir: 0,
+            path: path.into(),
+            own: true,
+            device: None,
+            measure: Measure::Size,
+        })
+    };
+    let has = |read: &Read, dir: &str| read.dirs.iter().any(|(d, _)| d == Path::new(dir));
+    let volumes = read_dir("/System/Volumes");
+    let data = read_dir("/System/Volumes/Data");
+    assert!(!has(&volumes, "/System/Volumes/Data"));
+    assert!(has(&data, "/System/Volumes/Data/Users"));
+    // Others there are in it, as any dir.
+    assert!(has(&read_dir("/System"), "/System/Volumes"));
+    assert!(has(
+        &read_dir("/System/Volumes/Data/Users"),
+        "/System/Volumes/Data/Users/Shared"
+    ));
+    let sizes = Sizes::default();
+    sizes.want(["/System/Volumes".into()], Measure::Size);
+    let size = counted(&sizes, Path::new("/System/Volumes"));
+    assert!(matches!(size, Some(DirSize::Counted(_))), "{size:?}");
+}

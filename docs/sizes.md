@@ -126,7 +126,12 @@
   blocks (koil-core's `disk_size`, which the files' notes use too) and the
   dirs' own, as `du` counts (`du -skx` gives the same). Either way a link
   is counted itself, not followed, what's on another device isn't
-  (`du -x`), and a file with hard links counts once (as `du`: Cargo
+  (`du -x`), nor macOS's data volume in the dirs it's in
+  (`is_data_volume`: `/System/Volumes/Data` has the device of `/`, and
+  `/Users` is a firmlink into it, so `/System` had all of the user's files,
+  429 GB besides its own 21.6; it's counted on its own, and so are the dirs
+  in it, so `du -skx /System` is wrong, and gives the same for the rest of
+  it), and a file with hard links counts once (as `du`: Cargo
   hard-links its builds, which made `target/` a GB too big). Counting on
   disk takes as long as by size on macOS (3 s for `/System/Library`
   either way: the blocks come with the same `lstat`), but on Windows it
