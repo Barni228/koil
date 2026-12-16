@@ -77,6 +77,9 @@
   (`src/archive/tests.rs`) make zips in a temp dir.
 - `src/pasted.rs`: entries yanked in a zip and pasted in a listing,
   unpacked and given IDs before `Koil.update` reads them (see Zips).
+- `src/save.rs`: writing a file so that a save that fails leaves it as it
+  was (`write`, see Saving). Its tests (`src/save/tests.rs`) use a temp
+  dir.
 - `src/temp.rs`: a window's dirs in the temp dir (`TempDir`), taken away
   as it closes: the scratchpad's file and what's unpacked of zips.
 - `src/preview.rs`: what the preview pane shows of a path (`read`, see

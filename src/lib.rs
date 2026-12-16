@@ -20,6 +20,7 @@ mod pasted;
 mod preview;
 mod recent;
 mod remote;
+mod save;
 mod shell;
 mod sizes;
 mod syntax;

@@ -75,6 +75,25 @@
   be themed), naming only the file, so a long path doesn't push why out
   of view; one on the command line lists its dir instead, on its entry.
   A message too long for the status line loses its middle, not its end.
+- **Saving** (save.rs): a save that fails (the disk is full) leaves the
+  file as it was. `fs::write` empties it first, so it was left with
+  nothing, and its text only in Koil. On macOS a new file is written next
+  to it (`.koil-<pid>-…`) and renamed over it (`replace`), so a Koil
+  killed halfway leaves the old one whole too. It starts as a copy of the
+  old one, which there keeps all it has (permissions, ACLs, tags,
+  creation date, flags) and on APFS takes no room; its group is set
+  after, as a new file's is its dir's. It's written in place, as before,
+  where that isn't the same: a file with hard links (which would keep the
+  old text), another's whose owner can't be kept, or a dir that takes no
+  new file; and a file that can't be written fails, though its dir would
+  let it be replaced. A link stays one: what it links to is replaced.
+  Another window listing the dir syncs after a save, as a file came and
+  went. Elsewhere it's always in place, as Rust's `fs::copy` leaves a
+  file's ACLs on Linux and Windows. In place, a write that fails puts
+  back what the file had, read before: on APFS that can fail too, as even
+  writing over a file takes new room there. Tried on full APFS and HFS+
+  images, and exFAT for what it keeps. The file of shortcuts exported is
+  saved so too.
 - **`:e`** (`edit` in main.qml, vim's `editRequested`): `:e path` opens a
   file, or lists a dir or pattern, from anywhere (the listing, the path
   field, a file, the scratchpad), so a shortcut of `:e ~/src<CR>` is a

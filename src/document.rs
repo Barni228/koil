@@ -14,7 +14,7 @@ use crate::convert::{Coalesced, path_string, to_json};
 #[cfg(target_os = "macos")]
 use crate::install;
 use crate::temp::TempDir;
-use crate::{archive, cli, ffi, listing, remote, web};
+use crate::{archive, cli, ffi, listing, remote, save, web};
 
 /// Files the editor opens and saves, and the path on the command line.
 #[cxx_qt::bridge]
@@ -657,7 +657,7 @@ impl qobject::Document {
 
     fn write_text(&self, path: &QString, text: &QString) -> QString {
         let path = path.to_string();
-        match std::fs::write(&path, text.to_string()) {
+        match save::write(Path::new(&path), text.to_string().as_bytes()) {
             Ok(()) => QString::default(),
             Err(err) => QString::from(cannot("save", &path, &err).as_str()),
         }
@@ -702,7 +702,7 @@ impl qobject::Document {
     /// emits `failed`.
     fn write(mut self: Pin<&mut Self>, path: &QString, text: &str, encoding: Encoding) -> bool {
         let path = path.to_string();
-        match std::fs::write(&path, encode(text, encoding)) {
+        match save::write(Path::new(&path), &encode(text, encoding)) {
             Ok(()) => {
                 web::disk_changed();
                 let path = PathBuf::from(path);
