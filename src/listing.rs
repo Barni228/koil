@@ -7,7 +7,6 @@
 //! Positions in the text are in UTF-16 code units, as QML counts them.
 
 use std::borrow::Cow;
-use std::cmp::Ordering;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::error::Error;
 use std::fs;
@@ -15,11 +14,11 @@ use std::path::{Component, Path, PathBuf};
 use std::time::SystemTime;
 
 use devicons::Theme;
-use koil_core::apply::{Blocked, Undo};
+use koil_core::apply::Undo;
 use koil_core::{
     Action, Applied, Conflict, ConflictKind, Edit, Entry, EntryErrorKind, EntryWarning, Id, Koil,
-    KoilError, Location, Metadata, OpenError, Pattern, Settings, Sort, SortBy, Undoable,
-    UpdateError, UpdateOpenError, Warning, in_drives, with_slashes,
+    KoilError, Location, Metadata, OpenError, Pattern, Settings, SortBy, Undoable, UpdateError,
+    UpdateOpenError, in_drives, with_slashes,
 };
 use serde::{Deserialize, Serialize};
 
@@ -96,9 +95,9 @@ pub struct Rendered {
 }
 
 /// The listing of what `koil` has open, with the sizes of its dirs counted
-/// so far (see [`listing`]).
+/// so far (see [`counted`]).
 pub fn render(koil: &Koil, sizes: &dyn SizeOf) -> Rendered {
-    let entries = listing(koil, sizes);
+    let entries = koil.listing_with(counted(sizes));
     let mut rendered = Rendered {
         path: show_location(koil),
         pending_color: PENDING_COLOR,
@@ -134,76 +133,13 @@ pub fn measure(by: SortBy) -> Option<Measure> {
     }
 }
 
-/// `Koil::listing`, but sorted by size (or size on disk), its dirs go by
-/// their sizes as far as they're counted (see [`compare`]).
-fn listing(koil: &Koil, sizes: &dyn SizeOf) -> Vec<Entry> {
-    let mut entries = koil.listing();
-    let sort = koil.settings().sort;
-    if let Some(measure) = measure(sort.by) {
-        // Koil lists them together, and its order stays for the ones that
-        // compare equal. Each size is looked up once, not at each comparison.
-        let start = entries.iter().position(|e| together(sort, e)).unwrap_or(0);
-        let together = entries[start..].iter().take_while(|e| together(sort, e));
-        let end = start + together.count();
-        let mut sized: Vec<(Option<u64>, Entry)> = (entries.drain(start..end))
-            .map(|e| (size(koil, sizes, measure, &e), e))
-            .collect();
-        sized.sort_by(|(a, _), (b, _)| by_size(sort, *a, *b));
-        entries.splice(start..start, sized.into_iter().map(|(_, e)| e));
-    }
-    entries
-}
-
-/// Where `render` lists `a` against `b`: as `Koil::compare` does, but
-/// sorted by a size, dirs go by their sizes as far as they're counted (see
-/// [`by_size`]).
-fn compare(koil: &Koil, sizes: &dyn SizeOf, a: &Entry, b: &Entry) -> Ordering {
-    let sort = koil.settings().sort;
-    let by_size = match measure(sort.by) {
-        Some(measure) if together(sort, a) && together(sort, b) => {
-            let size = |entry| size(koil, sizes, measure, entry);
-            by_size(sort, size(a), size(b))
-        }
-        _ => Ordering::Equal,
-    };
-    by_size.then_with(|| koil.compare(a, b))
-}
-
-/// Whether Koil lists `entry` with the ones sorted by a size here: its
-/// dirs with IDs, and its files with IDs too unless dirs go first (then
-/// Koil puts the dirs after the files, as it doesn't know their sizes).
-fn together(sort: Sort, entry: &Entry) -> bool {
-    entry.id.is_some() && (entry.is_dir || !sort.dirs_first)
-}
-
-/// What `entry` (with an ID) is sorted by when the listing is sorted by
-/// `measure`: a file's own size, or a dir's as far as it's counted (see
-/// sizes.rs), None until then.
-fn size(koil: &Koil, sizes: &dyn SizeOf, measure: Measure, entry: &Entry) -> Option<u64> {
-    if entry.is_dir {
-        return match sizes.size_of(koil.path_of(entry.id?)?) {
-            // Counted again, it stays where it was until it's done.
-            Some(DirSize::Counted(bytes) | DirSize::Stale(bytes)) => Some(bytes),
-            _ => None,
-        };
-    }
-    let meta = koil.metadata(entry.id?)?;
-    match measure {
-        Measure::Size => Some(meta.size),
-        Measure::Disk => meta.disk_size,
-    }
-}
-
-/// Where an entry of size `a` goes against one of size `b` (see [`size`])
-/// when the listing is sorted by size or size on disk: the biggest first,
-/// and the dirs not counted after them (the other way round with
-/// `reverse`, as Koil sorts what it can't read). Equal where Koil's own
-/// order (how many entries a dir has) decides.
-fn by_size(sort: Sort, a: Option<u64>, b: Option<u64>) -> Ordering {
-    let order = b.cmp(&a);
-    match sort.reverse {
-        true => order.reverse(),
-        false => order,
+/// What koil sorts the dirs by when the listing is sorted by a size (see
+/// `Koil::listing_with`): their sizes, as far as they're counted.
+fn counted(sizes: &dyn SizeOf) -> impl Fn(&Path) -> Option<u64> {
+    |dir| match sizes.size_of(dir) {
+        // Counted again, it stays where it was until it's done.
+        Some(DirSize::Counted(bytes) | DirSize::Stale(bytes)) => Some(bytes),
+        _ => None,
     }
 }
 
@@ -876,13 +812,13 @@ pub fn check(koil: &Koil, text: &str, hidden: &[Hidden]) -> Vec<Problem> {
     let mut problems = parsed.problems.clone();
     match koil.check(&parsed.entries) {
         Ok(warnings) => problems.extend(warning_problems(&parsed, &warnings)),
-        Err(error) => problems.extend(update_problems(&parsed, &error)),
+        Err(error) => problems.extend(update_problems(koil, &parsed, &error)),
     }
     problems.sort_by_key(|p| p.line);
     problems
 }
 
-fn update_problems(parsed: &Parsed, error: &UpdateError) -> Vec<Problem> {
+fn update_problems(koil: &Koil, parsed: &Parsed, error: &UpdateError) -> Vec<Problem> {
     let errors = error.errors.iter().map(|e| {
         let message = match &e.kind {
             EntryErrorKind::Duplicate { path, first } => format!(
@@ -890,7 +826,7 @@ fn update_problems(parsed: &Parsed, error: &UpdateError) -> Vec<Problem> {
                 path.display(),
                 parsed.spots[*first].0 + 1
             ),
-            kind => kind.to_string(),
+            kind => kind.message(|path| relative(koil, path)),
         };
         problem(parsed, e.entry, Severity::Error, message)
     });
@@ -1019,7 +955,7 @@ pub fn update(
     let updated = match koil.update_and_open(entries, settings.clone(), target.map(Path::new)) {
         Ok(updated) => updated,
         Err(UpdateOpenError::Update(error)) => {
-            let problems = update_problems(&parsed, &error);
+            let problems = update_problems(koil, &parsed, &error);
             let count = error.errors.len();
             let message = match count {
                 1 => problems[0].message.clone(),
@@ -1048,7 +984,7 @@ pub fn update(
             .map(|dir| format!("{}/", dir.as_os_str().to_string_lossy()))
             .unwrap_or_default(),
         message: (updated.warning.as_ref())
-            .map(describe_warning)
+            .map(|warning| warning.message(show_path))
             .unwrap_or_default(),
         ..Updated::default()
     }
@@ -1174,7 +1110,7 @@ pub fn sync(koil: &mut Koil, sizes: &dyn SizeOf, text: &str, hidden: &[Hidden]) 
         moved: synced.moved,
         path: show_location(koil),
         message: (synced.warning.as_ref())
-            .map(describe_warning)
+            .map(|warning| warning.message(show_path))
             .unwrap_or_default(),
         failed: false,
     }
@@ -1229,7 +1165,7 @@ fn merge(koil: &Koil, sizes: &dyn SizeOf, text: &str, parsed: &Parsed, edits: &[
         .collect();
     let sorted = existing
         .windows(2)
-        .all(|w| compare(koil, sizes, w[0].0, w[1].0).is_le());
+        .all(|w| koil.compare_with(w[0].0, w[1].0, counted(sizes)).is_le());
     // What each changed line becomes (nothing, if it goes), and the lines
     // that go before each line (or at the end, after the last).
     let mut replaced: BTreeMap<usize, Option<Line>> = BTreeMap::new();
@@ -1280,7 +1216,7 @@ fn merge(koil: &Koil, sizes: &dyn SizeOf, text: &str, parsed: &Parsed, edits: &[
         let mut new = Vec::new();
         loop {
             if let Some(mut lines) = inserted.remove(&i) {
-                lines.sort_by(|(a, _), (b, _)| compare(koil, sizes, a, b));
+                lines.sort_by(|(a, _), (b, _)| koil.compare_with(a, b, counted(sizes)));
                 new.extend(lines.into_iter().map(|(_, line)| line));
             }
             match replaced.remove(&i) {
@@ -1300,8 +1236,8 @@ fn merge(koil: &Koil, sizes: &dyn SizeOf, text: &str, parsed: &Parsed, edits: &[
 /// lines, for after the last one): one with an ID before the first of the
 /// `existing` entries (those with IDs, and their lines; `sorted` if they're
 /// in `render`'s order, as they usually are) that `render` lists after it
-/// ([`compare`]), or after the last of them; a new one (or one with an ID,
-/// if no other has one) after the last entry.
+/// (`Koil::compare_with`), or after the last of them; a new one (or one
+/// with an ID, if no other has one) after the last entry.
 fn insert_at(
     koil: &Koil,
     sizes: &dyn SizeOf,
@@ -1314,7 +1250,7 @@ fn insert_at(
     if entry.id.is_some()
         && let Some(&(_, last)) = existing.last()
     {
-        let after = |&(e, _): &(&Entry, usize)| compare(koil, sizes, e, entry).is_gt();
+        let after = |&(e, _): &(&Entry, usize)| koil.compare_with(e, entry, counted(sizes)).is_gt();
         let first = match sorted {
             true => Some(existing.partition_point(|e| !after(e))).filter(|&i| i < existing.len()),
             false => existing.iter().position(after),
@@ -2026,7 +1962,7 @@ pub fn create_now(koil: &mut Koil, paths: &[PathBuf]) -> Result<String, String> 
     };
     match koil.create_now(paths) {
         Ok(report) => Ok(match report.warning {
-            Some(warning) => format!("{made}; {}", describe_warning(&warning)),
+            Some(warning) => format!("{made}; {}", warning.message(show_path)),
             None => made,
         }),
         Err(error) => Err(describe_create(koil, &error)),
@@ -2105,48 +2041,21 @@ pub fn copies_of(
     })
 }
 
-/// Why an apply or an undo failed, naming a path that has no trash to go
-/// to as the listing does: the confirmation asks before it deletes one for
-/// good, so it's one whose trash went since.
+/// Why an apply or an undo failed, and what caused it, naming paths as the
+/// confirmations do (see [`relative`]).
 pub fn describe_apply(koil: &Koil, error: &KoilError) -> String {
-    match error {
-        KoilError::NoTrash(path) => format!(
-            "`{}` can't go to the trash, as its folder has none",
-            relative(koil, path)
-        ),
-        error => describe_failed(error),
-    }
+    with_causes(error.message(|path| relative(koil, path)), error)
 }
 
-/// Why an action failed, with what was unpacked from a zip to be copied
-/// named as where it is in the zip (see `archive::came_from`).
-fn describe_failed(error: &KoilError) -> String {
-    let why = describe(error);
-    let KoilError::ApplyFailed {
-        action: Action::Copy(from, _),
-        ..
-    } = error
-    else {
-        return why;
-    };
-    let unpacked = with_slashes(from).to_string_lossy().into_owned();
-    match archive::came_from(from) {
-        Some(shown) => why.replace(&unpacked, &shown),
-        None => why,
-    }
-}
-
-/// Why `Koil::create_steps` or `Koil::create_now` failed, naming the path
-/// as the listing does.
+/// Why `Koil::create_steps` or `Koil::create_now` failed, as
+/// [`describe_apply`] says it, with the keys that apply the changes it
+/// needs.
 pub fn describe_create(koil: &Koil, error: &KoilError) -> String {
-    match error {
-        KoilError::NotNew(path) => format!("`{}` isn't new", relative(koil, path)),
-        KoilError::NeedsChanges(path) => format!(
-            "`{}` can't be created before the other changes are applied (Space Space)",
-            relative(koil, path)
-        ),
-        error => describe_failed(error),
-    }
+    let keys = match error {
+        KoilError::NeedsChanges(_) => " (Space Space)",
+        _ => "",
+    };
+    describe_apply(koil, error) + keys
 }
 
 /// An apply with more steps than this shows them only once the user opens
@@ -2229,7 +2138,7 @@ pub fn history(koil: &Koil) -> Result<HistoryList, String> {
         } = undoable;
         let dir = &applied.dir;
         for (step, (undo, each)) in applied.steps.iter().zip(steps).enumerate() {
-            let blocked = (each.blocked.as_ref()).map(|(_, why)| describe_blocked(dir, why));
+            let blocked = (each.blocked.as_ref()).map(|(_, why)| why.message(|p| shown_in(dir, p)));
             let mut text = undo_text(dir, undo);
             if let Some(why) = &blocked {
                 text += &format!("\nCan't be undone: {why}");
@@ -2253,7 +2162,7 @@ pub fn history(koil: &Koil) -> Result<HistoryList, String> {
             },
             time,
             age: age(applied.time, now),
-            blocked: blocked.map(|(_, why)| describe_blocked(dir, &why)),
+            blocked: blocked.map(|(_, why)| why.message(|p| shown_in(dir, p))),
             steps: (applied.steps.iter())
                 .map(|step| undo_text(open, step))
                 .collect(),
@@ -2273,7 +2182,7 @@ fn undo_text(dir: &Path, step: &Undo) -> String {
         Undo::Trash(p) => format!("TRASH   {}", dir_path(p)),
         Undo::Restore(t) => format!("RESTORE {}", path(&t.original)),
         // What was deleted for good, which can't come back (see
-        // `describe_blocked`).
+        // `Blocked::message`).
         Undo::Lost(p) => format!("RESTORE {}", path(p)),
         Undo::Rename(s, d) => format!("MOVE    {} -> {}", dir_path(s), path(d)),
     }
@@ -2294,27 +2203,9 @@ pub fn undo_lines(dir: &Path, steps: &[Undo]) -> Vec<String> {
     steps.iter().map(|step| undo_text(dir, step)).collect()
 }
 
-/// Why an undo step can't run, with its path relative to `dir` (an apply's,
-/// or the open dir).
-pub fn describe_blocked(dir: &Path, blocked: &Blocked) -> String {
-    match blocked {
-        Blocked::Missing(p) => format!("`{}` is gone", shown_in(dir, p)),
-        Blocked::Taken(p) => format!("`{}` already exists", shown_in(dir, p)),
-        Blocked::NotInTrash(p) => format!("`{}` is no longer in the trash", shown_in(dir, p)),
-        Blocked::DeletedForGood(p) => format!(
-            "`{}` was deleted for good, as its folder had no trash",
-            shown_in(dir, p)
-        ),
-        Blocked::NoTrash(p) => format!(
-            "`{}` can't go to the trash, as its folder has none",
-            shown_in(dir, p)
-        ),
-    }
-}
-
 /// `path` relative to `dir` if it's in it, else as [`show_path`] does, or as
 /// where it is in a zip, if it was unpacked to be copied (see pasted.rs).
-fn shown_in(dir: &Path, path: &Path) -> String {
+pub fn shown_in(dir: &Path, path: &Path) -> String {
     match path.strip_prefix(dir) {
         Ok(rest) if !rest.as_os_str().is_empty() => {
             with_slashes(rest).to_string_lossy().into_owned()
@@ -2741,36 +2632,21 @@ fn home() -> Option<String> {
     Some(with_slashes(&home).to_string_lossy().into_owned())
 }
 
-/// A warning from opening the dir again, with its paths as Koil shows them.
-pub fn describe_warning(warning: &Warning) -> String {
-    match warning {
-        Warning::DirNotFound { requested, opened } => format!(
-            "`{}` is not a directory, opened `{}` instead",
-            show_path(requested),
-            show_path(opened)
-        ),
-        Warning::OverLimit { error, opened } => {
-            format!("{error}, opened `{}` instead", show_path(opened))
-        }
-    }
-}
-
-/// Why `Koil::open` failed, with `~` for the home dir in a path it names
-/// (see [`show_path`]).
+/// Why `Koil::open` failed, and what caused it, with `~` for the home dir
+/// in a path it names (see [`show_path`]).
 pub fn describe_open(error: &OpenError) -> String {
-    match error {
-        OpenError::NotFound(path) => format!("`{}` does not exist", show_path(path)),
-        OpenError::NotADirectory(path) => {
-            format!("`{}` is a file, not a directory", show_path(path))
-        }
-        error => describe(error),
-    }
+    with_causes(error.message(show_path), error)
 }
 
 /// An error, followed by what caused it.
 pub fn describe(error: &dyn Error) -> String {
+    with_causes(error.to_string(), error)
+}
+
+/// What `error` says, as `message`, followed by what caused it.
+fn with_causes(message: String, error: &dyn Error) -> String {
     let causes = std::iter::successors(error.source(), |&e| e.source());
-    causes.fold(error.to_string(), |message, e| format!("{message}: {e}"))
+    causes.fold(message, |message, e| format!("{message}: {e}"))
 }
 
 #[cfg(test)]

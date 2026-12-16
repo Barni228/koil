@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use koil_core::Settings;
+use koil_core::{Action, KoilError, Settings};
 
 use super::*;
 use crate::archive::tests::zip_of;
@@ -145,6 +145,16 @@ fn copies() {
     let main = main.unwrap().text.clone();
     let looks = listing::pasted_looks(&koil, std::slice::from_ref(&main));
     assert_eq!(looks.infos[&main], format!("{shown}/src/"));
+    let unpacked_to = koil.path_of(Id(main.parse().unwrap())).unwrap();
+    let error = KoilError::ApplyFailed {
+        action: Action::Copy(unpacked_to.to_path_buf(), out.join("main.rs")),
+        done: 0,
+        total: 1,
+        source: io::Error::other("why"),
+    };
+    let why = listing::describe_apply(&koil, &error);
+    assert!(why.contains("a.zip/src/main.rs -> "), "{why}");
+    assert!(!why.contains("paste-1"), "{why}");
     // Read again, as after undo, it's unpacked no more.
     assert!(update(&mut pasted, &mut koil, &text, hidden).ok);
     assert_eq!(

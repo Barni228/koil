@@ -117,10 +117,8 @@
   other options. Whether dirs go before files is a setting the Settings
   window saves (Folders first, `:set dirsfirst`, koil-core's
   `Sort::dirs_first`); off, they're sorted together (`1/`, `2.txt`, `3/`),
-  and by a size, koil-core puts the dirs after the files, as it knows
-  only how many entries each has, so here a dir counted goes among the
-  files by its size (`listing::together`, `size`), and one not counted
-  yet stays after them.
+  and by a size, a dir counted goes among the files by its size, and one
+  not counted yet after them.
 - **Dir sizes** (sizes.rs): sorted by size or size on disk, a dir's size
   is everything in it, counted on other threads (koil-core's `entries`,
   how many it has, is only the order until then). By size (`Measure::Size`)
@@ -160,10 +158,11 @@
   the note's place worked out with all of them (so nothing moves as they
   come and go), which `dotsTimer` steps while the notes or K's box count
   one, as a count can find nothing new for seconds (a dir of 128,000
-  files is read at once). The dirs counted go first, by size (`listing::listing`,
-  `compare`, which `merge` uses too, through `by_size`), and the others
-  after, in koil's order (with Folders first off, among the files: see
-  Sorting). Once they're all counted, `sortCounted` updates (`sortedCounting`:
+  files is read at once). The dirs counted go first, by size, and the others
+  after, by how many entries they have (with Folders first off, among the
+  files: see Sorting): koil-core sorts them so, by the sizes it's given
+  (`listing::counted`, for `Koil::listing_with`, and `compare_with`, which
+  `merge` puts a line where it goes with). Once they're all counted, `sortCounted` updates (`sortedCounting`:
   it was sorted before they were), keeping the view as for `gs`; not while
   the user is halfway through something (it waits), nor if the update
   would fail on errors or open a path typed in the field (the next update

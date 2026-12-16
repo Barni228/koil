@@ -668,8 +668,8 @@ fn test_navigate() {
     // one that isn't a dir, which the message names from its first part
     // that isn't one
     let cases = [
-        ("missing/deeper", "missing", "does not exist"),
-        ("missing/*.rs", "missing", "does not exist"),
+        ("missing/deeper", "missing", "doesn't exist"),
+        ("missing/*.rs", "missing", "doesn't exist"),
         ("file.rs/inside", "file.rs", "is a file, not a directory"),
     ];
     for (path, part, problem) in cases {
@@ -1905,7 +1905,7 @@ fn test_home_path() {
     let updated = update(&mut koil, "dir/~", text, hidden, &settings, None);
     assert!(!updated.ok);
     assert!(
-        updated.message.ends_with("/dir/~` does not exist"),
+        updated.message.ends_with("/dir/~` doesn't exist"),
         "{updated:?}"
     );
 }
@@ -2170,7 +2170,7 @@ fn test_sync_open_dir_gone() {
     let synced = sync(&mut koil, "", &[]);
     assert!(synced.moved);
     assert!(
-        synced.message.contains("is not a directory, opened"),
+        synced.message.contains("isn't a directory, opened"),
         "{}",
         synced.message
     );
@@ -2505,10 +2505,6 @@ fn test_deleted_for_good() {
     assert_eq!(list.steps[1].text, "MOVE    notes -> old notes");
     assert!(list.steps[1].blocked.is_none());
     assert_eq!(
-        describe_blocked(&dir, &Blocked::NoTrash(dir.join("dir/new"))),
-        "`dir/new` can't go to the trash, as its folder has none"
-    );
-    assert_eq!(
         undo_lines(&dir, &[Undo::Trash(dir.join("dir"))]),
         ["TRASH   dir/"]
     );
@@ -2524,6 +2520,17 @@ fn test_deleted_for_good() {
     assert_eq!(
         describe_apply(&koil, &error),
         "`notes` can't go to the trash, as its folder has none"
+    );
+    // What failed is named as the list to apply named it, and why follows.
+    let error = KoilError::ApplyFailed {
+        action: Action::Copy(dir.join("notes"), dir.join("dir/new")),
+        done: 0,
+        total: 2,
+        source: std::io::Error::other("the disk is full"),
+    };
+    assert_eq!(
+        describe_apply(&koil, &error),
+        "Failed to copy notes -> dir/new, 0 of 2 changes were applied: the disk is full"
     );
 }
 

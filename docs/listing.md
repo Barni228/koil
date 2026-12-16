@@ -77,6 +77,13 @@
   since the field is read relative to the open dir, by writing it after that
   dir and a `/`: `std::path::absolute` would make a pattern's `/` a `\`, and
   `join` would put a `\` before it).
+- **Messages**: what koil-core says (an error, a warning, why a step can't
+  be undone) is worded there alone, and Koil gives its `message` how to
+  show the paths in it: `listing::relative` (or `shown_in`, for an apply's
+  dir) as the confirmations do, or `show_path`, with `~`. Koil had its own
+  copy of most of them for that, each to change twice. What caused an
+  error follows it (`with_causes`); a path in that (an `io::Error`'s text)
+  is in full.
 - **The path field** (`pathView` in main.qml, over the listing): an Editor
   with `pathField` set, one line in a field, with the option buttons (the
   find bar's `IconButton`s) on its right. It's hidden while a file is open.

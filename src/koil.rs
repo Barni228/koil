@@ -1642,7 +1642,7 @@ fn take_settings(koil: &mut koil_core::Koil, settings: Settings) -> String {
     }
     match koil.set_settings(settings) {
         Ok(warning) => (warning.as_ref())
-            .map(listing::describe_warning)
+            .map(|warning| warning.message(listing::show_path))
             .unwrap_or_default(),
         Err(error) => {
             let dir = listing::show_path(koil.current_dir());
@@ -1661,9 +1661,9 @@ fn undo_message(
         Ok(report) => Ok(report_message(report, "undone")),
         Err(KoilError::UndoBlocked { blocked, .. }) => Err(format!(
             "Can't undo: {}",
-            listing::describe_blocked(koil.current_dir(), &blocked)
+            blocked.message(|path| listing::shown_in(koil.current_dir(), path))
         )),
-        Err(error) => Err(listing::describe(&error)),
+        Err(error) => Err(listing::describe_apply(koil, &error)),
     }
 }
 
@@ -1674,7 +1674,7 @@ fn report_message(report: Report, done: &str) -> String {
         n => format!("{n} changes"),
     };
     match report.warning {
-        Some(warning) => format!("{changes} {done}; {}", listing::describe_warning(&warning)),
+        Some(warning) => format!("{changes} {done}; {}", warning.message(listing::show_path)),
         None => format!("{changes} {done}"),
     }
 }
