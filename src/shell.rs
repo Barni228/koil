@@ -355,23 +355,37 @@ impl Pace {
 
     /// Koil is told something.
     pub fn told(&self) {
-        self.set(Turn::Told(Instant::now()));
+        self.told_at(Instant::now());
     }
 
     /// It showed what it was told.
     pub fn shown(&self) {
+        self.shown_at(Instant::now());
+    }
+
+    fn is_ready(&self) -> bool {
+        self.is_ready_at(Instant::now())
+    }
+
+    // As above, at a time the tests can give: how long a sleep takes is up
+    // to the system.
+
+    fn told_at(&self, now: Instant) {
+        self.set(Turn::Told(now));
+    }
+
+    fn shown_at(&self, now: Instant) {
         let turn = *self.0.lock().unwrap_or_else(PoisonError::into_inner);
         if let Turn::Told(at) = turn {
-            let now = Instant::now();
             self.set(Turn::Resting(now + now.duration_since(at)));
         }
     }
 
-    fn is_ready(&self) -> bool {
+    fn is_ready_at(&self, now: Instant) -> bool {
         match *self.0.lock().unwrap_or_else(PoisonError::into_inner) {
             Turn::Ready => true,
             Turn::Told(_) => false,
-            Turn::Resting(until) => Instant::now() >= until,
+            Turn::Resting(until) => now >= until,
         }
     }
 }

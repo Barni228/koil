@@ -585,18 +585,25 @@ fn test_binary() {
 
 #[test]
 fn test_pace() {
+    let start = Instant::now();
+    let at = |ms| start + Duration::from_millis(ms);
     let pace = Pace::default();
-    assert!(pace.is_ready());
+    assert!(pace.is_ready() && pace.is_ready_at(at(0)));
     // Not while what it was told isn't shown, however long that takes.
+    pace.told_at(at(0));
+    assert!(!pace.is_ready_at(at(0)));
+    assert!(!pace.clone().is_ready_at(at(60_000)));
+    // Then not at once, but after as long again.
+    pace.shown_at(at(60));
+    assert!(!pace.is_ready_at(at(60)));
+    assert!(!pace.is_ready_at(at(119)));
+    assert!(pace.is_ready_at(at(120)));
+    // Shown again with nothing told, it isn't left alone for longer.
+    pace.shown_at(at(150));
+    assert!(pace.is_ready_at(at(150)));
+    // By the clock, as Koil has it.
     pace.told();
     assert!(!pace.is_ready());
-    thread::sleep(Duration::from_millis(60));
-    assert!(!pace.clone().is_ready());
-    // Then not at once, but after as long again.
-    pace.shown();
-    assert!(!pace.is_ready());
-    thread::sleep(Duration::from_millis(90));
-    assert!(pace.is_ready());
 }
 
 #[cfg(unix)]

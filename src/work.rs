@@ -232,27 +232,36 @@ mod tests {
     fn newest_waited_for() {
         let newest = Newest::<(), 1>::default();
         let (late, lates) = channel();
-        let run = |moment: u64, takes: u64, name: &'static str| {
+        let run = |moment: u64, name: &'static str, wait: Box<dyn FnOnce() + Send>| {
             let late = late.clone();
             let job = move || {
-                thread::sleep(Duration::from_millis(takes));
+                wait();
                 name
             };
             let give = move |name| late.send(name).unwrap();
             newest.run_for(Duration::from_millis(moment), (), job, give)
         };
-        assert_eq!(run(10_000, 0, "soon"), Some("soon"));
-        assert_eq!(run(1, 200, "late"), None);
-        // Waits for the first to be done, and the one after it takes its
-        // place.
-        assert_eq!(run(1, 0, "dropped"), None);
-        assert_eq!(run(1, 0, "last"), None);
+        assert_eq!(run(10_000, "soon", Box::new(|| {})), Some("soon"));
+        let ((started, starts), (let_go, held)) = (channel(), channel::<()>());
+        let wait = move || {
+            started.send("late").unwrap();
+            held.recv().unwrap();
+        };
+        assert_eq!(run(1, "late", Box::new(wait)), None);
+        // Once it runs, the next waits for it to be done, and the one after
+        // that takes its place.
+        assert_eq!(next(&starts), "late");
+        assert_eq!(run(1, "dropped", Box::new(|| {})), None);
+        assert_eq!(run(1, "last", Box::new(|| {})), None);
+        none(&lates);
+        let_go.send(()).unwrap();
         assert_eq!(next(&lates), "late");
         assert_eq!(next(&lates), "last");
         none(&lates);
         // Whichever it is, as close as it gets.
         for _ in 0..50 {
-            match run(5, 5, "either") {
+            let wait = || thread::sleep(Duration::from_millis(5));
+            match run(5, "either", Box::new(wait)) {
                 Some(name) => assert_eq!(name, "either"),
                 None => assert_eq!(next(&lates), "either"),
             }
