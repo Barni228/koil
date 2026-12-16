@@ -83,7 +83,8 @@ function sections(help) {
                     + (isMac ? " as Finder shows it (a photo, a video's frame, a PDF's first page)"
                         : isWindows ? " as Explorer shows it (a photo, a video's frame)" : "")
                     + ", or if there's none, its icon, type, size and when it was modified"
-                    + (isWindows ? " (and a program's version and who made it, or a song's length, title and artist)"
+                    + (isWindows ? " (and a program's version and who made it; a song always has those, with its length, title "
+                        + "and artist, and its cover)"
                         : isMac ? " (a song always has those, with its length, title and artist, and its cover, and so has "
                         + "an app, with its version)" : "")
                     + ". It follows the cursor (in the scratchpad, as `Space r` takes it), and doesn't scroll: "

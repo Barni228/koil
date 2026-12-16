@@ -155,6 +155,21 @@ defaultApp(const std::wstring& extension)
   return QString::fromWCharArray(path);
 }
 
+// The shell's picture of `file` (a path with `\`) that fits in `size`, or
+// null if it has none of what `which` asks for. Needs COM.
+QImage
+shellImage(const std::wstring& file, SIZE size, SIIGBF which)
+{
+  ComPtr<IShellItemImageFactory> factory;
+  HBITMAP bitmap = nullptr;
+  if (FAILED(SHCreateItemFromParsingName(file.c_str(), nullptr, IID_PPV_ARGS(&factory)))
+      || FAILED(factory->GetImage(size, which, &bitmap)) || !bitmap)
+    return {};
+  const QImage image = imageOf(bitmap);
+  DeleteObject(bitmap);
+  return image;
+}
+
 } // namespace
 
 QString
@@ -277,15 +292,7 @@ makeThumbnail(const QString& path, const QSize& size, bool icon, std::function<v
     // provider runs in a process of its own by default (dllhost), so a
     // file that breaks one doesn't break Koil.
     const SIIGBF which = icon ? SIIGBF_ICONONLY : SIIGBF_THUMBNAILONLY;
-    ComPtr<IShellItemImageFactory> factory;
-    HBITMAP bitmap = nullptr;
-    if (FAILED(SHCreateItemFromParsingName(file.c_str(), nullptr, IID_PPV_ARGS(&factory)))
-        || FAILED(factory->GetImage(SIZE{ size.width(), size.height() }, which, &bitmap)))
-      bitmap = nullptr;
-    const QImage image = bitmap ? imageOf(bitmap) : QImage();
-    if (bitmap)
-      DeleteObject(bitmap);
-    done(image);
+    done(shellImage(file, SIZE{ size.width(), size.height() }, which));
   });
   return [canceled] { *canceled = true; };
 }
@@ -306,8 +313,15 @@ fileProperties(const QString& path)
   PERCEIVED perceived = PERCEIVED_TYPE_UNSPECIFIED;
   PERCEIVEDFLAG flag = PERCEIVEDFLAG_UNDEFINED;
   const std::wstring extension = extensionOf(path);
-  const bool pictured = SUCCEEDED(AssocGetPerceivedType(extension.c_str(), &perceived, &flag, nullptr))
-                        && (perceived == PERCEIVED_TYPE_IMAGE || perceived == PERCEIVED_TYPE_VIDEO);
+  const bool known = SUCCEEDED(AssocGetPerceivedType(extension.c_str(), &perceived, &flag, nullptr));
+  const bool pictured = known && (perceived == PERCEIVED_TYPE_IMAGE || perceived == PERCEIVED_TYPE_VIDEO);
+  // A sound has a thumbnail only if it has a cover. It's asked for about as
+  // big as the pane shows it, as the shell keeps it, so it's soon made
+  // again for that.
+  if (known && perceived == PERCEIVED_TYPE_AUDIO) {
+    found[QStringLiteral("sound")] = true;
+    found[QStringLiteral("cover")] = !shellImage(file, SIZE{ 256, 256 }, SIIGBF_THUMBNAILONLY).isNull();
+  }
   ComPtr<IPropertyStore> store;
   if (!pictured && SUCCEEDED(SHGetPropertyStoreFromParsingName(file.c_str(), nullptr, GPS_DEFAULT, IID_PPV_ARGS(&store)))) {
     const auto text = [&](const PROPERTYKEY& key) {

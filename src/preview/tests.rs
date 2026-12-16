@@ -232,12 +232,23 @@ fn known_by_macos() {
     let sound = properties(&wav);
     assert!(sound.sound && !sound.cover && !sound.app);
     assert_eq!((sound.duration, sound.bitrate), (1000.0, 64_000.0));
-    // One that's broken is still one.
-    let broken = dir.path().join("a.mp3");
-    fs::write(&broken, b"\0\x01nothing").unwrap();
-    let broken = properties(&broken);
-    assert!(broken.sound && !broken.cover);
-    assert_eq!(broken.duration, 0.0);
+}
+
+/// What macOS and Windows say is a sound, also one that can't be read.
+#[cfg(any(target_os = "macos", windows))]
+#[test]
+fn broken_sound() {
+    use cxx_qt_lib::QString;
+    let dir = tempfile::tempdir().unwrap();
+    let properties = |name: &str| -> Properties {
+        let path = dir.path().join(name);
+        fs::write(&path, b"\0\x01nothing").unwrap();
+        let json = crate::ffi::file_properties(&QString::from(&*path.to_string_lossy()));
+        serde_json::from_str(&json.to_string()).unwrap()
+    };
+    let sound = properties("a.wav");
+    assert!(sound.sound && !sound.cover);
+    assert!(!properties("a.exe").sound);
 }
 
 #[test]

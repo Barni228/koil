@@ -578,20 +578,22 @@
     those of what it links to, as is its icon (`followed`): of
     `/Applications/Safari.app`, a link, Quick Look's icon was some
     document's, and its type "Alias".
-  - A sound on macOS (`public.audio`) has its details whether or not it
-    has a thumbnail (`Preview::detailed`), as Quick Look has one of every
-    sound: a gray note, unless it finds a cover. A cover is shown in place
-    of the icon, twice as big (`Preview::cover`), still by Quick Look, so
-    it's decoded outside Koil. Whether there's one is asked of
+  - A sound on macOS (`public.audio`) and Windows (by its perceived type)
+    has its details whether or not it has a thumbnail
+    (`Preview::detailed`). A cover is shown in place of the icon, twice as
+    big (`Preview::cover`), still as the system's thumbnail, so it's
+    decoded outside Koil. On Windows a sound has one only if it has a
+    cover, so it's asked for to know (the shell keeps it; untried, as is
+    all of a sound's cover there). On macOS Quick Look has one of every
+    sound, a gray note unless it finds a cover, so that's asked of
     AVFoundation, which finds one just where Quick Look does (an MP3's, an
     M4A's, an AIFF's, but not a FLAC's). Its title, artist, album and
-    length are AudioToolbox's (`AudioFile`), which reads them of more kinds
-    than AVFoundation (a FLAC, an Ogg), in a few ms; but an MP3's and a raw
-    AAC's length AVFoundation's, as AudioToolbox guesses it by the first
-    packets if the file doesn't say it (61 s of 77), and the other way
-    round for an Ogg (67.6 s of 65). Its bit rate is its bytes by its
-    length. On Windows, where a sound without a cover has no thumbnail, one
-    with a cover shows only that.
+    length on macOS are AudioToolbox's (`AudioFile`), which reads them of
+    more kinds than AVFoundation (a FLAC, an Ogg), in a few ms; but an
+    MP3's and a raw AAC's length AVFoundation's, as AudioToolbox guesses it
+    by the first packets if the file doesn't say it (61 s of 77), and the
+    other way round for an Ogg (67.6 s of 65). Its bit rate is its bytes by
+    its length.
   - An app on macOS, which is a folder, has its details rather than its
     entries (only `Contents/`): its version and copyright, as Finder's Get
     Info has them, and its size. It's one if it's called `.app` and has an

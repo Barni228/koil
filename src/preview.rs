@@ -137,8 +137,9 @@ pub struct Properties {
     pub company: String,
     pub version: String,
     pub copyright: String,
-    /// Whether it's a sound whose details say more than its thumbnail,
-    /// which on macOS any sound has (a note), and whether that's its cover.
+    /// Whether it's a sound (on macOS and Windows), whose details say more
+    /// than its thumbnail, and whether that's its cover, as on macOS any
+    /// sound has one (a note).
     pub sound: bool,
     pub cover: bool,
     /// Whether a folder is an app (on macOS), not only called one.
