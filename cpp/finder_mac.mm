@@ -7,7 +7,8 @@
 // With lists (appsToOpen), which only AppKit does, mounting a share as
 // its Connect to Server does (mountShare), which only NetFS does, and the
 // preview pane's thumbnails (makeThumbnail), which only Quick Look makes,
-// as its panel shows a file (quickLook, Space P).
+// as its panel shows a file (quickLook, Space P), and what macOS knows of
+// a sound or an app (fileProperties).
 
 #include "native.h"
 #include "koil/src/ffi.cxx.h"
@@ -21,11 +22,16 @@
 #include <QtGui/QColorSpace>
 #include <QtGui/QImage>
 
+#include <cmath>
+
+#import <AVFoundation/AVFoundation.h>
 #import <AppKit/AppKit.h>
+#import <AudioToolbox/AudioToolbox.h>
 #import <NetFS/NetFS.h>
 #import <Quartz/Quartz.h>
 #import <objc/runtime.h>
 #import <QuickLookThumbnailing/QuickLookThumbnailing.h>
+#import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 
 namespace {
 
@@ -114,6 +120,92 @@ imageOf(CGImageRef cgImage)
   CGContextRelease(context);
   image.setColorSpace(QColorSpace::SRgb);
   return image;
+}
+
+// The URL of the file at `path`, or of what it links to, as the preview
+// pane shows that: of a link itself (/Applications/Safari.app is one),
+// Quick Look's icon is some document's, and its type an alias.
+NSURL*
+followed(const QString& path)
+{
+  return [NSURL fileURLWithPath:path.toNSString()].URLByResolvingSymlinksInPath;
+}
+
+// The text `dictionary` has for `key`, on one line, or empty.
+QString
+textOf(NSDictionary* dictionary, NSString* key)
+{
+  const id value = dictionary[key];
+  return [value isKindOfClass:NSString.class] ? QString::fromNSString(value).simplified() : QString();
+}
+
+// Adds to `found` (see fileProperties) what the sound at `url` says of
+// itself.
+void
+addSound(NSURL* url, QJsonObject& found)
+{
+  found[QStringLiteral("sound")] = true;
+  // Quick Look's thumbnail is its cover, or a note if it has none. It
+  // finds one where AVFoundation does (not a FLAC's).
+  AVURLAsset* asset = [AVURLAsset URLAssetWithURL:url options:nil];
+  NSArray* covers = [AVMetadataItem metadataItemsFromArray:asset.commonMetadata
+                                                   withKey:AVMetadataCommonKeyArtwork
+                                                  keySpace:AVMetadataKeySpaceCommon];
+  found[QStringLiteral("cover")] = covers.count > 0;
+
+  // AudioToolbox has the tags of more of them (a FLAC's, an Ogg's).
+  AudioFileID file = nullptr;
+  if (AudioFileOpenURL((__bridge CFURLRef)url, kAudioFileReadPermission, 0, &file) != noErr)
+    return;
+  const auto read = [file](AudioFilePropertyID property, auto& value) {
+    UInt32 size = sizeof(value);
+    return AudioFileGetProperty(file, property, &size, &value) == noErr;
+  };
+  CFDictionaryRef tags = nullptr;
+  if (read(kAudioFilePropertyInfoDictionary, tags) && tags) {
+    NSDictionary* dictionary = (__bridge NSDictionary*)tags;
+    found[QStringLiteral("title")] = textOf(dictionary, @kAFInfoDictionary_Title);
+    found[QStringLiteral("artist")] = textOf(dictionary, @kAFInfoDictionary_Artist);
+    found[QStringLiteral("album")] = textOf(dictionary, @kAFInfoDictionary_Album);
+    CFRelease(tags);
+  }
+  // Its length, in seconds. An MP3 or a raw AAC may not say it, and
+  // AudioToolbox guesses it by the first packets (61 s of 77), where
+  // AVFoundation comes close; of an Ogg it's AVFoundation that's wrong.
+  Float64 length = 0;
+  AudioFileTypeID type = 0;
+  read(kAudioFilePropertyEstimatedDuration, length);
+  if (read(kAudioFilePropertyFileFormat, type) && (type == kAudioFileMP3Type || type == kAudioFileAAC_ADTSType))
+    length = CMTimeGetSeconds(asset.duration);
+  // Not a number if it isn't known, which JSON has none for.
+  UInt64 bytes = 0;
+  if (std::isfinite(length) && length > 0) {
+    found[QStringLiteral("duration")] = length * 1000;
+    if (read(kAudioFilePropertyAudioDataByteCount, bytes))
+      found[QStringLiteral("bitrate")] = double(bytes) * 8 / length;
+  }
+  AudioFileClose(file);
+}
+
+// Adds to `found` (see fileProperties) what the app at `url` says of
+// itself, as Finder's Get Info shows it. Nothing for a folder that's only
+// called one (`x.app`), which has no Info.plist.
+void
+addApp(NSURL* url, QJsonObject& found)
+{
+  // Not NSBundle's, which keeps what it read, so an app that was updated
+  // would have its old version until Koil quits.
+  CFDictionaryRef info = CFBundleCopyInfoDictionaryForURL((__bridge CFURLRef)url);
+  if (!info)
+    return;
+  NSDictionary* dictionary = (__bridge NSDictionary*)info;
+  if (dictionary.count > 0) {
+    found[QStringLiteral("app")] = true;
+    const QString version = textOf(dictionary, @"CFBundleShortVersionString");
+    found[QStringLiteral("version")] = version.isEmpty() ? textOf(dictionary, @"CFBundleVersion") : version;
+    found[QStringLiteral("copyright")] = textOf(dictionary, @"NSHumanReadableCopyright");
+  }
+  CFRelease(info);
 }
 
 } // namespace
@@ -274,7 +366,7 @@ std::function<void()>
 makeThumbnail(const QString& path, const QSize& size, bool icon, std::function<void(const QImage&)> done)
 {
   @autoreleasepool {
-    NSURL* url = [NSURL fileURLWithPath:path.toNSString()];
+    NSURL* url = followed(path);
     // In pixels, so a scale of 1. A thumbnail alone, not the file's icon,
     // which Quick Look gives a file it has none for (a folder): the pane
     // asks for that apart (`icon`), to show it with what's known of the
@@ -307,13 +399,20 @@ fileProperties(const QString& path)
 {
   // On a thread of its own, which has no pool.
   @autoreleasepool {
+    NSURL* url = followed(path);
+    QJsonObject found;
     // As Finder's Kind column: "Unix Executable File".
-    NSURL* url = [NSURL fileURLWithPath:path.toNSString()];
     NSString* kind = nil;
-    if (![url getResourceValue:&kind forKey:NSURLLocalizedTypeDescriptionKey error:nil]
-        || ![kind isKindOfClass:NSString.class])
-      return {};
-    const QJsonObject found{ { QStringLiteral("kind"), QString::fromNSString(kind) } };
+    if ([url getResourceValue:&kind forKey:NSURLLocalizedTypeDescriptionKey error:nil]
+        && [kind isKindOfClass:NSString.class])
+      found[QStringLiteral("kind")] = QString::fromNSString(kind);
+    UTType* type = nil;
+    if ([url getResourceValue:&type forKey:NSURLContentTypeKey error:nil] && [type isKindOfClass:UTType.class]) {
+      if ([type conformsToType:UTTypeAudio])
+        addSound(url, found);
+      else if ([type conformsToType:UTTypeApplicationBundle])
+        addApp(url, found);
+    }
     return QString::fromUtf8(QJsonDocument(found).toJson(QJsonDocument::Compact));
   }
 }

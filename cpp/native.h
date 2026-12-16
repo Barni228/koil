@@ -166,9 +166,11 @@ std::function<void()> makeThumbnail(const QString& path,
 // details (see Preview), as a JSON object of what it has of
 // preview::Properties (preview.rs): `kind`, what it calls the type (as
 // Finder does, in finder_mac.mm, or Explorer, in apps_win.cpp, or as its
-// MIME type's description), and on Windows a program's or a sound's
-// properties, as Explorer's Details have them. Empty on the web. Can take
-// a moment (a share): call it on a thread of its own.
+// MIME type's description), on Windows a program's or a sound's
+// properties, as Explorer's Details have them, and on macOS a sound's tags
+// and length, and an app's version and copyright. A link's are those of
+// what it links to on macOS. Empty on the web. Can take a moment (a
+// share): call it on a thread of its own.
 QString fileProperties(const QString& path);
 
 // Quick Look's panel, as Finder's Space shows it, for Space P (see

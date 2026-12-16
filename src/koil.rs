@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::SystemTime;
 
@@ -283,10 +283,16 @@ pub mod qobject {
         /// Reads what the preview pane shows of `path` (see preview.rs), a
         /// folder with the listing's settings, on a thread of its own, as
         /// a file can be on a share that's slow to answer, or a folder
-        /// big; `previewRead` gives it. Not on the web, which has no
-        /// threads (nor the pane).
+        /// big; `previewRead` gives it, an app's twice if its size takes
+        /// counting. Not on the web, which has no threads (nor the pane).
         #[qinvokable]
         fn read_preview(self: Pin<&mut Koil>, path: &QString);
+
+        /// The pane shows something else than what `readPreview` read last
+        /// (as it does when that's asked for another): it stops counting
+        /// its size.
+        #[qinvokable]
+        fn stop_preview(self: &Koil);
 
         /// What applying would do, as a list of `listing::ActionLine`s
         /// (`{ text, needs, deletes }`, `text` like `MOVE a -> b`), which
@@ -442,6 +448,9 @@ pub struct KoilRust {
     sized: Vec<Id>,
     /// What K showed last (see `info`), while its dir's size is counted.
     inspected: Option<info::Entry>,
+    /// How many previews were asked for, or stopped (see `read_preview`):
+    /// one that isn't the last isn't waited for any more.
+    previews: Arc<AtomicU64>,
     /// The IDs of the entries listed whose notes are times (see `times`).
     timed: Vec<Id>,
     /// The files listed that can be run (see `listing::Looks`), whose
@@ -1258,15 +1267,27 @@ impl qobject::Koil {
             return;
         }
         let (thread, settings) = (self.qt_thread(), self.koil.settings().clone());
+        let (sizes, previews) = (self.sizes.clone(), self.previews.clone());
+        let this = previews.fetch_add(1, Ordering::Relaxed) + 1;
         let path = path.to_string();
         std::thread::spawn(move || {
             let properties = |file: &Path| {
                 let json = ffi::file_properties(&QString::from(&*file.to_string_lossy()));
                 serde_json::from_str(&json.to_string()).unwrap_or_default()
             };
-            let preview = to_json(&preview::read(Path::new(&path), &settings, properties));
-            let _ = thread.queue(move |koil| koil.preview_read(QString::from(&path), preview));
+            let give = |preview: &preview::Preview| {
+                let (path, preview) = (QString::from(&path), to_json(preview));
+                let _ = thread.queue(move |koil| koil.preview_read(path, preview));
+            };
+            let dropped = || previews.load(Ordering::Relaxed) != this;
+            let file = Path::new(&path);
+            let preview = preview::read(file, &settings, properties);
+            preview::with_size(preview, file, &sizes, dropped, give);
         });
+    }
+
+    fn stop_preview(&self) {
+        self.previews.fetch_add(1, Ordering::Relaxed);
     }
 
     /// `info` as QML takes it, once its dir isn't counted any more if it's

@@ -1870,6 +1870,7 @@ ApplicationWindow {
         const entry = entryOnDisk();
         previewRequest = entry.path;
         if (!entry.path) {
+            koil.stopPreview();
             previewLoadTimer.stop();
             previewPane.show({ kind: scratchpad ? "" : "none", message: entry.message });
             return;
@@ -1880,7 +1881,7 @@ ApplicationWindow {
 
     // What Koil.readPreview read of `path` (a preview::Preview, as JSON),
     // if it's what the pane waits for: one read before the cursor moved on
-    // is dropped.
+    // is dropped. An app's can come again, with its size.
     function previewRead(path, json) {
         if (!previewShown || path !== previewRequest)
             return;
@@ -1895,6 +1896,7 @@ ApplicationWindow {
         if (previewShown) {
             followPreview(true);
         } else {
+            koil.stopPreview();
             previewTimer.stop();
             previewLoadTimer.stop();
             previewRequest = "";

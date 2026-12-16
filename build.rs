@@ -50,15 +50,24 @@ fn main() {
     };
     match std::env::var("CARGO_CFG_TARGET_OS").as_deref() {
         // The "Open in Koil" service, the apps of Open With, mounting a
-        // share, the preview pane's thumbnails and Quick Look's panel on
-        // macOS (Objective-C++, for AppKit, NetFS and Quick Look's, which
-        // Quartz has the panel of).
+        // share, the preview pane's thumbnails, what it says of a sound or
+        // an app, and Quick Look's panel on macOS (Objective-C++, for
+        // AppKit, NetFS, AVFoundation and AudioToolbox, and Quick Look's,
+        // which Quartz has the panel of).
         Ok("macos") => {
             builder.cpp_file("cpp/finder_mac.mm").build();
-            println!("cargo::rustc-link-lib=framework=AppKit");
-            println!("cargo::rustc-link-lib=framework=NetFS");
-            println!("cargo::rustc-link-lib=framework=QuickLookThumbnailing");
-            println!("cargo::rustc-link-lib=framework=Quartz");
+            for framework in [
+                "AppKit",
+                "AudioToolbox",
+                "AVFoundation",
+                "CoreMedia",
+                "NetFS",
+                "QuickLookThumbnailing",
+                "Quartz",
+                "UniformTypeIdentifiers",
+            ] {
+                println!("cargo::rustc-link-lib=framework={framework}");
+            }
         }
         // The apps of Explorer's Open With and the preview pane's
         // thumbnails, through the shell's COM interfaces (uuid has their

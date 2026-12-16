@@ -107,6 +107,139 @@ fn file_details() {
     assert!(read.details.is_empty());
 }
 
+/// A sound has its details whether or not it has a picture.
+#[test]
+fn sound() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("a.mp3");
+    fs::write(&path, b"ID3\0").unwrap();
+    let known = |cover| {
+        super::read(&path, &Settings::default(), move |_| Properties {
+            sound: true,
+            cover,
+            // Not taken for an app's size, which is counted.
+            title: COUNTING.into(),
+            ..Properties::default()
+        })
+    };
+    let (plain, covered) = (known(false), known(true));
+    assert_eq!(
+        (plain.kind, plain.detailed, plain.cover),
+        (Kind::Picture, true, false)
+    );
+    assert!(covered.detailed && covered.cover);
+    assert_eq!(given(plain, &path).len(), 1);
+    // Any other file only if it has none.
+    assert!(!of_file("a.bin", b"\0").detailed);
+}
+
+/// What `with_size` gives for the `preview` of `path`: each time, its size.
+fn given(preview: Preview, path: &Path) -> Vec<Option<String>> {
+    let mut given = Vec::new();
+    with_size(
+        preview,
+        path,
+        &Sizes::default(),
+        || false,
+        |preview| {
+            let size = preview.details.iter().find(|(label, _)| *label == "Size");
+            given.push(size.map(|(_, size)| size.clone()));
+        },
+    );
+    given
+}
+
+/// An app, a folder on macOS, has its details, with its size counted.
+#[test]
+fn app() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("Some.app");
+    fs::create_dir_all(path.join("Contents/MacOS")).unwrap();
+    fs::write(path.join("Contents/Info.plist"), [b'x'; 200]).unwrap();
+    fs::write(path.join("Contents/MacOS/Some"), [b'x'; 1000]).unwrap();
+    let known = |_: &Path| Properties {
+        kind: "Application".into(),
+        version: "1.2".into(),
+        copyright: "© Some".into(),
+        app: true,
+        ..Properties::default()
+    };
+    let read_app = |path: &Path| super::read(path, &Settings::default(), known);
+    let preview = read_app(&path);
+    assert_eq!(
+        (preview.kind, preview.name.as_str(), preview.detailed),
+        (Kind::Picture, "Some.app", true)
+    );
+    let row = |label, value: &str| (label, value.to_string());
+    assert_eq!(
+        preview.details[..4],
+        [
+            row("Type", "Application"),
+            row("Version", "1.2"),
+            row("Copyright", "© Some"),
+            row("Size", COUNTING),
+        ]
+    );
+    // Counted in all of it, as K does, last if it took a while.
+    assert_eq!(
+        given(preview, &path).pop().unwrap().as_deref(),
+        Some("1.2 KB")
+    );
+    // A link to one is one, with its size, not the link's.
+    #[cfg(unix)]
+    {
+        let link = dir.path().join("Link.app");
+        std::os::unix::fs::symlink(&path, &link).unwrap();
+        let size = given(read_app(&link), &link).pop().unwrap();
+        assert_eq!(size.as_deref(), Some("1.2 KB"));
+    }
+    // Only called one, and any other folder, which the system isn't asked
+    // about: its entries.
+    let folder = read(&path, &Settings::default());
+    assert_eq!(
+        (folder.kind, names(&folder)),
+        (Kind::Folder, vec!["Contents/"])
+    );
+    let contents = super::read(&path.join("Contents"), &Settings::default(), |_| {
+        panic!("asked")
+    });
+    assert_eq!(contents.kind, Kind::Folder);
+}
+
+/// What macOS says of an app and a sound (see fileProperties in native.h).
+#[cfg(target_os = "macos")]
+#[test]
+fn known_by_macos() {
+    use cxx_qt_lib::QString;
+    let properties = |path: &Path| -> Properties {
+        let json = crate::ffi::file_properties(&QString::from(&*path.to_string_lossy()));
+        serde_json::from_str(&json.to_string()).unwrap()
+    };
+    // Also a link, as Safari's is.
+    let safari = properties(Path::new("/Applications/Safari.app"));
+    assert!(safari.app && !safari.sound);
+    assert!(!safari.version.is_empty());
+    let dir = tempfile::tempdir().unwrap();
+    let fake = dir.path().join("x.app");
+    fs::create_dir(&fake).unwrap();
+    assert!(!properties(&fake).app);
+    // A second of silence: 8000 samples, 8 bits each.
+    let wav = dir.path().join("a.wav");
+    let mut bytes = b"RIFF\x64\x1f\0\0WAVEfmt \x10\0\0\0\x01\0\x01\0".to_vec();
+    bytes.extend(b"\x40\x1f\0\0\x40\x1f\0\0\x01\0\x08\0data\x40\x1f\0\0");
+    bytes.extend([128; 8000]);
+    fs::write(&wav, bytes).unwrap();
+    let sound = properties(&wav);
+    assert!(sound.sound && !sound.cover && !sound.app);
+    assert_eq!((sound.duration, sound.bitrate), (1000.0, 64_000.0));
+    // One that's broken is still one.
+    let broken = dir.path().join("a.mp3");
+    fs::write(&broken, b"\0\x01nothing").unwrap();
+    let broken = properties(&broken);
+    assert!(broken.sound && !broken.cover);
+    assert_eq!(broken.duration, 0.0);
+}
+
 #[test]
 fn sound_details() {
     assert_eq!(length(0.0), "");

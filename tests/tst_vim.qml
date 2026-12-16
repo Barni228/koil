@@ -9643,6 +9643,28 @@ TestCase {
             return shown.includes("x");
         });
         compare(shown.filter(text => text !== "x"), ["a.exe", "Type", "Application", "Size", "1.2 KB"]);
+        // A sound or an app has them whether or not it has a picture, which
+        // isn't asked for, but a sound's cover is, in place of its icon.
+        const pictures = [];
+        const findPictures = item => {
+            if (item instanceof Image && String(item.source) !== "")
+                pictures.push(String(item.source));
+            for (const child of item.children)
+                findPictures(child);
+        };
+        const picturesOf = preview => {
+            pane.show(Object.assign({ kind: "picture", detailed: true, details: [["Type", "x"]] }, preview));
+            verify(pane.showsDetails);
+            pictures.length = 0;
+            findPictures(pane);
+            return pictures;
+        };
+        compare(picturesOf({ path: "/b.app", name: "b.app" }), ["image://icon/%2Fb.app"]);
+        compare(picturesOf({ path: "/b.mp3", name: "b.mp3", cover: true }), ["image://thumbnail/%2Fb.mp3"]);
+        // But a photo after them, only its picture.
+        pane.show({ path: "/b.jpg", kind: "picture", name: "b.jpg" });
+        verify(pane.wantsPicture);
+        verify(!pane.detailed && !pane.cover);
         // Why there's none, or that there's none.
         pane.show({ path: "/locked", kind: "none", message: "Can't read it: Permission denied" });
         compare(pane.note, "Can't read it: Permission denied");

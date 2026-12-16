@@ -8,8 +8,8 @@ import QtQuick.Layouts
 // text file's first lines, in the editor's font and colors, a folder's
 // entries, as its listing has them, or a zip's, or else a picture of the
 // file, as the system makes its thumbnail (see useThumbnails in native.h),
-// or if it has none, its icon and what's known of it, or why there's
-// nothing to show; and an edge that's dragged to resize it. It doesn't
+// or if it has none, or is a sound or an app, its icon (or a sound's
+// cover) and what's known of it, or why there's nothing to show; and an edge that's dragged to resize it. It doesn't
 // scroll, nor take the keys. main.qml says what it shows (see show), and
 // how wide it is.
 Rectangle {
@@ -33,8 +33,10 @@ Rectangle {
     // it has one (`picture`: an SVG), the colors of the folder's icons, by
     // icon, as [dark, light], how many entries it has, what all of a zip is
     // (`summary`), a file's name, its icon in the listing and what's known
-    // of it ([label, value] each), for one without a picture, and why
-    // there's nothing (`message`).
+    // of it ([label, value] each), for one without a picture, or with one
+    // too (`detailed`: a sound, an app), which is shown in place of the
+    // icon then if it's a sound's cover (`cover`), and why there's nothing
+    // (`message`).
     property string path: ""
     property string kind: ""
     property string text: ""
@@ -45,13 +47,15 @@ Rectangle {
     property string name: ""
     property string icon: ""
     property var details: []
+    property bool detailed: false
+    property bool cover: false
     property string message: ""
 
     // What it shows: the picture's, until there's none, or the text.
-    readonly property bool wantsPicture: path !== "" && (kind === "picture" || kind === "text" && picture)
+    readonly property bool wantsPicture: path !== "" && (kind === "picture" && !detailed || kind === "text" && picture)
     readonly property bool showsText: kind === "text" && text !== "" && (!picture || pictureView.none)
     readonly property bool showsFolder: (kind === "folder" || kind === "archive") && count > 0
-    readonly property bool showsDetails: kind === "picture" && pictureView.none
+    readonly property bool showsDetails: kind === "picture" && (detailed || pictureView.none)
     // What it says, if there's nothing to show.
     readonly property string note: kind === "none" ? message || qsTr("No preview")
         : kind === "text" && text === "" && (!picture || pictureView.none) ? qsTr("Empty file")
@@ -62,14 +66,16 @@ Rectangle {
     readonly property int textSize: Math.max(1, Math.round(theme.font.pixelSize * 0.85))
 
     // Shows `preview`: `{ path, kind, text, picture, colors, count,
-    // summary, name, icon, details, message }`, what's left out empty. The
-    // colors first, so the folder's entries are colored with them as they
-    // come.
+    // summary, name, icon, details, detailed, cover, message }`, what's
+    // left out empty. The colors first, so the folder's entries are colored
+    // with them as they come.
     function show(preview) {
         colors = preview.colors || {};
         path = preview.path || "";
         kind = preview.kind || "";
         picture = !!preview.picture;
+        detailed = !!preview.detailed;
+        cover = !!preview.cover;
         count = preview.count || 0;
         summary = preview.summary || "";
         name = preview.name || "";
@@ -245,9 +251,10 @@ Rectangle {
             font.pixelSize: Math.round(12 * pane.theme.zoom)
         }
 
-        // A file without a picture: its icon, as Finder or Explorer shows
-        // it, or where the system has none the listing's, its name, and
-        // what's known of it, in the middle, from the top if it doesn't fit.
+        // A file without a picture, or a sound or an app: its icon, as
+        // Finder or Explorer shows it, or where the system has none the
+        // listing's, or a sound's cover, its name, and what's known of it,
+        // in the middle, from the top if it doesn't fit.
         ColumnLayout {
             id: detailsView
 
@@ -260,11 +267,12 @@ Rectangle {
             Item {
                 id: iconBox
 
-                readonly property int size: Math.round(96 * pane.theme.zoom)
+                // A cover has more to see than an icon.
+                readonly property int size: Math.round((pane.cover ? 192 : 96) * pane.theme.zoom)
 
                 Layout.alignment: Qt.AlignHCenter
-                implicitWidth: size
-                implicitHeight: size
+                implicitWidth: Math.min(size, area.width)
+                implicitHeight: implicitWidth
 
                 // A small one stays small, as Explorer shows it.
                 Image {
@@ -280,7 +288,7 @@ Rectangle {
                     cache: false
                     retainWhileLoading: true
                     mipmap: true
-                    source: pane.showsDetails ? "image://icon/" + encodeURIComponent(pane.path) : ""
+                    source: pane.showsDetails ? (pane.cover ? "image://thumbnail/" : "image://icon/") + encodeURIComponent(pane.path) : ""
                     sourceSize.width: iconBox.size
                     sourceSize.height: iconBox.size
                 }

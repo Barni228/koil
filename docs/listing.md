@@ -574,13 +574,37 @@
     company. They're read with the preview, on its thread, before it's
     known whether there's a thumbnail, so they come at once with the icon,
     which takes some 5 to 30 ms, so not of a photo or a video (by its
-    perceived type), which would wait for nothing. On macOS, where Quick
-    Look has a thumbnail of more, a sound's would need AudioToolbox
-    (`AudioFile`'s info dictionary, duration and bit rate, read at once on
-    any thread, unlike AVFoundation's), and a program's its bundle's
-    `Info.plist`, with an app, which is a folder there, shown by its
-    details rather than its entries; Spotlight's `MDItem` has both, but
-    only of what it indexed. The icon and the type on macOS are untried.
+    perceived type), which would wait for nothing. On macOS a link's are
+    those of what it links to, as is its icon (`followed`): of
+    `/Applications/Safari.app`, a link, Quick Look's icon was some
+    document's, and its type "Alias".
+  - A sound on macOS (`public.audio`) has its details whether or not it
+    has a thumbnail (`Preview::detailed`), as Quick Look has one of every
+    sound: a gray note, unless it finds a cover. A cover is shown in place
+    of the icon, twice as big (`Preview::cover`), still by Quick Look, so
+    it's decoded outside Koil. Whether there's one is asked of
+    AVFoundation, which finds one just where Quick Look does (an MP3's, an
+    M4A's, an AIFF's, but not a FLAC's). Its title, artist, album and
+    length are AudioToolbox's (`AudioFile`), which reads them of more kinds
+    than AVFoundation (a FLAC, an Ogg), in a few ms; but an MP3's and a raw
+    AAC's length AVFoundation's, as AudioToolbox guesses it by the first
+    packets if the file doesn't say it (61 s of 77), and the other way
+    round for an Ogg (67.6 s of 65). Its bit rate is its bytes by its
+    length. On Windows, where a sound without a cover has no thumbnail, one
+    with a cover shows only that.
+  - An app on macOS, which is a folder, has its details rather than its
+    entries (only `Contents/`): its version and copyright, as Finder's Get
+    Info has them, and its size. It's one if it's called `.app` and has an
+    `Info.plist` (`Properties::app`), which is read anew each time, as
+    NSBundle keeps what it read, so an app updated meanwhile would have its
+    old version. Its size is counted as K's is (`with_size`, with a `Sizes`
+    of its own, see Dir sizes), unless the listing has it: Spotlight has it
+    at once (`kMDItemFSSize`), but not every app's (none of Google Drive
+    and iMovie), nor always as it is now (Chrome's was 2% off). Most are
+    counted within `SIZE_WAIT`; a bigger one (iMovie's 55,000 files take
+    0.6 s) says "Counting..." at first, and `previewRead` gets it twice. It
+    stops once the pane shows something else (`previews`, `stopPreview`).
+    `Enter` still opens the folder.
   - The pane follows the cursor as K's box does (`followCursor`:
     `followPreview`, by `infoSpot`, also after `showListing`, as another
     dir can have the cursor where it was), 50 ms after it stops

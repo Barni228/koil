@@ -82,7 +82,8 @@
 - `src/preview.rs`: what the preview pane shows of a path (`read`, see
   Preview): a text file's first lines, a folder's entries as its listing
   would have them, what a zip has (`archive`), or that its picture shows
-  it, with its `details` if it has none. Its tests
+  it, with its `details` if it has none (or is a sound or an app), an
+  app's size counted (`with_size`). Its tests
   (`src/preview/tests.rs`) use a temp dir.
 - `src/syntax.rs`: a file's colors, found without knowing its language
   (`spans`, see Syntax), which native.cpp's `TextColors` asks for a line
@@ -149,7 +150,8 @@
   (`appsToOpen`, see Keys), mounting a share (`mountShare`, NetFS,
   see Shares), and the preview pane's thumbnails and icons
   (`makeThumbnail`, Quick Look's, see Preview), a file's type as Finder
-  calls it (`fileProperties`) and Quick Look's panel (`quickLook`, Space P),
+  calls it, a sound's tags and an app's version (`fileProperties`), and
+  Quick Look's panel (`quickLook`, Space P),
   Objective-C++, which `build.rs` adds only there (native.cpp has what
   the others get).
 - `cpp/apps_win.cpp`: the apps Explorer's Open With lists and opening a

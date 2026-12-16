@@ -2,19 +2,22 @@
 //! without Qt, on a thread of its own: a text file's first lines, a
 //! folder's entries as its listing would show them, what a zip has, or else
 //! that the file's picture shows it (the system's thumbnail, see
-//! `useThumbnails` in native.h), and if it has none, its details.
+//! `useThumbnails` in native.h), and if it has none, or is a sound or an
+//! app, its details.
 
 use std::collections::HashMap;
 use std::fs::{File, Metadata};
 use std::io::{self, Read};
 use std::path::Path;
-use std::time::SystemTime;
+use std::thread;
+use std::time::{Duration, Instant, SystemTime};
 
 use koil_core::{Koil, Settings};
 use serde::{Deserialize, Serialize};
 
 use crate::archive::{Archive, is_zip, visible};
 use crate::document::Encoding;
+use crate::sizes::{DirSize, Measure, SizeOf, Sizes};
 use crate::{info, listing};
 
 #[cfg(test)]
@@ -34,6 +37,15 @@ const COLUMNS: usize = 500;
 const PICTURES: &[&str] = &["svg", "rtf", "pdf", "eps", "ps", "ai"];
 /// How many characters of a detail are given at most.
 const DETAIL: usize = 200;
+/// The extension of an app on macOS, where it's a folder.
+const APP: &[&str] = &["app"];
+/// An app's size while it's counted, as K says it.
+const COUNTING: &str = "Counting...";
+/// How long an app's details wait for its size, which most apps' takes no
+/// longer than, before they're given without it, and how often it's
+/// checked whether it's counted.
+const SIZE_WAIT: Duration = Duration::from_millis(60);
+const SIZE_CHECK: Duration = Duration::from_millis(10);
 
 /// What the pane shows.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
@@ -46,8 +58,8 @@ pub enum Kind {
     /// What a zip has, as a folder's entries (`text`), and all its files
     /// (`summary`).
     Archive,
-    /// The file's picture, which isn't text, or if it has none, its icon,
-    /// its name and its `details`.
+    /// The file's picture, which isn't text, or if it has none (or is
+    /// `detailed`), its icon, its name and its `details`.
     Picture,
     /// Nothing: not a file nor a folder (a pipe, a device), or one that
     /// can't be read (`message` says why).
@@ -80,6 +92,12 @@ pub struct Preview {
     pub icon: String,
     /// What's known of it, as labels and values (see `details`).
     pub details: Vec<(&'static str, String)>,
+    /// Whether those are shown whether or not it has a picture: a sound's,
+    /// and an app's.
+    pub detailed: bool,
+    /// Whether its picture is shown then, in place of its icon: a sound's
+    /// cover.
+    pub cover: bool,
     /// Why there's nothing to show, if it's worth saying.
     pub message: String,
 }
@@ -115,15 +133,24 @@ pub struct Properties {
     pub duration: f64,
     /// The bits a second of it takes.
     pub bitrate: f64,
-    /// Who made a program, and its version.
+    /// Who made a program, its version, and what it says of its copyright.
     pub company: String,
     pub version: String,
+    pub copyright: String,
+    /// Whether it's a sound whose details say more than its thumbnail,
+    /// which on macOS any sound has (a note), and whether that's its cover.
+    pub sound: bool,
+    pub cover: bool,
+    /// Whether a folder is an app (on macOS), not only called one.
+    pub app: bool,
 }
 
 /// What the pane shows of `path`: a folder as the listing would show it
 /// with `settings` (hidden entries, what git ignores, the sort), as it is
 /// on disk, without the changes written in Koil's listings; a file that
-/// may have no picture also with what the system knows of it (`properties`).
+/// may have no picture also with what the system knows of it (`properties`),
+/// and so an app, which is a folder on macOS, but nobody opens as one: its
+/// size is for `with_size` to count.
 pub fn read(
     path: &Path,
     settings: &Settings,
@@ -135,6 +162,12 @@ pub fn read(
         Err(err) => return unreadable(&err),
     };
     if meta.is_dir() {
+        if has_extension(path, APP) {
+            let known = properties(path);
+            if known.app {
+                return picture(path, &meta, &known);
+            }
+        }
         return folder(path, settings);
     }
     // A pipe would keep its reader waiting, and a device has no end.
@@ -159,15 +192,73 @@ pub fn read(
     if zip && let Some(preview) = archive(path, settings) {
         return preview;
     }
-    let (icon, colors) = listing::icon(&name);
+    picture(path, &meta, &properties(path))
+}
+
+/// The file (or app) at `path`, with `meta`, shown by its picture or its
+/// details, with what the system knows of it (`properties`).
+fn picture(path: &Path, meta: &Metadata, properties: &Properties) -> Preview {
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    let (icon, colors) = listing::icon(&listing::slashed(&name, meta.is_dir()));
     Preview {
         kind: Kind::Picture,
-        details: details(path, &meta, &properties(path), SystemTime::now()),
+        details: details(path, meta, properties, SystemTime::now()),
+        detailed: properties.sound || properties.app,
+        cover: properties.cover,
         name: printable(&name),
         icon: icon.to_string(),
         colors: HashMap::from([(icon.to_string(), colors)]),
         ..Preview::default()
     }
+}
+
+/// Gives `give` the `preview` read of `path`: an app's with its size, as K
+/// counts it, which `sizes` may know. If counting it takes longer than
+/// `SIZE_WAIT`, it's given without it first, then again, unless `dropped`
+/// says nobody waits for it any more. Waits for it, so call it on a thread
+/// of its own.
+pub fn with_size(
+    mut preview: Preview,
+    path: &Path,
+    sizes: &Sizes,
+    dropped: impl Fn() -> bool,
+    mut give: impl FnMut(&Preview),
+) {
+    let counts = |&(label, ref value): &(&str, String)| label == "Size" && value == COUNTING;
+    let Some(row) = preview.details.iter().position(counts) else {
+        return give(&preview);
+    };
+    // The app's itself, which a link to it is shown as (Safari is one).
+    let dir = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
+    let size_of = |sizes: &Sizes| sizes.known(Measure::Size).size_of(&dir);
+    let mut size = size_of(sizes);
+    if !matches!(size, Some(DirSize::Counted(_))) {
+        // Apart from the listing's, which stop when others are asked for,
+        // and not kept, as nothing watches it for changes.
+        let counter = Sizes::default();
+        let (started, mut given) = (Instant::now(), false);
+        counter.want([dir.clone()], Measure::Size);
+        size = loop {
+            match size_of(&counter) {
+                Some(DirSize::Counting(_)) if dropped() => {
+                    counter.want([], Measure::Size);
+                    return;
+                }
+                Some(DirSize::Counting(_)) => {}
+                size => break size,
+            }
+            if !given && started.elapsed() >= SIZE_WAIT {
+                give(&preview);
+                given = true;
+            }
+            thread::sleep(SIZE_CHECK);
+        };
+    }
+    match size {
+        Some(DirSize::Counted(bytes)) => preview.details[row].1 = listing::show_size(bytes),
+        _ => drop(preview.details.remove(row)),
+    }
+    give(&preview);
 }
 
 /// Nothing, as `err` says why.
@@ -304,7 +395,8 @@ fn archive(path: &Path, settings: &Settings) -> Option<Preview> {
 
 /// What's known of the file at `path` (with `meta`), for the pane to show
 /// under its icon: what it is, what the system knows of it, and its size
-/// and when it was modified, by `now`, leaving out what isn't known.
+/// (`COUNTING` for an app's, see `with_size`) and when it was modified, by
+/// `now`, leaving out what isn't known.
 fn details(
     path: &Path,
     meta: &Metadata,
@@ -321,11 +413,17 @@ fn details(
         bitrate,
         company,
         version,
+        copyright,
+        ..
     } = properties;
     let kind = match (kind.trim(), path.extension()) {
         ("", Some(extension)) => format!("{} file", extension.to_string_lossy().to_uppercase()),
         ("", None) => "File".into(),
         (kind, _) => kind.into(),
+    };
+    let size = match meta.is_dir() {
+        true => COUNTING.into(),
+        false => listing::show_size(meta.len()),
     };
     let modified = meta.modified().ok();
     let rows = [
@@ -338,7 +436,8 @@ fn details(
         ("Bit rate", kbps(*bitrate)),
         ("Company", company.clone()),
         ("Version", version.clone()),
-        ("Size", listing::show_size(meta.len())),
+        ("Copyright", copyright.clone()),
+        ("Size", size),
         (
             "Modified",
             modified.map_or(String::new(), |time| info::modified(time, now)),
