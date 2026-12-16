@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::SystemTime;
 
@@ -27,7 +27,8 @@ use crate::pasted::Pasted;
 use crate::preview;
 use crate::recent::{self, Recent};
 use crate::sizes::{Measure, SizeOf, Sizes};
-use crate::{remote, shell, web, work};
+use crate::work::{self, Newest};
+use crate::{cloud, remote, shell, web};
 
 /// Koil itself (koil-core): the dir or pattern that's open, the changes
 /// written in its listings so far, and applying and undoing them. Takes and
@@ -293,13 +294,15 @@ pub mod qobject {
         /// folder with the listing's settings, on a thread of its own, as
         /// a file can be on a share that's slow to answer, or a folder
         /// big; `previewRead` gives it, an app's twice if its size takes
-        /// counting. Not on the web, which has no threads (nor the pane).
+        /// counting. It stops reading the one before, which nobody waits
+        /// for any more. Not on the web, which has no threads (nor the
+        /// pane).
         #[qinvokable]
         fn read_preview(self: Pin<&mut Koil>, path: &QString);
 
         /// The pane shows something else than what `readPreview` read last
-        /// (as it does when that's asked for another): it stops counting
-        /// its size.
+        /// (as it does when that's asked for another): it stops reading it,
+        /// and counting its size.
         #[qinvokable]
         fn stop_preview(self: &Koil);
 
@@ -457,9 +460,11 @@ pub struct KoilRust {
     sized: Vec<Id>,
     /// What K showed last (see `info`), while its dir's size is counted.
     inspected: Option<info::Entry>,
-    /// How many previews were asked for, or stopped (see `read_preview`):
-    /// one that isn't the last isn't waited for any more.
-    previews: Arc<AtomicU64>,
+    /// Reads the previews (see `read_preview`), those on a share apart (by
+    /// where it's mounted), as its server may not answer, and what stops
+    /// reading the last one, as it isn't waited for any more.
+    previews: Newest<Option<PathBuf>, PREVIEWS>,
+    preview_stop: Mutex<Arc<AtomicBool>>,
     /// The IDs of the entries listed whose notes are times (see `times`).
     timed: Vec<Id>,
     /// The files listed that can be run (see `listing::Looks`), whose
@@ -471,6 +476,11 @@ pub struct KoilRust {
     /// which may watch its dir, so it goes after that.
     pasted: Pasted,
 }
+
+/// How many previews are read at once, at most, on this computer's disks,
+/// and on each share: more than one, as a read that's stopped can still take
+/// a while to end (a zip's index, a server that doesn't answer).
+const PREVIEWS: usize = 4;
 
 /// What `unapply` takes to undo an apply as if it never ran, which `apply`
 /// gives QML to keep.
@@ -1299,10 +1309,15 @@ impl qobject::Koil {
             return;
         }
         let (thread, settings) = (self.qt_thread(), self.koil.settings().clone());
-        let (sizes, previews) = (self.sizes.clone(), self.previews.clone());
-        let this = previews.fetch_add(1, Ordering::Relaxed) + 1;
+        let sizes = self.sizes.clone();
+        // The last one's, stopped, and this one's in its place.
+        let stop = Arc::new(AtomicBool::new(false));
+        let last = std::mem::replace(&mut *self.preview_stop.lock().unwrap(), Arc::clone(&stop));
+        last.store(true, Ordering::Relaxed);
         let path = path.to_string();
-        std::thread::spawn(move || {
+        let share = remote::share_of(Path::new(&path));
+        self.previews.run(share, move || {
+            cloud::never_download();
             let properties = |file: &Path| {
                 let json = ffi::file_properties(&QString::from(&*file.to_string_lossy()));
                 serde_json::from_str(&json.to_string()).unwrap_or_default()
@@ -1311,15 +1326,18 @@ impl qobject::Koil {
                 let (path, preview) = (QString::from(&path), to_json(preview));
                 let _ = thread.queue(move |koil| koil.preview_read(path, preview));
             };
-            let dropped = || previews.load(Ordering::Relaxed) != this;
+            let dropped = || stop.load(Ordering::Relaxed);
             let file = Path::new(&path);
-            let preview = preview::read(file, &settings, properties);
-            preview::with_size(preview, file, &sizes, dropped, give);
+            let preview = preview::read(file, &settings, properties, cloud::not_downloaded, &stop);
+            if !dropped() {
+                preview::with_size(preview, file, &sizes, dropped, give);
+            }
         });
     }
 
     fn stop_preview(&self) {
-        self.previews.fetch_add(1, Ordering::Relaxed);
+        let stop = self.preview_stop.lock().unwrap();
+        stop.store(true, Ordering::Relaxed);
     }
 
     /// `info` as QML takes it, once its dir isn't counted any more if it's

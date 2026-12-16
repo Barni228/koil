@@ -63,13 +63,17 @@
 - `src/sizes.rs`: `Sizes`, which counts the sizes of dirs on its own
   threads and keeps them (see Kept sizes). Its tests
   (`src/sizes/tests.rs`) use a temp dir.
+- `src/cloud.rs`: what iCloud, Google Drive or OneDrive keeps online
+  only, which reading would download: telling it (`not_downloaded`), and
+  having a thread never do it (`never_download`; see Preview).
 - `src/remote.rs`: folders on another computer (see Shares): whether a
-  path is on one (`is_network`), a share written as a URL and where it's
+  path is on one (`is_network`), and which (`share_of`), a share written as a URL and where it's
   mounted, mounting it (`share_path`), and watching a share's dirs on
   macOS (`DirWatch`, kqueue). Its tests (`src/remote/tests.rs`) take
   URLs and use a temp dir, and `KOIL_TEST_SHARE`, if set.
 - `src/work.rs`: what may take long, on a thread of its own while the
-  window draws (`run`, see Waiting).
+  window draws (`run`, see Waiting), and what nobody waits for, of which
+  only the newest matters (`Newest`: the previews).
 - `src/archive.rs`: what a zip has, from its index (`Archive`), and what
   Koil shows at a place in it (`view`, see Zips), for `Document`'s
   `openZip` and the preview pane; and unpacking what's in it, for a

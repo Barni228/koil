@@ -465,7 +465,14 @@
   a folder big, which `previewRead` gives (only the answer for the path
   the pane waits for, `previewRequest`: one read before the cursor moved
   on is dropped; what the pane showed stays while it's read, unless that
-  takes 300 ms, `previewLoadTimer`, as another entry's would mislead):
+  takes 300 ms, `previewLoadTimer`, as another entry's would mislead).
+  One that nobody waits for any more is stopped (`preview_stop`, which
+  `read` looks at between what may take long, and koil-core for each entry
+  of a folder, `Koil::open_until`), and of those asked for while
+  `PREVIEWS` (4) are read, only the last is (`Newest`), so they don't pile
+  up, each share's apart, as what waits for its server can't be stopped:
+  24 folders of 40,000 files gone past took 100 threads and 3 s (a debug
+  build). It shows:
   - A text file (`Kind::Text`), as Koil would open it (UTF-8, or UTF-16
     after a BOM, see Files; no NUL, which no text has): its first 300
     lines (64 KB read at most, cut short where a character is, which
@@ -505,6 +512,27 @@
     as one that's broken. Other archives have their details: 7z and RAR
     would each need a reader of its own, and a tar has no index, so a
     `.tar.gz` would be unpacked to be listed.
+  - What isn't downloaded (`Preview::online`, cloud.rs), in iCloud Drive,
+    Google Drive or OneDrive, as reading it would download it: its
+    details, as of a file without a thumbnail, but only what the disk has,
+    its type by its extension, its size and when it was modified, and
+    "Status: Not downloaded". Told by its flags (macOS's `SF_DATALESS`; on
+    Windows the attributes of one that's recalled, untried), also a
+    folder's, whose entries would be fetched to be listed. The system isn't
+    asked about it either, as it reads a sound to say what it knows of it.
+    Nor for a thumbnail or an icon, though of the one file tried (a small
+    PNG in iCloud Drive) Quick Look gave both without downloading it, the
+    thumbnail its real picture, in 60 ms: whether it does of any other, as
+    one it never made a thumbnail of, isn't known. So it has the
+    listing's icon, and `PreviewPane.show` sets its properties so that no
+    picture of it is asked for halfway. And the thread that reads previews
+    is one where reading downloads nothing (`never_download`, macOS's
+    `setiopolicy_np`), but fails: apps are let to, though the man page says
+    that the system's default is off (`getiopolicy_np` says it's on in one
+    opened as Finder does, and in a shell). Tried in iCloud Drive: the pane,
+    `K` and Space P left a file and a folder not downloaded, a read on such
+    a thread failed (`EDEADLK`), and Space o downloaded the file, as it's
+    asked to.
   - A pipe, a socket or a device (`Kind::None`), which reading could
     wait on forever: "No preview", or what can't be read, which says why
     ("Can't read it: …").

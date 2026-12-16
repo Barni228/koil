@@ -3,12 +3,14 @@
 //! folder's entries as its listing would show them, what a zip has, or else
 //! that the file's picture shows it (the system's thumbnail, see
 //! `useThumbnails` in native.h), and if it has none, or is a sound or an
-//! app, its details.
+//! app, its details; and of what isn't downloaded only those (see cloud.rs).
 
 use std::collections::HashMap;
 use std::fs::{File, Metadata};
 use std::io::{self, Read};
 use std::path::Path;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime};
 
@@ -18,7 +20,7 @@ use serde::{Deserialize, Serialize};
 use crate::archive::{Archive, is_zip, visible};
 use crate::document::Encoding;
 use crate::sizes::{DirSize, Measure, SizeOf, Sizes};
-use crate::{info, listing};
+use crate::{cloud, info, listing};
 
 #[cfg(test)]
 mod tests;
@@ -98,6 +100,9 @@ pub struct Preview {
     /// Whether its picture is shown then, in place of its icon: a sound's
     /// cover.
     pub cover: bool,
+    /// Whether it isn't downloaded (see `cloud::not_downloaded`): then the
+    /// system isn't asked for its icon either, which might read it.
+    pub online: bool,
     /// Why there's nothing to show, if it's worth saying.
     pub message: String,
 }
@@ -151,17 +156,32 @@ pub struct Properties {
 /// on disk, without the changes written in Koil's listings; a file that
 /// may have no picture also with what the system knows of it (`properties`),
 /// and so an app, which is a folder on macOS, but nobody opens as one: its
-/// size is for `with_size` to count.
+/// size is for `with_size` to count. What isn't downloaded, as `online` says
+/// by its metadata, isn't read. Once `stop` is set, nobody waits for it: it
+/// reads no more, and what it gives is of no use.
 pub fn read(
     path: &Path,
     settings: &Settings,
     properties: impl FnOnce(&Path) -> Properties,
+    online: impl Fn(&Metadata) -> bool,
+    stop: &Arc<AtomicBool>,
 ) -> Preview {
+    let stopped = || stop.load(Ordering::Relaxed);
+    if stopped() {
+        return Preview::default();
+    }
     // Followed: a link to a folder is a folder, as the listing shows it.
     let meta = match std::fs::metadata(path) {
         Ok(meta) => meta,
         Err(err) => return unreadable(&err),
     };
+    if online(&meta) {
+        return not_downloaded(path, &meta);
+    }
+    // Each may have taken long to read, or will.
+    if stopped() {
+        return Preview::default();
+    }
     if meta.is_dir() {
         if has_extension(path, APP) {
             let known = properties(path);
@@ -169,7 +189,7 @@ pub fn read(
                 return picture(path, &meta, &known);
             }
         }
-        return folder(path, settings);
+        return folder(path, settings, stop);
     }
     // A pipe would keep its reader waiting, and a device has no end.
     if !meta.is_file() {
@@ -179,6 +199,9 @@ pub fn read(
         Ok(start) => start,
         Err(err) => return unreadable(&err),
     };
+    if stopped() {
+        return Preview::default();
+    }
     let name = path.file_name().unwrap_or_default().to_string_lossy();
     let zip = is_zip(&name, &bytes);
     if let Some(text) = decode(bytes, whole) {
@@ -210,6 +233,30 @@ fn picture(path: &Path, meta: &Metadata, properties: &Properties) -> Preview {
         icon: icon.to_string(),
         colors: HashMap::from([(icon.to_string(), colors)]),
         ..Preview::default()
+    }
+}
+
+/// The file or folder at `path`, with `meta`, which isn't downloaded: what
+/// the disk has of it, its type by its name, its size and when it was
+/// modified, and that it isn't. Neither read nor asked of the system, whose
+/// thumbnail, icon or tags of it might be made by reading it. Nor a folder's
+/// size, which its entries would be downloaded for.
+fn not_downloaded(path: &Path, meta: &Metadata) -> Preview {
+    let kind = if meta.is_dir() { "Folder" } else { "" };
+    let known = Properties {
+        kind: kind.into(),
+        ..Properties::default()
+    };
+    let mut preview = picture(path, meta, &known);
+    if meta.is_dir() {
+        preview.details.retain(|&(label, _)| label != "Size");
+    }
+    let says = ("Status", "Not downloaded".to_string());
+    preview.details.push(says);
+    Preview {
+        detailed: true,
+        online: true,
+        ..preview
     }
 }
 
@@ -265,7 +312,10 @@ pub fn with_size(
 /// Nothing, as `err` says why.
 fn unreadable(err: &io::Error) -> Preview {
     Preview {
-        message: format!("Can't read it: {err}"),
+        message: match cloud::refused(err) {
+            true => "It isn't downloaded".into(),
+            false => format!("Can't read it: {err}"),
+        },
         ..Preview::default()
     }
 }
@@ -339,10 +389,11 @@ fn lines(text: &str) -> String {
 
 /// The folder at `path`, as its listing would be with `settings`, its
 /// first `LINES` entries a line each, as the listing has them (its icon,
-/// two spaces and its name, with a `/` after a dir's).
-fn folder(path: &Path, settings: &Settings) -> Preview {
+/// two spaces and its name, with a `/` after a dir's), until `stop` is set,
+/// as a big one takes seconds to read.
+fn folder(path: &Path, settings: &Settings, stop: &Arc<AtomicBool>) -> Preview {
     let mut koil = Koil::default();
-    if let Err(err) = koil.open_with(path, settings.clone()) {
+    if let Err(err) = koil.open_until(path, settings.clone(), Arc::clone(stop)) {
         return Preview {
             message: listing::describe_open(&err),
             ..Preview::default()

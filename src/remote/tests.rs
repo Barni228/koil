@@ -80,6 +80,7 @@ fn local_dirs() {
     assert!(!is_network(dir.path()));
     assert!(!is_network(&dir.path().join("not/there")));
     assert!(!is_network(Path::new("relative/path")));
+    assert_eq!(share_of(dir.path()), None);
 }
 
 /// A dir of `KOIL_TEST_SHARE` (a share the system mounted: on macOS, `mkdir
@@ -93,6 +94,10 @@ fn shares() {
     let share = PathBuf::from(share);
     assert!(is_network(&share));
     assert!(is_network(&share.join("not/there")));
+    // All of one share is told as one.
+    let mounted = share_of(&share).unwrap();
+    assert!(share.starts_with(&mounted));
+    assert_eq!(share_of(&share.join("not/there")), Some(mounted));
 }
 
 /// Watching a dir tells each change of what's in it once (or a few times),

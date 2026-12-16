@@ -55,7 +55,8 @@
   `NSURLVolumeAvailableCapacityForImportantUsageKey`, as statfs leaves
   that out), which it says is purgeable (`68 GB (10 GB purgeable)`, as
   Finder's Get Info). A network share that doesn't answer keeps K waiting
-  as reading any dir there does. A dir's size
+  as reading any dir there does. Of a folder that isn't downloaded (see
+  Preview) it only says so, as what it has would be fetched. A dir's size
   (not a link's: the counts don't follow links) is counted by `Sizes`, by
   the listing's measure (`measure`, as it counts by one at a time; by the
   other one too if it's kept), as `Koil.info` adds it to what it asks
@@ -201,6 +202,9 @@
   read again, so `-` from a home dir counted took 1.6 s rather than
   0.15. A home dir of 146,000 dirs keeps 40,000 (5 MB; all of them
   took 22 MB), and is counted in 10 s, as fast as before sizes were kept.
+  A folder that isn't downloaded (see Preview) is left out, as its entries
+  would be fetched to be counted (`never_download`, on the threads); a file
+  that isn't has its size all the same, as only that is asked for.
   What a listing hides isn't counted, so `-` from one counted that hides
   `.cargo` and such counts those (5 s in a home dir).
 - **Stale sizes** (sizes.rs): what's kept goes stale when something

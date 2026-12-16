@@ -45,7 +45,8 @@ A line a file; `docs/layout.md` says what each has, by function.
 - `src/listing.rs`: the listing as text, without Qt; most of Koil's logic.
 - `src/history.rs` (undo history's file), `recent.rs` (the recent
   folders' file), `info.rs` (`K`), `shell.rs`,
-  `sizes.rs` (dirs' sizes, on threads), `syntax.rs`, `link.rs`,
+  `sizes.rs` (dirs' sizes, on threads), `cloud.rs` (what isn't
+  downloaded, which mustn't be read), `syntax.rs`, `link.rs`,
   `install.rs` (the `koil` command), `instance.rs` (one Koil at a time:
   the command line's requests), `convert.rs` (JSON and paths for QML),
   `remote.rs` (shares), `work.rs` (what takes long, on a thread),

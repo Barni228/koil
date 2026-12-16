@@ -13,26 +13,40 @@ use std::path::{Path, PathBuf};
 /// answer has even `statfs` wait (a `readdir` 2 minutes), so it asks only
 /// what the system knows of its mounts (see `mounts`), by where they're
 /// mounted, as written (a link to a share isn't followed).
-#[cfg(unix)]
 pub fn is_network(path: &Path) -> bool {
-    (mounts().iter())
+    share_of(path).is_some()
+}
+
+/// The mount `path` is under: the longest it starts with.
+#[cfg(unix)]
+fn mount_of_path<'m>(mounts: &'m [Mount], path: &Path) -> Option<&'m Mount> {
+    (mounts.iter())
         .filter(|mount| path.starts_with(&mount.on))
         .max_by_key(|mount| mount.on.as_os_str().len())
-        .is_some_and(|mount| mount.network)
+}
+
+/// The share `path` is on (see [`is_network`]), as where it's mounted, or on
+/// Windows its drive or `\\host\share`: what tells apart those whose
+/// servers may not answer.
+#[cfg(unix)]
+pub fn share_of(path: &Path) -> Option<PathBuf> {
+    mount_of_path(&mounts(), path)
+        .filter(|mount| mount.network)
+        .map(|mount| mount.on.clone())
 }
 
 /// A `\\host\share` path, or a drive that's a network one (`net use`),
 /// which Windows tells without asking the server.
 #[cfg(windows)]
-pub fn is_network(path: &Path) -> bool {
+pub fn share_of(path: &Path) -> Option<PathBuf> {
     use std::os::windows::ffi::OsStrExt;
     use std::path::{Component, Prefix};
     use windows_sys::Win32::Storage::FileSystem::GetDriveTypeW;
     const DRIVE_REMOTE: u32 = 4;
     let Some(Component::Prefix(prefix)) = path.components().next() else {
-        return false;
+        return None;
     };
-    match prefix.kind() {
+    let network = match prefix.kind() {
         Prefix::UNC(..) | Prefix::VerbatimUNC(..) => true,
         Prefix::Disk(letter) | Prefix::VerbatimDisk(letter) => {
             let root = format!("{}:\\", char::from(letter));
@@ -44,13 +58,14 @@ pub fn is_network(path: &Path) -> bool {
             (unsafe { GetDriveTypeW(wide.as_ptr()) }) == DRIVE_REMOTE
         }
         _ => false,
-    }
+    };
+    network.then(|| PathBuf::from(prefix.as_os_str()))
 }
 
 /// Elsewhere (the web's disk is the browser's), nothing is.
 #[cfg(not(any(unix, windows)))]
-pub fn is_network(_path: &Path) -> bool {
-    false
+pub fn share_of(_path: &Path) -> Option<PathBuf> {
+    None
 }
 
 /// A filesystem the system mounted.

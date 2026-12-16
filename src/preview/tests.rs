@@ -6,7 +6,16 @@ use super::*;
 
 /// What the pane shows of `path`, which the system knows nothing of.
 fn read(path: &Path, settings: &Settings) -> Preview {
-    super::read(path, settings, |_| Properties::default())
+    read_with(path, settings, |_| Properties::default())
+}
+
+/// What the pane shows of `path`, of which the system knows `properties`.
+fn read_with(
+    path: &Path,
+    settings: &Settings,
+    properties: impl FnOnce(&Path) -> Properties,
+) -> Preview {
+    super::read(path, settings, properties, |_| false, &Arc::default())
 }
 
 /// What the pane shows of the file `name` in a temp dir, with `bytes`.
@@ -75,7 +84,7 @@ fn file_details() {
         version: "1.2".into(),
         ..Properties::default()
     };
-    let preview = super::read(&path, &Settings::default(), known);
+    let preview = read_with(&path, &Settings::default(), known);
     assert_eq!(
         (preview.kind, preview.name.as_str()),
         (Kind::Picture, "setup.EXE")
@@ -103,7 +112,7 @@ fn file_details() {
     // Text isn't asked about.
     let text = dir.path().join("a.txt");
     fs::write(&text, "hi").unwrap();
-    let read = super::read(&text, &Settings::default(), |_| panic!("asked"));
+    let read = read_with(&text, &Settings::default(), |_| panic!("asked"));
     assert!(read.details.is_empty());
 }
 
@@ -114,7 +123,7 @@ fn sound() {
     let path = dir.path().join("a.mp3");
     fs::write(&path, b"ID3\0").unwrap();
     let known = |cover| {
-        super::read(&path, &Settings::default(), move |_| Properties {
+        read_with(&path, &Settings::default(), move |_| Properties {
             sound: true,
             cover,
             // Not taken for an app's size, which is counted.
@@ -164,7 +173,7 @@ fn app() {
         app: true,
         ..Properties::default()
     };
-    let read_app = |path: &Path| super::read(path, &Settings::default(), known);
+    let read_app = |path: &Path| read_with(path, &Settings::default(), known);
     let preview = read_app(&path);
     assert_eq!(
         (preview.kind, preview.name.as_str(), preview.detailed),
@@ -200,10 +209,94 @@ fn app() {
         (folder.kind, names(&folder)),
         (Kind::Folder, vec!["Contents/"])
     );
-    let contents = super::read(&path.join("Contents"), &Settings::default(), |_| {
+    let contents = read_with(&path.join("Contents"), &Settings::default(), |_| {
         panic!("asked")
     });
     assert_eq!(contents.kind, Kind::Folder);
+}
+
+/// What isn't downloaded isn't read, nor asked about, whatever it is, but
+/// has what the disk has of it. No test can make one, so it's taken for one.
+#[test]
+fn online() {
+    let dir = tempfile::tempdir().unwrap();
+    let read = |name: &str| {
+        let asked = |_: &Path| panic!("asked");
+        super::read(
+            &dir.path().join(name),
+            &Settings::default(),
+            asked,
+            |_| true,
+            &Arc::default(),
+        )
+    };
+    let row = |label, value: &str| (label, value.to_string());
+    let bytes = vec![b'x'; 1200];
+    for (name, kind) in [
+        ("notes.txt", "TXT file"),
+        ("song.mp3", "MP3 file"),
+        ("a.zip", "ZIP file"),
+        ("noext", "File"),
+    ] {
+        fs::write(dir.path().join(name), &bytes).unwrap();
+        let preview = read(name);
+        assert_eq!((preview.kind, preview.name.as_str()), (Kind::Picture, name));
+        assert!(preview.online && preview.detailed && !preview.cover && !preview.picture);
+        assert_eq!(preview.text, "");
+        assert!(preview.colors.contains_key(&preview.icon));
+        let [kind_row, size, modified, status] = preview.details.as_slice() else {
+            panic!("{:?}", preview.details);
+        };
+        assert_eq!(
+            (kind_row, size),
+            (&row("Type", kind), &row("Size", "1.2 KB"))
+        );
+        assert_eq!(
+            (modified.0, status),
+            ("Modified", &row("Status", "Not downloaded"))
+        );
+        // With nothing to count.
+        assert_eq!(
+            given(preview, &dir.path().join(name)),
+            [Some("1.2 KB".into())]
+        );
+    }
+    // Nor are a folder's entries listed, or counted, or an app's.
+    for name in ["photos", "Some.app"] {
+        fs::create_dir(dir.path().join(name)).unwrap();
+        fs::write(dir.path().join(name).join("a"), &bytes).unwrap();
+        let preview = read(name);
+        assert_eq!((preview.kind, preview.text.as_str()), (Kind::Picture, ""));
+        let labels: Vec<&str> = preview.details.iter().map(|&(label, _)| label).collect();
+        assert_eq!(labels, ["Type", "Modified", "Status"]);
+        assert_eq!(preview.details[0], row("Type", "Folder"));
+        assert_eq!(given(preview, &dir.path().join(name)), [None]);
+    }
+}
+
+/// Once nobody waits for it, it reads no more.
+#[test]
+fn stopped() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("a.bin");
+    fs::write(&path, b"\0").unwrap();
+    for path in [path.as_path(), dir.path(), &dir.path().join("gone")] {
+        let stop = Arc::new(AtomicBool::new(true));
+        let asked = |_: &Path| panic!("asked");
+        let preview = super::read(path, &Settings::default(), asked, |_| panic!("read"), &stop);
+        assert_eq!(preview, Preview::default());
+    }
+    // While it's read: after its metadata, and a folder's entries.
+    let stop = Arc::new(AtomicBool::new(false));
+    let stop_now = |_: &Metadata| {
+        stop.store(true, Ordering::Relaxed);
+        false
+    };
+    let asked = |_: &Path| panic!("asked");
+    let preview = super::read(&path, &Settings::default(), asked, stop_now, &stop);
+    assert_eq!(preview, Preview::default());
+    let folder = super::folder(dir.path(), &Settings::default(), &stop);
+    assert_eq!((folder.kind, folder.count), (Kind::None, 0));
 }
 
 /// What macOS says of an app and a sound (see fileProperties in native.h).

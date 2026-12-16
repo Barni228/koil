@@ -87,7 +87,8 @@ function sections(help) {
                         + "and artist, and its cover)"
                         : isMac ? " (a song always has those, with its length, title and artist, and its cover, and so has "
                         + "an app, with its version)" : "")
-                    + ". It follows the cursor (in the scratchpad, as `Space r` takes it), and doesn't scroll: "
+                    + ". What's kept in the cloud and isn't downloaded stays so, and says so. "
+                    + "It follows the cursor (in the scratchpad, as `Space r` takes it), and doesn't scroll: "
                     + "`Enter` opens the file. A window opens "
                     + "without it (View > Preview shows it too). Drag its edge to resize it, which is saved (as "
                     + "Settings' Preview width), or `:set pvw=30` for 30% in this window (see `:h pvw`). "

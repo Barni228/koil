@@ -10,6 +10,7 @@ use std::time::SystemTime;
 
 use serde::Serialize;
 
+use crate::cloud;
 use crate::listing::{describe, show_path, show_size, slashed, time_ago};
 use crate::sizes::{DirSize, Measure};
 
@@ -258,6 +259,8 @@ pub fn read(path: &Path) -> Entry {
     let target = kind.is_symlink().then(|| fs::metadata(path));
     let target_meta = target.as_ref().and_then(|t| t.as_ref().ok());
     let lists = kind.is_dir() || target_meta.is_some_and(Metadata::is_dir);
+    // What it has would be downloaded to be listed, or counted.
+    let online = cloud::not_downloaded(target_meta.unwrap_or(&meta));
     let name = match () {
         _ if kind.is_symlink() => Kind::Link,
         _ if kind.is_dir() => Kind::Dir,
@@ -282,7 +285,7 @@ pub fn read(path: &Path) -> Entry {
     if let Some(space) = volume {
         let space = space_rows(space).into_iter();
         rows.extend(space.map(|(label, text)| row(label, text)));
-    } else if kind.is_dir() {
+    } else if kind.is_dir() && !online {
         for (label, measure) in [("Size", Measure::Size), ("On disk", Measure::Disk)] {
             let value = Value::DirSize(measure);
             rows.push(Row { label, value });
@@ -297,7 +300,11 @@ pub fn read(path: &Path) -> Entry {
         rows.push(row("Size", size));
     }
     if lists {
-        rows.push(row("Contains", contents(path)));
+        let contents = match online {
+            true => Text::of("Not downloaded", Kind::Muted),
+            false => contents(path),
+        };
+        rows.push(row("Contains", contents));
     }
     let now = SystemTime::now();
     let times = [
@@ -837,7 +844,7 @@ fn flag_names(flags: u32) -> Vec<(&'static str, Kind)> {
         (0x40000, "system append-only", Locked), // SF_APPEND
         (0x80000, "restricted", Locked),         // SF_RESTRICTED, System Integrity Protection's
         (0x100000, "can't be deleted", Locked),  // SF_NOUNLINK
-        (0x40000000, "not downloaded", Flag),    // SF_DATALESS, in iCloud only
+        (0x40000000, "not downloaded", Flag),    // SF_DATALESS, online only
     ];
     (NAMES.into_iter())
         .filter(|&(flag, ..)| flags & flag != 0)

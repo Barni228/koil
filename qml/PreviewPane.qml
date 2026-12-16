@@ -35,7 +35,9 @@ Rectangle {
     // (`summary`), a file's name, its icon in the listing and what's known
     // of it ([label, value] each), for one without a picture, or with one
     // too (`detailed`: a sound, an app), which is shown in place of the
-    // icon then if it's a sound's cover (`cover`), and why there's nothing
+    // icon then if it's a sound's cover (`cover`), whether it isn't
+    // downloaded (`online`: then nothing is asked of the system that could
+    // download it, so it has the listing's icon), and why there's nothing
     // (`message`).
     property string path: ""
     property string kind: ""
@@ -49,6 +51,7 @@ Rectangle {
     property var details: []
     property bool detailed: false
     property bool cover: false
+    property bool online: false
     property string message: ""
 
     // What it shows: the picture's, until there's none, or the text.
@@ -66,16 +69,21 @@ Rectangle {
     readonly property int textSize: Math.max(1, Math.round(theme.font.pixelSize * 0.85))
 
     // Shows `preview`: `{ path, kind, text, picture, colors, count,
-    // summary, name, icon, details, detailed, cover, message }`, what's
-    // left out empty. The colors first, so the folder's entries are colored
-    // with them as they come.
+    // summary, name, icon, details, detailed, cover, online, message }`,
+    // what's left out empty. The colors first, so the folder's entries are
+    // colored with them as they come. A picture is asked for as soon as these
+    // say there's one, so of what isn't downloaded, which that could
+    // download, there's nothing while only some of them are its.
     function show(preview) {
+        if (online || preview.online)
+            kind = "";
         colors = preview.colors || {};
+        online = !!preview.online;
         path = preview.path || "";
-        kind = preview.kind || "";
         picture = !!preview.picture;
         detailed = !!preview.detailed;
         cover = !!preview.cover;
+        kind = preview.kind || "";
         count = preview.count || 0;
         summary = preview.summary || "";
         name = preview.name || "";
@@ -251,10 +259,11 @@ Rectangle {
             font.pixelSize: Math.round(12 * pane.theme.zoom)
         }
 
-        // A file without a picture, or a sound or an app: its icon, as
-        // Finder or Explorer shows it, or where the system has none the
-        // listing's, or a sound's cover, its name, and what's known of it,
-        // in the middle, from the top if it doesn't fit.
+        // A file without a picture, or a sound or an app, or one that isn't
+        // downloaded: its icon, as Finder or Explorer shows it, or where the
+        // system has none (or isn't asked) the listing's, or a sound's
+        // cover, its name, and what's known of it, in the middle, from the
+        // top if it doesn't fit.
         ColumnLayout {
             id: detailsView
 
@@ -288,12 +297,12 @@ Rectangle {
                     cache: false
                     retainWhileLoading: true
                     mipmap: true
-                    source: pane.showsDetails ? (pane.cover ? "image://thumbnail/" : "image://icon/") + encodeURIComponent(pane.path) : ""
+                    source: pane.showsDetails && !pane.online ? (pane.cover ? "image://thumbnail/" : "image://icon/") + encodeURIComponent(pane.path) : ""
                     sourceSize.width: iconBox.size
                     sourceSize.height: iconBox.size
                 }
                 Text {
-                    visible: iconView.none
+                    visible: pane.online || iconView.none
                     anchors.centerIn: parent
                     text: pane.icon
                     font.family: pane.theme.font.family

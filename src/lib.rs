@@ -4,6 +4,7 @@
 mod archive;
 mod args;
 mod cli;
+mod cloud;
 mod convert;
 mod document;
 mod ffi;

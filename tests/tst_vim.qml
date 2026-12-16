@@ -9674,6 +9674,42 @@ TestCase {
         pane.show({ path: "/b.jpg", kind: "picture", name: "b.jpg" });
         verify(pane.wantsPicture);
         verify(!pane.detailed && !pane.cover);
+        // Of one that isn't downloaded, nothing is asked that could download
+        // it, not while the pane goes from or to another either: it has the
+        // listing's icon.
+        const asked = [], watched = [];
+        const watch = item => {
+            if (item instanceof Image) {
+                const note = () => asked.push(String(item.source));
+                item.sourceChanged.connect(note);
+                watched.push([item, note]);
+            }
+            for (const child of item.children)
+                watch(child);
+        };
+        watch(pane);
+        compare(watched.length, 2);
+        const online = { path: "/c.mov", kind: "picture", name: "c.mov", icon: "x", detailed: true, online: true,
+            details: [["Type", "MOV file"], ["Status", "Not downloaded"]] };
+        const others = [{ path: "/b.jpg", kind: "picture", name: "b.jpg" },
+            { path: "/b.mp3", kind: "picture", detailed: true, cover: true },
+            { path: "/b.app", kind: "picture", detailed: true },
+            { path: "/b.svg", kind: "text", text: "<svg/>", picture: true },
+            { path: "/b.txt", kind: "text", text: "b" }, {}];
+        for (const other of others) {
+            pane.show(other);
+            pane.show(online);
+            verify(pane.showsDetails);
+            shown.length = 0;
+            collect(pane);
+            compare(shown, ["x", "c.mov", "Type", "MOV file", "Status", "Not downloaded"]);
+            pane.show(Object.assign({}, online, { path: "/c2.mov" }));
+        }
+        pane.show(others[0]);
+        verify(asked.some(source => source.includes("b.jpg")) && asked.some(source => source.includes("b.mp3")));
+        compare(asked.filter(source => /c2?\.mov/.test(source)), []);
+        for (const [item, note] of watched)
+            item.sourceChanged.disconnect(note);
         // Why there's none, or that there's none.
         pane.show({ path: "/locked", kind: "none", message: "Can't read it: Permission denied" });
         compare(pane.note, "Can't read it: Permission denied");

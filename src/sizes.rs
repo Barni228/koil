@@ -19,11 +19,13 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use crate::cloud;
+
 /// What's known of the size of a dir: everything in it, as `Measure` says,
 /// but what's on another device (a disk mounted in it, as `du -x`) or on
 /// macOS's data volume (see `is_data_volume`), and a file with hard links in
 /// it once (as `du`: Cargo links its builds). A link is counted itself, not
-/// followed.
+/// followed. A folder that isn't downloaded is left out (see cloud.rs).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DirSize {
     /// The bytes counted so far.
@@ -313,9 +315,13 @@ impl Sizes {
         let max = thread::available_parallelism().map_or(4, |n| n.get().clamp(2, 8));
         while state.threads < max && !state.turns.is_empty() {
             let shared = self.shared.clone();
+            let counts = move || {
+                cloud::never_download();
+                count(&shared);
+            };
             match thread::Builder::new()
                 .name("dir sizes".into())
-                .spawn(move || count(&shared))
+                .spawn(counts)
             {
                 Ok(_) => state.threads += 1,
                 Err(_) => break,
