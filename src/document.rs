@@ -177,11 +177,18 @@ pub mod qobject {
         /// How the file `path` changed on disk since Koil last read or wrote
         /// it, as its size and the time it was modified tell: "changed",
         /// "gone", or "" if it didn't (or Koil read or wrote another one
-        /// since). The scratchpad's file (see `write_scratchpad`) is told
-        /// apart, so writing it doesn't hide a change to the file kept under
-        /// the scratchpad. Each change is told once.
+        /// since), or the user was told of it (see `change_told`). The
+        /// scratchpad's file (see `write_scratchpad`) is told apart, so
+        /// writing it doesn't hide a change to the file kept under the
+        /// scratchpad.
         #[qinvokable]
-        fn file_change(self: Pin<&mut Document>, path: &QString) -> QString;
+        fn file_change(self: &Document, path: &QString) -> QString;
+
+        /// The user is told how the file `path` changed on disk (see
+        /// `file_change`), which is told once: with `kept`, they keep their
+        /// text over what's there now, so `save_file` may write over it.
+        #[qinvokable]
+        fn change_told(self: Pin<&mut Document>, path: &QString, kept: bool);
 
         /// Has `folder_requested` emitted from now on, here rather than by
         /// another window's Document; call it before the app runs, so the
@@ -209,9 +216,18 @@ pub mod qobject {
         fn change_command(self: Pin<&mut Document>, remove: bool);
 
         /// Writes `text` to the file `path`, stored as the file opened last
-        /// was; or else emits `failed`.
+        /// was, and returns "saved"; or "failed", once `failed` is emitted;
+        /// or without `force`, "changed", writing nothing, if something else
+        /// changed it on disk since Koil last read or wrote it (as
+        /// `file_change` tells, whether or not the user was told), which
+        /// would be lost. One that's gone is made again.
         #[qinvokable]
-        fn save_file(self: Pin<&mut Document>, path: &QString, text: &QString) -> bool;
+        fn save_file(
+            self: Pin<&mut Document>,
+            path: &QString,
+            text: &QString,
+            force: bool,
+        ) -> QString;
 
         /// Writes `text`, which wasn't read from a file (the scratchpad's),
         /// to the file `path` as UTF-8; or else emits `failed`.
@@ -304,11 +320,10 @@ pub mod qobject {
 pub struct DocumentRust {
     /// How the file opened last was stored.
     encoding: Encoding,
-    /// The file Koil read or wrote last, as it was then (none if it wasn't
-    /// there), which `file_change` tells changes from, and the
-    /// scratchpad's file as it was written last.
-    known: Option<(PathBuf, Option<Stamp>)>,
-    scratch_known: Option<(PathBuf, Option<Stamp>)>,
+    /// The file Koil read or wrote last, which `file_change` tells changes
+    /// of, and the scratchpad's file.
+    known: Known,
+    scratch_known: Known,
     /// Watches the file shown, for `file_changed`.
     watcher: Option<FileWatcher>,
     /// For what shell commands are given that isn't on disk, and how many
@@ -334,6 +349,68 @@ impl DocumentRust {
     /// The scratchpad's file (see `Document::write_scratchpad`).
     fn scratchpad_file(&mut self) -> io::Result<PathBuf> {
         Ok(self.temp_dir.path()?.join(SCRATCHPAD))
+    }
+}
+
+/// A file as Koil read or wrote it last, which tells when something else
+/// changed it on disk since.
+#[derive(Debug, Default)]
+struct Known {
+    /// Which it is, and how it was then (None if it wasn't there), or how it
+    /// was when the user chose to keep their text over it. None before any.
+    file: Option<(PathBuf, Option<Stamp>)>,
+    /// How it was when the user was told that it changed, if they were (see
+    /// [`Known::tell`]).
+    told: Option<Option<Stamp>>,
+}
+
+impl Known {
+    /// Koil read or wrote the file `path`, which is as `stamp` says.
+    fn set(&mut self, path: PathBuf, stamp: Option<Stamp>) {
+        self.file = Some((path, stamp));
+        self.told = None;
+    }
+
+    /// How the file `path` is on disk now (None if it's gone), if that isn't
+    /// how Koil knows it. None for another file.
+    fn changed(&self, path: &Path) -> Option<Option<Stamp>> {
+        let (file, was) = self.file.as_ref()?;
+        let now = (file == path).then(|| Stamp::of(path))?;
+        (now != *was).then_some(now)
+    }
+
+    /// [`Known::changed`], if the user wasn't told of that yet.
+    fn news(&self, path: &Path) -> Option<Option<Stamp>> {
+        (self.changed(path)).filter(|now| self.told.as_ref() != Some(now))
+    }
+
+    /// The user is told how the file `path` changed, and with `kept`, they
+    /// keep their text over what's there now.
+    fn tell(&mut self, path: &Path, kept: bool) {
+        match self.changed(path) {
+            Some(now) if kept => self.set(path.to_path_buf(), now),
+            Some(now) => self.told = Some(now),
+            None => {}
+        }
+    }
+
+    /// Writes `bytes` to the file `path` (see save.rs), unless something
+    /// else changed it since, which would be lost: then false, and nothing
+    /// is written, but with `force` it is.
+    fn save(&mut self, path: &Path, bytes: &[u8], force: bool) -> io::Result<bool> {
+        let changed = self.changed(path);
+        // Gone, there's nothing to lose.
+        if !force && changed.flatten().is_some() {
+            return Ok(false);
+        }
+        let saved = save::write(path, bytes);
+        // One that fails may have written what was there back (see save.rs),
+        // which is no change of another's.
+        let same = self.file.as_ref().is_some_and(|(file, _)| file == path) && changed.is_none();
+        if saved.is_ok() || same {
+            self.set(path.to_path_buf(), Stamp::of(path));
+        }
+        saved.map(|()| true)
     }
 }
 
@@ -410,7 +487,7 @@ impl qobject::Document {
             Ok((text, encoding)) => {
                 let mut rust = self.as_mut().rust_mut();
                 rust.encoding = encoding;
-                rust.known = Some((file, stamp));
+                rust.known.set(file, stamp);
                 // Not kept while QML shows it: a long file's is a gigabyte.
                 let shown = QString::from(text.as_str());
                 drop(text);
@@ -439,7 +516,7 @@ impl qobject::Document {
                 let mut rust = self.as_mut().rust_mut();
                 // Save As writes a file's text as it was stored.
                 rust.encoding = encoding;
-                rust.known = Some((file, stamp));
+                rust.known.set(file, stamp);
                 to_json(&view)
             }
             Err(error) => to_json(&json!({ "error": error })),
@@ -588,28 +665,23 @@ impl qobject::Document {
         }
     }
 
-    fn file_change(self: Pin<&mut Self>, path: &QString) -> QString {
+    fn file_change(&self, path: &QString) -> QString {
+        let path = PathBuf::from(path.to_string());
+        let news = [&self.scratch_known, &self.known]
+            .into_iter()
+            .find_map(|known| known.news(&path));
+        QString::from(match news {
+            Some(Some(_)) => "changed",
+            Some(None) => "gone",
+            None => "",
+        })
+    }
+
+    fn change_told(self: Pin<&mut Self>, path: &QString, kept: bool) {
         let path = PathBuf::from(path.to_string());
         let mut rust = self.rust_mut();
-        let rust = &mut *rust;
-        let scratch = rust
-            .scratch_known
-            .as_ref()
-            .is_some_and(|(file, _)| *file == path);
-        let known = if scratch {
-            &mut rust.scratch_known
-        } else {
-            &mut rust.known
-        };
-        let Some((known, was)) = known else {
-            return QString::default();
-        };
-        let now = Stamp::of(&path);
-        if *known != path || now == *was {
-            return QString::default();
-        }
-        *was = now;
-        QString::from(if now.is_some() { "changed" } else { "gone" })
+        rust.known.tell(&path, kept);
+        rust.scratch_known.tell(&path, kept);
     }
 
     fn watch_finder_service(self: Pin<&mut Self>) {
@@ -639,13 +711,17 @@ impl qobject::Document {
         });
     }
 
-    fn save_file(self: Pin<&mut Self>, path: &QString, text: &QString) -> bool {
+    fn save_file(self: Pin<&mut Self>, path: &QString, text: &QString, force: bool) -> QString {
         let encoding = self.encoding;
-        self.write(path, &text.to_string(), encoding)
+        QString::from(match self.write(path, &text.to_string(), encoding, force) {
+            Some(true) => "saved",
+            Some(false) => "changed",
+            None => "failed",
+        })
     }
 
     fn save_new_file(self: Pin<&mut Self>, path: &QString, text: &QString) -> bool {
-        self.write(path, &text.to_string(), Encoding::Utf8)
+        self.write(path, &text.to_string(), Encoding::Utf8, true) == Some(true)
     }
 
     fn read_text(&self, path: &QString) -> QString {
@@ -677,7 +753,7 @@ impl qobject::Document {
             .and_then(|path| std::fs::write(&path, encode(&text, Encoding::Utf8)).map(|()| path));
         match written {
             Ok(path) => {
-                rust.scratch_known = Some((path.clone(), Stamp::of(&path)));
+                rust.scratch_known.set(path.clone(), Stamp::of(&path));
                 path_string(&path)
             }
             Err(err) => {
@@ -698,21 +774,29 @@ impl qobject::Document {
         QString::from(text)
     }
 
-    /// Writes `text` to the file `path`, stored as `encoding` says; or else
-    /// emits `failed`.
-    fn write(mut self: Pin<&mut Self>, path: &QString, text: &str, encoding: Encoding) -> bool {
+    /// Writes `text` to the file `path`, stored as `encoding` says, and
+    /// returns whether it did (see `Known::save`); or else None, once it
+    /// emitted `failed`.
+    fn write(
+        mut self: Pin<&mut Self>,
+        path: &QString,
+        text: &str,
+        encoding: Encoding,
+        force: bool,
+    ) -> Option<bool> {
         let path = path.to_string();
-        match save::write(Path::new(&path), &encode(text, encoding)) {
-            Ok(()) => {
-                web::disk_changed();
-                let path = PathBuf::from(path);
-                let stamp = Stamp::of(&path);
-                self.as_mut().rust_mut().known = Some((path, stamp));
-                true
+        let bytes = encode(text, encoding);
+        let saved = (self.as_mut().rust_mut().known).save(Path::new(&path), &bytes, force);
+        match saved {
+            Ok(saved) => {
+                if saved {
+                    web::disk_changed();
+                }
+                Some(saved)
             }
             Err(err) => {
                 self.failed(QString::from(cannot("save", &path, &err).as_str()));
-                false
+                None
             }
         }
     }
@@ -1083,6 +1167,78 @@ mod tests {
             read_small(path),
             Err("Can't open `shortcuts.json`: it's over 1 MB".to_string())
         );
+    }
+
+    /// A save never loses what something else wrote, unless it's forced, or
+    /// the user keeps theirs over it.
+    #[test]
+    fn test_changed_on_disk() {
+        let temp = tempfile::tempdir().unwrap();
+        let (path, other) = (temp.path().join("a"), temp.path().join("b"));
+        let on_disk = || std::fs::read_to_string(&path).unwrap();
+        let changed = |known: &Known| known.changed(&path).is_some();
+        std::fs::write(&path, "read").unwrap();
+        let mut known = Known::default();
+        // Not read yet, it's none of its business.
+        assert!(!changed(&known) && known.news(&path).is_none());
+        known.set(path.clone(), Stamp::of(&path));
+        assert!(!changed(&known));
+        assert!(known.save(&path, b"mine", false).unwrap());
+        // Its own saves aren't changes.
+        assert!(!changed(&known));
+
+        std::fs::write(&path, "another's").unwrap();
+        assert!(known.news(&path).is_some());
+        assert!(!known.save(&path, b"mine", false).unwrap());
+        assert_eq!(on_disk(), "another's");
+        // Told once, but a save still asks.
+        known.tell(&path, false);
+        assert!(known.news(&path).is_none());
+        assert!(!known.save(&path, b"mine", false).unwrap());
+        assert_eq!(on_disk(), "another's");
+        // Changed again, it's told again.
+        std::fs::write(&path, "another's, again").unwrap();
+        assert!(known.news(&path).is_some());
+        assert!(!known.save(&path, b"mine", false).unwrap());
+        // Another file isn't it.
+        assert!(known.news(&other).is_none());
+        known.tell(&other, true);
+        assert!(known.news(&path).is_some());
+        // Forced, and then it's Koil's.
+        assert!(known.save(&path, b"mine!", true).unwrap());
+        assert_eq!(on_disk(), "mine!");
+        assert!(!changed(&known));
+
+        // Kept, it's written over what was there then, but nothing later.
+        std::fs::write(&path, "one more").unwrap();
+        known.tell(&path, true);
+        assert!(!changed(&known));
+        std::fs::write(&path, "and one more").unwrap();
+        assert!(!known.save(&path, b"mine", false).unwrap());
+        known.tell(&path, true);
+        assert!(known.save(&path, b"mine", false).unwrap());
+        assert_eq!(on_disk(), "mine");
+
+        // Gone, it's told, and made again.
+        std::fs::remove_file(&path).unwrap();
+        assert_eq!(known.news(&path), Some(None));
+        known.tell(&path, false);
+        assert!(known.news(&path).is_none());
+        assert!(known.save(&path, b"back", false).unwrap());
+        assert_eq!(on_disk(), "back");
+        // One that fails changes nothing of what's known: not which file it
+        // is, nor that another changed it.
+        let gone = temp.path().join("gone/a");
+        assert!(known.save(&gone, b"mine", true).is_err());
+        assert!(!changed(&known) && known.changed(&gone).is_none());
+        std::fs::write(&path, "another's").unwrap();
+        assert!(known.save(&gone, b"mine", true).is_err());
+        assert!(changed(&known));
+        known.tell(&path, true);
+        // As Save As does, to any other file.
+        std::fs::write(&other, "there").unwrap();
+        assert!(known.save(&other, b"mine", false).unwrap());
+        assert!(known.news(&path).is_none());
     }
 
     #[test]

@@ -289,8 +289,9 @@ QtObject {
 
     signal fontFamiliesNeeded
     // `confirm` (ZZ): if writing asks first (Koil's apply), No quits
-    // without writing.
-    signal writeRequested(bool quit, bool confirm)
+    // without writing. `force` (:w!, :wq!, :x!): it's written also if
+    // something else changed the file on disk, rather than asking.
+    signal writeRequested(bool quit, bool confirm, bool force)
     // `confirm` (:confirm q): ask whether to save unsaved changes instead
     // of failing. `all` (:qa, :qa!): quit everything, not just what's shown.
     signal quitRequested(bool force, bool confirm, bool all)
@@ -2598,7 +2599,7 @@ QtObject {
             if (commandWindow)
                 showError(commandWindowRefused);
             else
-                outside(() => writeRequested(true, true));
+                outside(() => writeRequested(true, true, false));
             break;
         case "ZQ":
             // :q! there closes the command-line window.
@@ -7439,9 +7440,10 @@ QtObject {
     // Koil's keys, are refused in the command-line window.
     function exCommands() {
         return [
-            { names: /^w(?:rite)?$/, full: ["write"], leaves: true, run: () => outside(() => writeRequested(false, false)) },
+            { names: /^w(?:rite)?!?$/, full: ["write"], leaves: true,
+                run: (arg, name) => outside(() => writeRequested(false, false, name.endsWith("!"))) },
             { names: /^(?:wq!?|x!?|xit|exit)$/, full: ["wq", "xit", "exit"], leaves: true,
-                run: () => outside(() => writeRequested(true, false)) },
+                run: (arg, name) => outside(() => writeRequested(true, false, name.endsWith("!"))) },
             { names: /^q(?:a|uit|all)?$/, full: ["quit", "qall"], leaves: true,
                 run: (arg, name, confirm) => outside(() => quitRequested(false, !!confirm, name.startsWith("qa"))) },
             { names: /^q(?:a|uit|all)?!$/, leaves: true,

@@ -288,8 +288,8 @@ function sections(help) {
         },
         {
             title: "Commands",
-            tags: ["commands", "command", "ex", "w", "write", "quit", "wq", "x", "confirm", "conf", "noh",
-                "nohlsearch", "help", "h", "history", "e", "edit", "e!", "edit!", "reload", "favorite", "favorites",
+            tags: ["commands", "command", "ex", "w", "write", "w!", "write!", "quit", "wq", "wq!", "x", "x!",
+                "confirm", "conf", "noh", "nohlsearch", "help", "h", "history", "e", "edit", "e!", "edit!", "reload", "favorite", "favorites",
                 "bookmark", "bookmarks", "norm", "normal", "norm!", "normal!", "-c", "startup", "sav", "saveas",
                 "sav!", "saveas!", "save as", "cmdline-completion", "c_<tab>", "wildmenu"],
             rows: [
@@ -301,7 +301,9 @@ function sections(help) {
                     + "brings back). In the listing: update, then read the dir again, for what changed "
                     + "there that Koil wasn't told. A file that changes on disk is read again "
                     + "by itself, as a change `u` takes back, and if you changed it too, Koil asks first."],
-                ["`:w`", "Save (in the listing: update, as `" + cmdKey + "S`; `Space Space` applies)."],
+                ["`:w`  `:w!`", "Save (in the listing: update, as `" + cmdKey + "S`; `Space Space` applies). If "
+                    + "something else changed the file on disk since Koil read it, Koil asks first; `:w!` "
+                    + "saves over it without asking, as do `:wq!` and `:x!`."],
                 ["`:sav path`", "Save as another file, from the open dir (`~` is the home dir), and show it in "
                     + "its place, as File > Save As…: not over a file, but with `:sav! path`."],
                 ["`:wq`  `:x`", "Save and quit (in the listing: update and quit, as `:q`)."],

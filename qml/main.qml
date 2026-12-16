@@ -212,9 +212,6 @@ ApplicationWindow {
     // While :e reads the file again (see reloadFile): what the status line
     // then says (none if ""), else null.
     property var reloading: null
-    // How the file shown changed on disk, still to be dealt with (see
-    // checkFile): "changed", "gone", or "".
-    property string fileChange: ""
     // Whether a quit command closes the window (see closeWindow), rather
     // than its close button or Cmd+Q.
     property bool closedByCommand: false
@@ -451,7 +448,6 @@ ApplicationWindow {
     }
     // The file shown is watched for changes on disk (see checkFile).
     onFilePathChanged: {
-        fileChange = "";
         doc.watchFile(filePath);
         Qt.callLater(followCursor);
     }
@@ -2297,10 +2293,12 @@ ApplicationWindow {
     // `!echo hi >> %` writes it), or the file's (see checkFile), as a change
     // `u` takes back, before a macro that ran it goes on.
     function afterShell(path) {
-        if (!scratchpad)
+        if (!scratchpad) {
             checkFile(true);
-        else if (doc.fileChange(path) === "changed")
+        } else if (doc.fileChange(path) === "changed") {
+            doc.changeTold(path, true);
             vim.replaceTextKeeping(doc.readScratchpad());
+        }
         // What it shows of its entries, which the command may have changed
         // (a chmod).
         updateScratchLooks(true);
@@ -2314,22 +2312,17 @@ ApplicationWindow {
     // at once, so a macro that ran it goes on with what it made. Gone, it
     // has unsaved changes: its text isn't on disk.
     function checkFile(now) {
-        if (listing || scratchpad || !filePath) {
-            fileChange = "";
-            return;
-        }
-        fileChange = doc.fileChange(filePath) || fileChange;
-        if (!fileChange)
+        const change = listing || scratchpad || !filePath ? "" : doc.fileChange(filePath);
+        if (!change)
             return;
         const busy = boxOpen || vim.running || vim.inserting || vim.isVisual || vim.commandLine !== "";
         // Not while Koil waits (see Koil.waiting): it may ask. Nor in the
         // command-line window, whose text it would replace (vim's).
-        if (koil.waiting || activeView === commandView || busy && !(now && (fileChange === "gone" || !modified))) {
+        if (koil.waiting || activeView === commandView || busy && !(now && (change === "gone" || !modified))) {
             fileTimer.start();
             return;
         }
-        const change = fileChange;
-        fileChange = "";
+        doc.changeTold(filePath, false);
         if (change === "gone") {
             // A zip's text isn't the user's, to save.
             if (!zip)
@@ -2339,8 +2332,9 @@ ApplicationWindow {
         } else if (!modified) {
             reloadFile(now ? "" : "“" + fileName + "” changed on disk");
         } else {
+            // Theirs kept, a save doesn't ask too (see saveText).
             confirmDialog.ask("“" + fileName + "” changed on disk. Read it again, in place of your changes? `u` brings them back.",
-                "", () => reloadFile(), null, null, { yes: "Reload", no: "Keep Mine" });
+                "", () => reloadFile(), null, () => doc.changeTold(filePath, true), { yes: "Reload", no: "Keep Mine" });
         }
     }
 
@@ -3270,10 +3264,8 @@ ApplicationWindow {
             return;
         }
         const path = kept ? kept.path : filePath;
-        confirmDialog.ask("Save changes to “" + path.split(/[\\/]/).pop() + "”?", "", () => {
-            const text = kept ? kept.text : editorView.textArea.latest.text;
-            if (!doc.saveFile(path, text))
-                return;
+        const text = kept ? kept.text : editorView.textArea.latest.text;
+        confirmDialog.ask("Save changes to “" + path.split(/[\\/]/).pop() + "”?", "", () => saveText(path, text, false, () => {
             // Saved, even if what's opened next can't be.
             if (kept) {
                 kept.unedited = { text: text, hidden: null };
@@ -3282,7 +3274,7 @@ ApplicationWindow {
                 markUnedited();
             }
             open();
-        }, open, null, { yes: "Save", no: "Don't Save" });
+        }), open, null, { yes: "Save", no: "Don't Save" });
     }
 
     // Opens a file or dir dropped on the window, as File > Open or Open
@@ -3374,12 +3366,42 @@ ApplicationWindow {
             vim.showError(error);
     }
 
-    // Saves the file (vim's E32 if there's none: nothing is shown), then
-    // quits if `quit` is set and the save worked (see quitApp, which `orQuit` is
-    // passed to). Nothing is written in the listing, whose changes only
-    // Space Space and Space a apply (:w updates, as Cmd+S does), nor in the
-    // scratchpad: there :wq and ZZ quit as :q and :confirm q do.
-    function save(quit, orQuit) {
+    // Writes `text` to the file `path` (the one shown, or the one the
+    // scratchpad keeps), and once it has, runs `saved`. If something else
+    // changed the file on disk since Koil read or wrote it, or the user kept
+    // theirs (see checkFile), that would be lost, as Koil may not have told
+    // them (it doesn't while they type), so it asks first, as vim does,
+    // unless `force` is set (:w!): the file shown can be read again instead,
+    // and Cancel writes nothing, and the next save asks again. A run (a
+    // macro, -c) fails rather than go on typing behind a question.
+    function saveText(path, text, force, saved) {
+        const result = doc.saveFile(path, text, force);
+        if (result === "saved")
+            saved();
+        if (result !== "changed")
+            return;
+        const name = "“" + path.split(/[\\/]/).pop() + "”";
+        if (vim.running) {
+            vim.showError(name + " changed on disk since Koil read it (add ! to save over it)");
+            return;
+        }
+        // By this question, not checkFile's too.
+        doc.changeTold(path, false);
+        const shown = path === filePath;
+        confirmDialog.ask(name + " changed on disk since Koil read it. Overwrite it?"
+            + (shown ? " Reload reads it again instead, and `u` brings your changes back." : ""),
+            "", () => saveText(path, text, true, saved), shown ? () => reloadFile() : null, null,
+            { yes: "Overwrite", no: "Reload", cancel: true });
+    }
+
+    // Saves the file (vim's E32 if there's none: nothing is shown), also
+    // over what something else wrote there if `force` (:w!, see saveText),
+    // then quits if `quit` is set and the save worked (see quitApp, which
+    // `orQuit` is passed to). Nothing is written in the listing, whose
+    // changes only Space Space and Space a apply (:w updates, as Cmd+S
+    // does), nor in the scratchpad: there :wq and ZZ quit as :q and
+    // :confirm q do.
+    function save(quit, orQuit, force) {
         if (listing || scratchpad) {
             if (quit)
                 quitCommand(false, orQuit, false);
@@ -3400,11 +3422,11 @@ ApplicationWindow {
                 vim.showError("Koil can't change what's in a zip" + (zip.dir ? "" : ": `:sav` saves this file elsewhere"));
             return;
         }
-        if (doc.saveFile(filePath, editorView.textArea.latest.text)) {
+        saveText(filePath, editorView.textArea.latest.text, force === true, () => {
             markUnedited();
             if (quit)
                 quitApp(orQuit);
-        }
+        });
     }
 
     // With the autoSave setting, saves the file shown if it has unsaved
@@ -3415,7 +3437,8 @@ ApplicationWindow {
     // what's on disk would be read otherwise. Not while a box
     // has the keys (a question may be about the file, a :s's preview isn't
     // the user's text yet) or Koil waits, nor if the file changed on disk
-    // since (checkFile asks about that first, and saving would lose it),
+    // since (checkFile asks about that first, and saving would lose it: see
+    // Document.saveFile),
     // or it's gone from disk: only :w, or a Save asked for, makes it
     // again, as an app may have moved it. The listing is only saved by
     // applying it, and the scratchpad never is. Whatever isn't saved here
@@ -3423,13 +3446,12 @@ ApplicationWindow {
     function autoSaveFile() {
         if (!autoSave || listing || scratchpad || !filePath || !modified || boxOpen || koil.waiting)
             return;
-        fileChange = doc.fileChange(filePath) || fileChange;
-        if (fileChange) {
+        if (doc.fileChange(filePath)) {
             if (!fileTimer.running)
                 fileTimer.start();
             return;
         }
-        if (doc.isFile(filePath) && doc.saveFile(filePath, editorView.textArea.latest.text))
+        if (doc.isFile(filePath) && doc.saveFile(filePath, editorView.textArea.latest.text, false) === "saved")
             markUnedited();
     }
 
@@ -3458,14 +3480,16 @@ ApplicationWindow {
 
     // Saves what's shown to the file `path` and shows that in its place, as
     // Save As does: in the scratchpad, saveScratch; else over a file
-    // applying copies, once the copies are made.
+    // applying copies, once the copies are made. Whoever asks for it knows
+    // that it's over another, if there's one (the dialog asked, or :sav!),
+    // so this doesn't ask, as :w does (see saveText).
     function saveTo(path) {
         if (scratchpad) {
             askToSave(() => saveScratch(path));
             return;
         }
         copyFirst(path, () => {
-            if (doc.saveFile(path, editorView.textArea.latest.text)) {
+            if (doc.saveFile(path, editorView.textArea.latest.text, true) === "saved") {
                 // A file of a zip's is now one on disk, whose dir `-` lists.
                 if (zip) {
                     zip = null;
@@ -4169,7 +4193,7 @@ ApplicationWindow {
         helpTopics: help.topics
 
         onFontFamiliesNeeded: root.loadFontFamilies()
-        onWriteRequested: (quit, confirm) => root.save(quit, confirm)
+        onWriteRequested: (quit, confirm, force) => root.save(quit, confirm, force)
         onQuitRequested: (force, confirm, all) => root.quitCommand(force, confirm, all)
         onKeyCommand: (name, count, arg) => root.runKeyCommand(name, count, arg)
         onLinkRequested: (at, text, external) => root.openLink(at, text, external)

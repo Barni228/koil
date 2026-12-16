@@ -120,8 +120,9 @@
   watches the file shown (`filePath`) through its dir, as an app may save
   one by renaming another over it, and `fileChanged` has `fileTimer`
   check it 100 ms later: `Document.fileChange` compares its size and the
-  time it was modified with what Koil last read or wrote (`Stamp`), so
-  Koil's own saves aren't changes, and tells each change once. A file
+  time it was modified with what Koil last read or wrote (`Known`, with
+  its `Stamp`), so Koil's own saves aren't changes, until the user is told
+  (`changeTold`), so each change is told once. A file
   without unsaved changes is read again as `:e` reads it (`reloadFile`:
   one change `u` takes back, after which it's modified, as its text
   isn't the disk's), and the status line says it changed on disk; with
@@ -135,6 +136,23 @@
   a shell command (`afterShell`, through `endWait`'s `done`), so a macro
   that ran `!echo hi >> %` goes on with what it wrote, and one `u` takes
   that back; unsaved changes are asked about once it's done.
+- **Saving over a change** (`saveText` in main.qml): as that waits while
+  the user types, a quick `Esc :w` came first, and wrote over what
+  something else had written, without a word. So `Document.saveFile` itself
+  refuses a file that changed since ("changed", `Known::save`), whoever
+  asks and whether or not the user was told, unless it's forced, and then
+  Koil asks, as vim does: Overwrite, Reload (as the question above does,
+  `u` bringing the user's back; only for the file shown) or Cancel, which
+  leaves both, and the next save asks again (not `checkFile`, as the user
+  was told). Keep Mine in the question above is an answer already, so a
+  save after it doesn't ask, unless the file changed again. `:w`, Cmd+S,
+  `Space Space`, `:wq`, `:x`, `ZZ`, and Save in the question on leaving a
+  file (also one kept under the scratchpad) go through it. `:w!`, `:wq!`
+  and `:x!` don't ask (vim's `writeRequested`, `force`). In a run (a
+  macro, `-c`) it fails instead, which stops the run, as its next keys
+  would go on behind the question. `:sav` is refused over any file (E13),
+  and `:sav!` and the Save As dialog, which asked, are forced. A file
+  that's gone is made again unasked, as there's nothing to lose.
 - **Autosave** (`:set autosave`, `as`, which the Autosave setting and
   `:settings autosave` save, off at first; `root.autoSave` follows
   `vim.autoSave`): a file is saved as `:w` saves it (`autoSaveFile`), a
@@ -168,9 +186,9 @@
   it on saves what's unsaved a second later. A box with the keys holds
   it back everywhere (a question may be about the file, and a `:s`'s
   preview isn't the user's text), and so does a change on disk Koil
-  hasn't dealt with (`fileChange`, which it reads first, as
-  `checkFile` does, and then has `fileTimer` ask about: saving would
-  write over it), and a file gone from disk isn't made again (an app
+  hasn't dealt with (`fileChange`, which it has `fileTimer` ask about;
+  and `saveFile` refuses to write over one the user was told of and
+  didn't answer, see Saving over a change), and a file gone from disk isn't made again (an app
   may have moved it away), until `:w` (or Save, asked) does: what isn't
   saved is asked about as without the setting. A save that fails says
   why in the status line, as `:w`'s does, and is tried again after the
@@ -190,7 +208,7 @@
   and all, but what autosave saves first, cursor, undo history, view and
   `openedFrom`), and `_` or `-` gives it back (`backToFile`), then reads
   what changed on disk meanwhile (`checkFile`), as it wasn't watched: so
-  the scratchpad's own file (see Shell commands) has a stamp of its own
+  the scratchpad's own file (see Shell commands) has a `Known` of its own
   in Document (`scratch_known`), as writing it made `fileChange` forget
   the file's.
   Anything else shown from the scratchpad asks about the file's unsaved

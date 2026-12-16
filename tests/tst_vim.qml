@@ -2218,7 +2218,7 @@ TestCase {
     }
 
     // What the quit commands ask for: quitRequested's force, confirm and
-    // all, and writeRequested's quit and confirm.
+    // all, and writeRequested's quit, confirm and force.
     function test_quitCommands() {
         load("a");
         quits.clear();
@@ -2226,7 +2226,16 @@ TestCase {
         keys(":q<CR>:qa<CR>:q!<CR>ZQ:qa!<CR>:conf q<CR>");
         compare(quits.signalArguments.map(a => [a[0], a[1], a[2]]), [[false, false, false], [false, false, true], [true, false, false], [true, false, false], [true, false, true], [false, true, false]]);
         keys(":w<CR>:wq<CR>ZZ");
-        compare(writes.signalArguments.map(a => [a[0], a[1]]), [[false, false], [true, false], [true, true]]);
+        compare(writes.signalArguments.map(a => [a[0], a[1], a[2]]), [[false, false, false], [true, false, false], [true, true, false]]);
+        // Over what something else wrote there, unasked.
+        writes.clear();
+        keys(":w!<CR>:write!<CR>:wq!<CR>:x!<CR>:x<CR>");
+        compare(writes.signalArguments.map(a => [a[0], a[1], a[2]]), [[false, false, true], [false, false, true], [true, false, true], [true, false, true], [true, false, false]]);
+        // Not from a name it isn't.
+        writes.clear();
+        keys(":w!!<CR>");
+        compare(writes.count, 0);
+        compare(vim.message, "E492: Not an editor command: w!!");
     }
 
     // :e asks Koil to open a path as written (spaces and quotes too), or
@@ -2977,7 +2986,7 @@ TestCase {
     function test_exCommandNames() {
         load("a");
         editCommands.clear();
-        for (const c of ["w foo", "q x", "noh x", "e!foo", "se!", "h:s", "write!"]) {
+        for (const c of ["w foo", "w! foo", "q x", "noh x", "e!foo", "se!", "h:s", "noh!"]) {
             keys(":" + c + "<CR>");
             compare(vim.message, "E492: Not an editor command: " + c);
         }

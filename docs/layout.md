@@ -109,7 +109,8 @@
   recent folders (`visited`, `recentFolders`, `recentMatches`,
   `forgetFolders`; see Recent folders).
 - `src/document.rs`: `Document` (QML element): reading and writing files,
-  watching the one shown (`watchFile`, see Files changed on disk), the
+  watching the one shown (`watchFile`, see Files changed on disk) and
+  telling what else changed it (`Known`), the
   scratchpad's file (`writeScratchpad`, see Shell commands), the files
   of shortcuts exported and imported (`writeText`, `readText`, apart from
   the file shown), the command line, and installing the `koil` command
