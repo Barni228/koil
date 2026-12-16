@@ -1603,9 +1603,18 @@ fn copies(koil: &Koil, entries: &[Entry], these: &[&Entry]) -> HashMap<PathBuf, 
     let Some(read) = with_entries(koil, entries) else {
         return HashMap::new();
     };
-    (moved.into_iter())
-        .filter_map(|path| Some((read.copied_from(&path)?, path)))
-        .map(|(from, path)| (path, from))
+    if let [path] = &moved[..] {
+        let from = read.copied_from(path);
+        return from.map(|from| (path.clone(), from)).into_iter().collect();
+    }
+    // All at once, as `copied_from` goes through every change for each (`%`
+    // on 2000 renamed lines took 9 s).
+    let moved: HashSet<PathBuf> = moved.into_iter().collect();
+    (read.changes().into_iter())
+        .filter_map(|change| match change.action {
+            Action::Copy(from, to) if moved.contains(&to) => Some((to, from)),
+            _ => None,
+        })
         .collect()
 }
 

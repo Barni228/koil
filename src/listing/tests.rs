@@ -907,6 +907,28 @@ fn test_paths_on_lines() {
     );
     assert_eq!(paths(&[(1, 1)]), Err("No entry on this line".into()));
     assert_eq!(paths(&[(7, 9)]), Err("No entries on these lines".into()));
+    // several renamed are each where they are on disk, but not the one
+    // among them that's a copy
+    let renamed = |copied: bool| {
+        edited(&rendered, |line, name| {
+            let moved = line.replace(name, &format!("new {name}"));
+            Some(match copied && name == "notes" {
+                true => format!("{line}\n{moved}"),
+                false => moved,
+            })
+        })
+    };
+    let all = &[(0, usize::MAX)];
+    let (moved, ids) = renamed(false);
+    assert_eq!(
+        paths_on_lines(&koil, &moved, &ids, all),
+        paths_on_lines(&koil, &rendered.text, &rendered.hidden, all)
+    );
+    let (moved, ids) = renamed(true);
+    assert_eq!(
+        paths_on_lines(&koil, &moved, &ids, all),
+        Err("“new notes” isn't on disk until the changes are applied".into())
+    );
     // marked lines, apart: not the new file and file.rs between them
     assert_eq!(
         paths(&[(0, 0), (4, 4)]),
