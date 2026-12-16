@@ -17,6 +17,18 @@ pub fn is_network(path: &Path) -> bool {
     share_of(path).is_some()
 }
 
+/// Whether one of `paths` is on another computer (see [`is_network`]).
+pub fn any_network<'a>(paths: impl IntoIterator<Item = &'a Path>) -> bool {
+    #[cfg(unix)]
+    {
+        // Asked once, as there can be a path for each dir with changes.
+        let mounts = mounts();
+        (paths.into_iter()).any(|path| mount_of_path(&mounts, path).is_some_and(|m| m.network))
+    }
+    #[cfg(not(unix))]
+    paths.into_iter().any(is_network)
+}
+
 /// The mount `path` is under: the longest it starts with.
 #[cfg(unix)]
 fn mount_of_path<'m>(mounts: &'m [Mount], path: &Path) -> Option<&'m Mount> {

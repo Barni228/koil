@@ -1,7 +1,8 @@
 //! What may take long, run on a thread of its own while the window keeps
 //! drawing: what the user waits for (see `run`), an apply, and reading a
 //! share's folder (see remote.rs), which can take minutes once its server is
-//! gone; and what they don't (see `Newest`), the preview pane's.
+//! gone; and what they don't (see `Newest`), the preview pane's and a
+//! share's problems.
 
 use std::collections::HashMap;
 use std::collections::hash_map::Entry;
@@ -37,7 +38,7 @@ impl Drop for Done {
 /// How long `run` waits for the work as Qt's thread waits for anything,
 /// without drawing: most of it is done by then, and no event comes in
 /// meanwhile (see `run`).
-const BLOCKS_FOR: Duration = Duration::from_millis(50);
+pub const BLOCKS_FOR: Duration = Duration::from_millis(50);
 
 /// Runs `job` on a thread of its own, and gives what it returns. It first
 /// waits for it a moment (`BLOCKS_FOR`), and then in an event loop of its
@@ -98,6 +99,26 @@ impl<L, const MOST: usize> Default for Newest<L, MOST> {
 }
 
 impl<L: Clone + Eq + Hash + Send + 'static, const MOST: usize> Newest<L, MOST> {
+    /// Runs `job` (see `run`), and waits for what it gives for `moment`, as
+    /// most are done by then; else `give` gets it, on the job's thread, unless
+    /// another took its place.
+    pub fn run_for<T: Send + 'static>(
+        &self,
+        moment: Duration,
+        lane: L,
+        job: impl FnOnce() -> T + Send + 'static,
+        give: impl FnOnce(T) + Send + 'static,
+    ) -> Option<T> {
+        // With no room in it, what's sent is either taken, or given back.
+        let (send, result) = mpsc::sync_channel(0);
+        self.run(lane, move || {
+            if let Err(mpsc::SendError(late)) = send.send(job()) {
+                give(late);
+            }
+        });
+        result.recv_timeout(moment).ok()
+    }
+
     /// Runs `job` in `lane`: now, or if `MOST` are running there, once one
     /// is done, unless another is asked for before, which takes its place.
     pub fn run(&self, lane: L, job: impl FnOnce() + Send + 'static) {
@@ -203,6 +224,40 @@ mod tests {
         let (again, _) = held("again", &started);
         newest.run("share", again);
         assert_eq!(next(&starts), "again");
+    }
+
+    /// What a job gives comes at once if it's soon done, else later, and
+    /// never twice, nor not at all.
+    #[test]
+    fn newest_waited_for() {
+        let newest = Newest::<(), 1>::default();
+        let (late, lates) = channel();
+        let run = |moment: u64, takes: u64, name: &'static str| {
+            let late = late.clone();
+            let job = move || {
+                thread::sleep(Duration::from_millis(takes));
+                name
+            };
+            let give = move |name| late.send(name).unwrap();
+            newest.run_for(Duration::from_millis(moment), (), job, give)
+        };
+        assert_eq!(run(10_000, 0, "soon"), Some("soon"));
+        assert_eq!(run(1, 200, "late"), None);
+        // Waits for the first to be done, and the one after it takes its
+        // place.
+        assert_eq!(run(1, 0, "dropped"), None);
+        assert_eq!(run(1, 0, "last"), None);
+        assert_eq!(next(&lates), "late");
+        assert_eq!(next(&lates), "last");
+        none(&lates);
+        // Whichever it is, as close as it gets.
+        for _ in 0..50 {
+            match run(5, 5, "either") {
+                Some(name) => assert_eq!(name, "either"),
+                None => assert_eq!(next(&lates), "either"),
+            }
+        }
+        none(&lates);
     }
 
     /// One that panics lets the next run.

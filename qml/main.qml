@@ -32,6 +32,9 @@ ApplicationWindow {
     // field (see Editor.problems).
     property var problems: []
     property var pathProblems: []
+    // Whether Koil is still looking for `problems`, on a share whose server
+    // is slow (see checkListing).
+    property bool checking: false
     // The editor vim edits: the listing's (or the file's), the path field,
     // or the command-line window (see activate).
     property Editor activeView: editorView
@@ -892,7 +895,7 @@ ApplicationWindow {
         showPath(r.path);
         pendingChanges = koil.hasChanges();
         markUnedited();
-        checkListing();
+        checkListing(true);
         updatePendingLines();
         updatePathSyntax(true);
         if (back)
@@ -1238,7 +1241,11 @@ ApplicationWindow {
         if (boxOpen || askingConflicts || vim.running || vim.mode !== "normal" || vim.pendingKeys || vim.commandLine
             || koil.waiting)
             return;
-        checkListing();
+        // Those of the text as it is now.
+        if (checkTimer.running)
+            checkListing();
+        if (checking)
+            return;
         // showListing keeps the view, as for gs, while sortedCounting is
         // set, and then clears it.
         if (pathView.textArea.text !== location || problems.some(p => p.severity === "error") || !updateListing())
@@ -1293,7 +1300,9 @@ ApplicationWindow {
         if (line === pathLine && !force)
             return;
         pathLine = line;
-        pathSyntax = listing ? JSON.parse(koil.pathSyntax(line)) : [];
+        // "" if a share is slow to say (see Koil.pathColored): as a dir's,
+        // until it does.
+        pathSyntax = listing ? JSON.parse(koil.pathSyntax(line) || "[]") : [];
     }
 
     // Finds the listing's lines whose entries applying would change, and
@@ -1308,9 +1317,27 @@ ApplicationWindow {
         executableLines = lines.executable;
     }
 
-    function checkListing() {
+    // Finds the listing's problems. On a share whose server takes a while to
+    // answer, they come later (see listingChecked), and until then those
+    // found last stay, but none of another listing's (`shown`: it was shown
+    // anew).
+    function checkListing(shown) {
         checkTimer.stop();
-        problems = listing ? JSON.parse(koil.check(editorView.textArea.text, JSON.stringify(editorView.hidden))) : [];
+        const found = listing ? koil.check(editorView.textArea.text, JSON.stringify(editorView.hidden)) : "[]";
+        checking = found === "";
+        if (!checking)
+            problems = JSON.parse(found);
+        else if (shown)
+            problems = [];
+    }
+
+    // The problems checkListing asked for last, which took a while to find.
+    // Edited since, they're of another text, and it's checked again in a
+    // moment.
+    function listingChecked(found) {
+        checking = false;
+        if (listing && !checkTimer.running)
+            problems = JSON.parse(found);
     }
 
     // Find and Replace (`replace`): in :help while it's open (its `/`),
@@ -3924,6 +3951,11 @@ ApplicationWindow {
                 syncTimer.start();
         }
         onPreviewRead: (path, preview) => root.previewRead(path, preview)
+        onChecked: problems => root.listingChecked(problems)
+        onPathColored: (line, syntax) => {
+            if (root.listing && line === root.pathLine)
+                root.pathSyntax = JSON.parse(syntax);
+        }
     }
 
     // Syncs the listing a moment after something changed on disk (once for
@@ -4031,7 +4063,9 @@ ApplicationWindow {
         id: checkTimer
 
         interval: 200
-        onTriggered: root.checkListing()
+        // Not while Koil waits (see Koil.waiting): the text may be of a
+        // listing it has left.
+        onTriggered: koil.waiting ? restart() : root.checkListing()
     }
 
     Vim {

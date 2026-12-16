@@ -9,7 +9,8 @@
   on a new file (`createFile`) updates, then asks to create it, listing the
   new dirs it's in (`Koil.createSteps`, koil-core's `Koil::create_steps`),
   and Yes creates them (`Koil.create`, `Koil::create_now`: an undo step like
-  an apply's, keeping the other changes) and opens it. The listing starts
+  an apply's, keeping the other changes; on the work's thread, as a copy
+  can be of a big folder, see Waiting) and opens it. The listing starts
   over first, as after an apply: undo mustn't bring back its line without
   its ID, which koil would read as new again. One that needs other changes
   (a new `a` where `a` is moved away, or in a renamed dir) isn't created,

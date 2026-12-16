@@ -67,6 +67,17 @@ pub mod qobject {
         #[qsignal]
         fn changed_on_disk(self: Pin<&mut Koil>);
 
+        /// The problems of the listing given to `check` last, which that
+        /// couldn't give at once, as it gives them, on the GUI thread.
+        #[qsignal]
+        fn checked(self: Pin<&mut Koil>, problems: QString);
+
+        /// The parts of the pattern in the path field `line`, given to
+        /// `path_syntax` last, which that couldn't give at once, as it gives
+        /// them, on the GUI thread.
+        #[qsignal]
+        fn path_colored(self: Pin<&mut Koil>, line: QString, syntax: QString);
+
         /// What `read_preview` read of `path`: a `preview::Preview`, as
         /// JSON, on the GUI thread.
         #[qsignal]
@@ -114,7 +125,9 @@ pub mod qobject {
 
         /// The listing of what's open: `{ path, text, hidden, names, colors,
         /// infos, busy }` (see `listing::Rendered`). Counts the sizes of its
-        /// dirs, when it's sorted by size (see `dirSizes`).
+        /// dirs, when it's sorted by size (see `dirSizes`). On a share, the
+        /// disk is asked about its entries on the work's thread, and once
+        /// the user stops waiting, they're shown without that.
         #[qinvokable]
         fn render(self: Pin<&mut Koil>) -> QString;
 
@@ -133,7 +146,9 @@ pub mod qobject {
         fn times(self: &Koil) -> QString;
 
         /// The parts of the pattern in the path field `line` to color, as a
-        /// list of `listing::Span`: none unless it has one.
+        /// list of `listing::Span`: none unless it has one. As `check`, it
+        /// gives "" if a share takes a while to say which dirs there are, and
+        /// `path_colored` then gives them.
         #[qinvokable]
         fn path_syntax(self: &Koil, line: &QString) -> QString;
 
@@ -158,8 +173,11 @@ pub mod qobject {
 
         /// The warnings and errors in the listing `text`, whose icons hide
         /// `hidden` (JSON, as vim keeps it), as a list of `listing::Problem`.
+        /// On a share, whose server may not answer, they're looked for on a
+        /// thread, and if that takes more than a moment, this gives "", and
+        /// `checked` then gives them, unless it's asked again meanwhile.
         #[qinvokable]
-        fn check(self: &Koil, text: &QString, hidden: &QString) -> QString;
+        fn check(self: Pin<&mut Koil>, text: &QString, hidden: &QString) -> QString;
 
         /// Reads the listing `text` (with `hidden`), uses the settings, and
         /// opens `open` (relative to the open dir) if it isn't empty, else
@@ -183,7 +201,12 @@ pub mod qobject {
         /// What Enter on `line` (from 0) opens, as `listing::Target` (like
         /// `{ "dir": "src" }`), or null.
         #[qinvokable]
-        fn target_on_line(self: &Koil, text: &QString, hidden: &QString, line: i32) -> QString;
+        fn target_on_line(
+            self: Pin<&mut Koil>,
+            text: &QString,
+            hidden: &QString,
+            line: i32,
+        ) -> QString;
 
         /// Where `-` goes, `count` levels up, the cursor on `line` (from
         /// 0) of the listing `text`, as `listing::Up`: `{ open, from }`.
@@ -352,12 +375,12 @@ pub mod qobject {
         /// `listing::create_steps`): `{ steps, message }`, where `message`
         /// says why they can't be, and then `steps` is empty.
         #[qinvokable]
-        fn create_steps(self: &Koil, paths: &QString) -> QString;
+        fn create_steps(self: Pin<&mut Koil>, paths: &QString) -> QString;
 
         /// Makes the new files or copies at `paths` (a list) now, with the
         /// new dirs they're in, keeping the other changes, then reads the
-        /// open dir again (see `listing::create_now`). Returns `{ ok,
-        /// message }`.
+        /// open dir again (see `listing::create_now`), on the work's thread,
+        /// as a copy of a big dir takes long. Returns `{ ok, message }`.
         #[qinvokable]
         fn create(self: Pin<&mut Koil>, paths: &QString) -> QString;
 
@@ -369,7 +392,12 @@ pub mod qobject {
         /// will have them once it's read, or if it can't be, as it has
         /// them now.
         #[qinvokable]
-        fn copies_of(self: &Koil, path: &QString, text: &QString, hidden: &QString) -> QString;
+        fn copies_of(
+            self: Pin<&mut Koil>,
+            path: &QString,
+            text: &QString,
+            hidden: &QString,
+        ) -> QString;
 
         /// The applies that can be undone, newest first, and their steps,
         /// which `undo` picks from (a `listing::HistoryList`): `{ history:
@@ -465,6 +493,15 @@ pub struct KoilRust {
     /// reading the last one, as it isn't waited for any more.
     previews: Newest<Option<PathBuf>, PREVIEWS>,
     preview_stop: Mutex<Arc<AtomicBool>>,
+    /// What's asked of a share as the user types (see `check` and
+    /// `path_syntax`), each apart, and how many times the problems were
+    /// asked for: only the last ones are given.
+    typed: Newest<Typed, 1>,
+    checks: u64,
+    /// Whether a dir that's watched (see `watch`) is on a share: the one
+    /// open, or one with changes made in its listing, which koil asks the
+    /// disk about with any other's.
+    on_share: bool,
     /// The IDs of the entries listed whose notes are times (see `times`).
     timed: Vec<Id>,
     /// The files listed that can be run (see `listing::Looks`), whose
@@ -475,6 +512,13 @@ pub struct KoilRust {
     /// What was unpacked of the entries pasted from zips. After `watcher`,
     /// which may watch its dir, so it goes after that.
     pasted: Pasted,
+}
+
+/// What's asked of the disk as the user types (see `KoilRust::typed`).
+#[derive(Clone, PartialEq, Eq, Hash)]
+enum Typed {
+    Problems,
+    Path,
 }
 
 /// How many previews are read at once, at most, on this computer's disks,
@@ -772,11 +816,12 @@ impl KoilRust {
 
     /// Whether reading what's open, or `locations` (as written, from the
     /// open dir), may take long: one of them is on a share (see
-    /// `remote::is_network`).
+    /// `remote::is_network`), or what's changed in another listing is.
     fn reads_remote(&self, locations: &[&str]) -> bool {
         let dir = self.koil.current_dir();
         let written = |location: &str| dir.join(link::home_expanded(Path::new(location.trim())));
-        remote::is_network(dir)
+        self.on_share
+            || remote::is_network(dir)
             || (locations.iter())
                 .any(|location| !location.is_empty() && remote::is_network(&written(location)))
     }
@@ -901,6 +946,21 @@ impl qobject::Koil {
         Some(result)
     }
 
+    /// Runs `job` with Koil (and the sizes kept), which it changes nothing
+    /// of: if `slow`, on a clone of it, on a thread of its own, until Esc (see
+    /// `in_work`), and then it's None.
+    fn ask_koil<T: Send + 'static>(
+        self: Pin<&mut Self>,
+        slow: bool,
+        job: impl FnOnce(&koil_core::Koil, &Sizes) -> T + Send + 'static,
+    ) -> Option<T> {
+        if !slow {
+            return Some(job(&self.koil, &self.sizes));
+        }
+        let (koil, sizes) = (self.koil.clone(), self.sizes.clone());
+        self.in_work("Reading", true, move || job(&koil, &sizes))
+    }
+
     fn watch(self: Pin<&mut Self>) {
         let thread = self.qt_thread();
         let mut rust = self.rust_mut();
@@ -913,6 +973,8 @@ impl qobject::Koil {
             writes: rust.koil.settings().sort.by.reads_metadata(),
             files: rust.files.clone(),
         };
+        let dirs = filter.watched.dirs.iter();
+        rust.on_share = remote::any_network(dirs.map(|(dir, _)| dir.as_path()));
         let sizes = size_watches(rust.sizes.watches());
         let unwatched = match &mut rust.watcher {
             Some(watcher) => watcher.set(filter, &sizes),
@@ -1008,13 +1070,19 @@ impl qobject::Koil {
         QString::from(message.unwrap_or_else(|| STOPPED.to_string()).as_str())
     }
 
-    fn render(self: Pin<&mut Self>) -> QString {
-        let mut rust = self.rust_mut();
+    fn render(mut self: Pin<&mut Self>) -> QString {
+        let (measure, slow) = (self.measure(), self.reads_remote(&[]));
         // Before it's sorted by them, so the small ones are known.
-        let dirs = listing::size_dirs(&rust.koil);
-        rust.want_sizes(dirs);
-        let sizes = rust.sizes.known(rust.measure());
-        let mut rendered = listing::render(&rust.koil, &sizes);
+        let dirs = listing::size_dirs(&self.koil);
+        self.want_sizes(dirs);
+        let rendered = self.as_mut().ask_koil(slow, move |koil, sizes| {
+            listing::render(koil, &sizes.known(measure))
+        });
+        let mut rust = self.rust_mut();
+        let rust = &mut *rust;
+        // Stopped, it's shown all the same: koil has read it.
+        let mut rendered = rendered
+            .unwrap_or_else(|| listing::render_read(&rust.koil, &rust.sizes.known(measure)));
         rust.count_sizes(&mut rendered.notes);
         rust.timed = rendered.notes.times.clone();
         rust.executables = std::mem::take(&mut rendered.looks.executables);
@@ -1035,11 +1103,17 @@ impl qobject::Koil {
     }
 
     fn path_syntax(&self, line: &QString) -> QString {
-        to_json(&listing::path_syntax(
-            &self.koil,
-            &line.to_string(),
-            self.regex,
-        ))
+        let (path, regex) = (line.to_string(), self.regex);
+        if !self.reads_remote(&[&path]) {
+            return to_json(&listing::path_syntax(&self.koil, &path, regex));
+        }
+        let (koil, thread, line) = (self.koil.clone(), self.qt_thread(), line.clone());
+        let job = move || listing::path_syntax(&koil, &path, regex);
+        let give = move |spans| {
+            let _ = thread.queue(move |koil| koil.path_colored(line, to_json(&spans)));
+        };
+        let spans = (self.typed).run_for(work::BLOCKS_FOR, Typed::Path, job, give);
+        spans.map_or(QString::default(), |spans| to_json(&spans))
     }
 
     fn complete(self: Pin<&mut Self>, line: &QString, cursor: i32, files: bool) -> QString {
@@ -1070,24 +1144,31 @@ impl qobject::Koil {
         cursor: usize,
         files: bool,
     ) -> listing::Completion {
-        let settings = self.settings();
-        if !self.reads_remote(&[line.trim()]) {
-            return listing::complete(&self.koil, &line, cursor, &settings, files);
-        }
-        // On a clone, which it changes nothing of.
-        let koil = self.koil.clone();
-        let completion = self.as_mut().in_work("Reading", true, move || {
-            listing::complete(&koil, &line, cursor, &settings, files)
+        let (settings, slow) = (self.settings(), self.reads_remote(&[line.trim()]));
+        let completion = self.as_mut().ask_koil(slow, move |koil, _| {
+            listing::complete(koil, &line, cursor, &settings, files)
         });
         completion.unwrap_or_default()
     }
 
-    fn check(&self, text: &QString, hidden: &QString) -> QString {
-        to_json(&listing::check(
-            &self.koil,
-            &text.to_string(),
-            &read_hidden(hidden),
-        ))
+    fn check(mut self: Pin<&mut Self>, text: &QString, hidden: &QString) -> QString {
+        let (text, hidden) = (text.to_string(), read_hidden(hidden));
+        let this = self.checks + 1;
+        self.as_mut().rust_mut().checks = this;
+        if !self.reads_remote(&[]) {
+            return to_json(&listing::check(&self.koil, &text, &hidden));
+        }
+        let (koil, thread) = (self.koil.clone(), self.qt_thread());
+        let job = move || listing::check(&koil, &text, &hidden);
+        let give = move |problems| {
+            let _ = thread.queue(move |koil| {
+                if koil.checks == this {
+                    koil.checked(to_json(&problems));
+                }
+            });
+        };
+        let problems = (self.typed).run_for(work::BLOCKS_FOR, Typed::Problems, job, give);
+        problems.map_or(QString::default(), |problems| to_json(&problems))
     }
 
     fn update(
@@ -1156,11 +1237,24 @@ impl qobject::Koil {
         ))
     }
 
-    fn target_on_line(&self, text: &QString, hidden: &QString, line: i32) -> QString {
-        let target = usize::try_from(line).ok().and_then(|line| {
-            listing::target_on_line(&self.koil, &text.to_string(), &read_hidden(hidden), line)
+    fn target_on_line(
+        self: Pin<&mut Self>,
+        text: &QString,
+        hidden: &QString,
+        line: i32,
+    ) -> QString {
+        let Ok(line) = usize::try_from(line) else {
+            return to_json(&None::<listing::Target>);
+        };
+        let (text, hidden, slow) = (
+            text.to_string(),
+            read_hidden(hidden),
+            self.reads_remote(&[]),
+        );
+        let target = self.ask_koil(slow, move |koil, _| {
+            listing::target_on_line(koil, &text, &hidden, line)
         });
-        to_json(&target)
+        to_json(&target.unwrap_or_else(|| Some(listing::Target::Error(STOPPED.to_string()))))
     }
 
     fn up(&self, text: &QString, hidden: &QString, line: i32, count: i32) -> QString {
@@ -1259,14 +1353,10 @@ impl qobject::Koil {
     fn file_at(mut self: Pin<&mut Self>, location: &QString) -> QString {
         let location = location.to_string();
         let shown = |file: Option<PathBuf>| file.unwrap_or_default().to_string_lossy().into_owned();
-        if !self.reads_remote(&[&location]) {
-            return listed("path", Ok(shown(listing::file_at(&self.koil, &location))));
-        }
-        // On a clone, which it changes nothing of.
-        let koil = self.koil.clone();
+        let slow = self.reads_remote(&[&location]);
         let file = self
             .as_mut()
-            .in_work("Reading", true, move || listing::file_at(&koil, &location));
+            .ask_koil(slow, move |koil, _| listing::file_at(koil, &location));
         listed("path", file.map(shown).ok_or_else(|| STOPPED.to_string()))
     }
 
@@ -1445,19 +1535,29 @@ impl qobject::Koil {
         )
     }
 
-    fn create_steps(&self, paths: &QString) -> QString {
-        let paths: Vec<PathBuf> = from_json(paths);
-        listed("steps", listing::create_steps(&self.koil, &paths))
+    fn create_steps(self: Pin<&mut Self>, paths: &QString) -> QString {
+        let (paths, slow): (Vec<PathBuf>, _) = (from_json(paths), self.reads_remote(&[]));
+        let steps = self.ask_koil(slow, move |koil, _| listing::create_steps(koil, &paths));
+        listed("steps", steps.unwrap_or_else(|| Err(STOPPED.to_string())))
     }
 
-    fn create(self: Pin<&mut Self>, paths: &QString) -> QString {
+    fn create(mut self: Pin<&mut Self>, paths: &QString) -> QString {
         if let Some(busy) = self.busy() {
             return outcome(Err(busy));
         }
         let paths: Vec<PathBuf> = from_json(paths);
+        // A copy can be of a big dir.
+        let copies = (paths.iter()).any(|path| self.koil.copied_from(path).is_some());
+        let waiting = if copies { "Copying" } else { "Creating" };
+        let making = paths.clone();
+        let created = self
+            .as_mut()
+            .with_koil(waiting, (true, false), move |koil, _| {
+                listing::create_now(koil, &making)
+            });
+        let created = created.unwrap_or_else(|| Err(format!("{waiting} failed")));
         let mut rust = self.rust_mut();
         let rust = &mut *rust;
-        let created = listing::create_now(&mut rust.koil, &paths);
         // With the new dirs they're in.
         for path in &paths {
             rust.sizes.changed(path);
@@ -1467,12 +1567,20 @@ impl qobject::Koil {
         outcome(created)
     }
 
-    fn copies_of(&self, path: &QString, text: &QString, hidden: &QString) -> QString {
-        let path = PathBuf::from(path.to_string());
-        let path = (!path.as_os_str().is_empty()).then_some(path.as_path());
+    fn copies_of(
+        self: Pin<&mut Self>,
+        path: &QString,
+        text: &QString,
+        hidden: &QString,
+    ) -> QString {
+        let (path, slow) = (PathBuf::from(path.to_string()), self.reads_remote(&[]));
         let (text, hidden) = (text.to_string(), read_hidden(hidden));
-        let listing = (!text.is_empty()).then_some((text.as_str(), hidden.as_slice()));
-        listed("copies", listing::copies_of(&self.koil, path, listing))
+        let copies = self.ask_koil(slow, move |koil, _| {
+            let path = (!path.as_os_str().is_empty()).then_some(path.as_path());
+            let listing = (!text.is_empty()).then_some((text.as_str(), hidden.as_slice()));
+            listing::copies_of(koil, path, listing)
+        });
+        listed("copies", copies.unwrap_or_else(|| Err(STOPPED.to_string())))
     }
 
     fn history(self: Pin<&mut Self>) -> QString {

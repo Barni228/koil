@@ -194,36 +194,53 @@
   blocked, so the list doesn't show it so. The list to apply doesn't say
   which have no trash before: asking the disk for each line, for every
   list, would be slow on a share, and the question after says.
-- **Waiting** (work.rs; `waitForWork` in native.cpp): an apply and an
-  undo, always, and what reads a share's folder (`remote::is_network` of
-  the open dir or the location asked for: `update`, `open`, `sync`,
-  `take_settings`, `complete`, `file_at`; mounting, see Shares) run on a thread of
-  their own (`with_koil`: on a clone of koil-core's Koil, which then
-  takes its place; `in_work`), as a share whose server is gone has
+- **Waiting** (work.rs; `waitForWork` in native.cpp): an apply, an
+  undo and a create (Enter on a copy, and the copies made before a
+  command or a file opens: a big folder's froze the window), always,
+  what's unpacked of a zip (see Zips), and what reads a share's folder
+  (`reads_remote`: `remote::is_network` of the open dir, the location
+  asked for, or a dir changed in another listing, `on_share`: `update`,
+  `open`, `sync`, `take_settings`, `render`, `complete`, `file_at`,
+  `target_on_line`, `create_steps`, `copies_of`; mounting, see Shares)
+  run on a thread of their own (`with_koil`: on a clone of koil-core's
+  Koil, which then takes its place; `ask_koil`, what changes nothing of
+  it; `in_work`), as a share whose server is gone has
   `readdir` wait 2 minutes, and a big apply (a move across volumes, a
   copy) took long anywhere, Koil frozen meanwhile. Qt's thread first
   waits 50 ms (`BLOCKS_FOR`), as it would have anyway: most work is done
   by then, and nothing else runs meanwhile. Then it waits in a nested
   `QEventLoop`, so the window draws: `Koil.waiting` ("Applying",
-  "Reading", "Undoing", "Connecting") shows in the status line, where
+  "Reading", "Undoing", "Copying", "Creating", "Unpacking", "Connecting")
+  shows in the status line, where
   the position is ("Reading… (Esc to stop)" if `stoppable`), and a
   `WaitFilter` on the app drops the user's input (keys, clicks, the
   wheel, drops; a window's Close is refused, so quitting is too), but
   Esc, which stops waiting for a read: `work::run` gives None, the read
   goes on, what it gives is dropped, and Koil is as it was ("Stopped
-  waiting"). An apply or undo can't be stopped: it changes the disk, and
+  waiting"); but `render` then shows the listing without what it asks the
+  disk for (`listing::render_read`: where links point, which files can be
+  run), as koil has read it by then. An apply, an undo or a create can't be
+  stopped: it changes the disk, and
   its history must be kept (if the app quits meanwhile, it still waits).
   The work's thread can't reach the loop, which polls it every 10 ms.
   Qt's timers and signals do run in the loop: `syncListing`,
-  `sortCounted` and `checkFile` hold back while `koil.waiting`, and the
+  `sortCounted`, `checkFile` and `checkTimer` hold back while
+  `koil.waiting`, and the
   calls that would change koil-core's Koil (which the work's clone will
   replace) do nothing then, but say "Still applying" (`busy`): what's
   left is macOS's menu bar, which Qt's events don't go through. What
   decides to wait mustn't wait itself: `is_network` asks only the mount
-  table (see Shares). What isn't on the thread still waits there: a
-  file's reading and saving, `K`, Enter's `stat`s (with a paused
-  server, `:e` waited in `fileAt`'s `stat`, so that one went on the
-  thread too).
+  table (see Shares). What's asked of the disk as the user types can't
+  wait so, as their keys are dropped meanwhile: on a share, the listing's
+  problems (`check`) and the path field's colors (`pathSyntax`) are looked
+  for on a thread (`Newest`, one at a time, then the last one asked for),
+  which Qt's waits 50 ms for, and come later if it takes more (`checked`,
+  `pathColored`; `checking` meanwhile, for `sortCounted`). Measured with
+  the server paused (`docker pause`) and smbfs's cache run out (30 s):
+  `-` from a file froze for 15 s in `render`'s `looks`, and so did the
+  check after a key, and `pathSyntax` after both. What isn't on the
+  thread still waits there: a file's reading and saving, `K`, the list to
+  apply (`actions`).
 - **Changes on disk** (koil-core's `Koil::sync`; read its CLAUDE.md): the
   listing shows what changes on disk as it happens, keeping the user's
   edits. `Koil.watch()` (after every `showListing`, sync and answer) has a

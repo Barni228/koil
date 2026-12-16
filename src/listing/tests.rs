@@ -343,6 +343,15 @@ fn test_looks() {
     let absolute = show_path(&path.join("text"));
     assert_eq!(links.get(&id_of("absolute")), Some(&link(&absolute, false)));
     assert_eq!(links.len(), 3);
+    // Without asking the disk, it's all there but these.
+    let read = render_read(&koil, &DirSizes::new());
+    assert_eq!((&read.path, &read.text), (&rendered.path, &rendered.text));
+    assert_eq!(
+        (&read.hidden, &read.names),
+        (&rendered.hidden, &rendered.names)
+    );
+    assert_eq!(read.colors, rendered.colors);
+    assert!(read.looks.links.is_empty() && read.looks.files.is_empty());
     let executables = &rendered.looks.executables;
     let run = Id(id_of("run.sh").parse().unwrap());
     assert_eq!(executables.iter().collect::<Vec<_>>(), [&run]);
@@ -2365,6 +2374,41 @@ fn test_copy_now() {
         Ok("`new/notes` copied".to_string())
     );
     assert_eq!(action_texts(&koil), ["CREATE other"].map(String::from));
+}
+
+// Several are made at once, and the status line says what they are.
+#[test]
+fn test_create_now_several() {
+    let (temp, mut koil) = koil();
+    let rendered = render(&koil);
+    let (text, hidden) = edited(&rendered, |line, name| match name {
+        "notes" => Some(format!(
+            "{line}\n{}\n{}\n{}\nother",
+            line.replace("notes", "1"),
+            line.replace("notes", "2"),
+            line.replace("notes", "3")
+        )),
+        _ => Some(line.to_string()),
+    });
+    let settings = koil.settings().clone();
+    let updated = update(&mut koil, &rendered.path, &text, &hidden, &settings, None);
+    assert!(updated.ok, "{updated:?}");
+    let paths = |names: &[&str]| -> Vec<PathBuf> {
+        names
+            .iter()
+            .map(|name| koil.current_dir().join(name))
+            .collect()
+    };
+    let (copies, mixed) = (paths(&["1", "2"]), paths(&["3", "other"]));
+    assert_eq!(
+        create_now(&mut koil, &copies),
+        Ok("2 copies made".to_string())
+    );
+    assert_eq!(create_now(&mut koil, &mixed), Ok("2 made".to_string()));
+    for name in ["1", "2", "3", "other"] {
+        assert!(temp.path().join(name).is_file(), "{name}");
+    }
+    assert!(action_texts(&koil).is_empty());
 }
 
 // What a shell command could change: every copy, also of other files, as

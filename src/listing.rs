@@ -98,16 +98,28 @@ pub struct Rendered {
 /// so far (see [`counted`]).
 pub fn render(koil: &Koil, sizes: &dyn SizeOf) -> Rendered {
     let entries = koil.listing_with(counted(sizes));
+    Rendered {
+        looks: looks(koil, entries.iter().filter_map(|e| e.id)),
+        ..render_entries(koil, sizes, &entries)
+    }
+}
+
+/// [`render`] without [`Looks`], for which the disk is asked about each
+/// entry: what koil read already, for a share whose server doesn't answer.
+pub fn render_read(koil: &Koil, sizes: &dyn SizeOf) -> Rendered {
+    render_entries(koil, sizes, &koil.listing_with(counted(sizes)))
+}
+
+fn render_entries(koil: &Koil, sizes: &dyn SizeOf, entries: &[Entry]) -> Rendered {
     let mut rendered = Rendered {
         path: show_location(koil),
         pending_color: PENDING_COLOR,
         notes: notes(koil, sizes, entries.iter().filter_map(|e| e.id)),
-        looks: looks(koil, entries.iter().filter_map(|e| e.id)),
         ..Rendered::default()
     };
     // The text's length, kept rather than counted for each line.
     let mut length = 0;
-    for entry in &entries {
+    for entry in entries {
         if !rendered.names.is_empty() {
             rendered.text.push('\n');
             length += 1;
@@ -1959,7 +1971,18 @@ pub fn create_steps(koil: &Koil, paths: &[PathBuf]) -> Result<Vec<String>, Strin
 /// status line says, like "`notes` created", "`notes 2` copied" or "2
 /// copies made", or why they can't be made.
 pub fn create_now(koil: &mut Koil, paths: &[PathBuf]) -> Result<String, String> {
-    let copied = (paths.iter()).all(|path| koil.copied_from(path).is_some());
+    let copied = match paths {
+        [path] => koil.copied_from(path).is_some(),
+        // All at once, as `copied_from` goes through every change for each.
+        _ => {
+            let copies = koil.changes().into_iter().filter_map(|c| match c.action {
+                Action::Copy(_, to) => Some(to),
+                _ => None,
+            });
+            let copies: HashSet<PathBuf> = copies.collect();
+            paths.iter().all(|path| copies.contains(path))
+        }
+    };
     let made = match paths {
         [path] => format!(
             "`{}` {}",

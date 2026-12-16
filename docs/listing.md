@@ -61,7 +61,7 @@
   (and `|`) count from its end. A line without one (that doesn't start
   with an icon or a space, then two spaces) is plain.
 - **Problems**: `Koil::check` runs 200 ms after the last edit
-  (`checkTimer`), and gives `{ line, column, severity, message }`; Editor.qml
+  (`checkTimer`; on a share on a thread, see Waiting), and gives `{ line, column, severity, message }`; Editor.qml
   draws each from `column` (where the name starts) to the line's end.
   Everything else (squiggles, the message after the line, the hover, `gh`)
   works as before. A failed update gives the path's problems apart
@@ -306,7 +306,10 @@
   `smb://localhost/Users`). Not `statfs`: with the server paused
   (`docker pause`) it waited too, as `stat` did, and a `readdir` 2
   minutes once the server was gone. So what reads a share runs on a
-  thread of its own (see Waiting), and Esc stops waiting. It has no trash (see Deleting
+  thread of its own (see Waiting), and Esc stops waiting; also what's
+  only asked about its entries (`render`'s `looks`, the problems, the path
+  field's colors), which smbfs answers itself, but only for a while after
+  it read them. It has no trash (see Deleting
   for good). macOS's smbfs shows what a dir had a while ago
   (about 30 s) unless it's watched, and FSEvents tells only what this
   Mac changed there: so on macOS the dirs `watch` asks for that are on a
