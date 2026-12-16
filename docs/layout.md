@@ -73,10 +73,12 @@
 - `src/archive.rs`: what a zip has, from its index (`Archive`), and what
   Koil shows at a place in it (`view`, see Zips), for `Document`'s
   `openZip` and the preview pane; and unpacking what's in it, for a
-  command (`unpack`) or a copy (`unpack_entry`). Its tests
+  command (`unpack`) or a copy (`unpack_entry`), from zips opened once
+  for all of it (`Zips`). Its tests
   (`src/archive/tests.rs`) make zips in a temp dir.
 - `src/pasted.rs`: entries yanked in a zip and pasted in a listing,
-  unpacked and given IDs before `Koil.update` reads them (see Zips).
+  unpacked and given IDs before `Koil.update` reads them (see Zips), and
+  the dir what a command gets of a zip goes in (`for_command`).
 - `src/save.rs`: writing a file so that a save that fails leaves it as it
   was (`write`, see Saving). Its tests (`src/save/tests.rs`) use a temp
   dir.

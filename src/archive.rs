@@ -7,6 +7,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs::{self, File};
 use std::io::{self, BufReader, Cursor, Read, Seek};
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -15,7 +16,7 @@ use koil_core::with_slashes;
 use serde::Serialize;
 use zip::ZipArchive;
 
-use crate::document::{self, Encoding};
+use crate::document::{self, Encoding, Stamp};
 use crate::link;
 use crate::listing::{self, Hidden};
 
@@ -69,7 +70,9 @@ pub fn visible(text: &str) -> String {
 trait Source: Read + Seek {}
 impl<T: Read + Seek> Source for T {}
 
-/// A zip, and what its index says it has.
+/// A zip, and what its index says it has, by name, so what's in a folder is
+/// found without going through all of it: a paste asks for each of its
+/// entries, and there can be thousands.
 pub struct Archive {
     zip: ZipArchive<Box<dyn Source>>,
     entries: Vec<Entry>,
@@ -108,7 +111,8 @@ impl Archive {
                 size: entry.size(),
             })
         });
-        let entries = entries.collect();
+        let mut entries: Vec<Entry> = entries.collect();
+        entries.sort_by(|a, b| a.name.cmp(&b.name));
         Ok(Archive { zip, entries })
     }
 
@@ -123,17 +127,17 @@ impl Archive {
     /// The deepest folder everything in it is in, with its `/`, or empty if
     /// that's its top: where a zip with one folder has what it's for.
     pub fn common_dir(&self) -> &str {
-        let names = || self.entries.iter().map(|e| e.name.as_str());
-        let (Some(first), Some(last)) = (names().min(), names().max()) else {
+        let (Some(first), Some(last)) = (self.entries.first(), self.entries.last()) else {
             return "";
         };
+        let (first, last) = (first.name.as_str(), last.name.as_str());
         // What the first and the last in order start with, all between do.
         let pairs = first.bytes().zip(last.bytes());
         let common = pairs.take_while(|(a, b)| a == b).count();
         let end = first.as_bytes()[..common].iter().rposition(|&b| b == b'/');
         let dir = &first[..end.map_or(0, |at| at + 1)];
         // Only an empty folder in a folder: that one, not what isn't in it.
-        if names().all(|name| name == dir) {
+        if last == dir {
             return &dir[..parent_length(dir)];
         }
         dir
@@ -145,8 +149,8 @@ impl Archive {
     /// files.
     pub fn list(&self, dir: &str, dirs_first: bool) -> Vec<&str> {
         // A file sorts after the folders, as `true` does after `false`.
-        let names: BTreeSet<(bool, &str)> = (self.entries.iter())
-            .filter_map(|entry| entry.name.strip_prefix(dir))
+        let names: BTreeSet<(bool, &str)> = (self.entries[self.inside(dir)].iter())
+            .map(|entry| &entry.name[dir.len()..])
             .filter(|rest| !rest.is_empty())
             .map(|rest| match rest.find('/') {
                 Some(at) => (false, &rest[..=at]),
@@ -156,18 +160,33 @@ impl Archive {
         names.into_iter().map(|(_, name)| name).collect()
     }
 
+    /// Where in `entries` those are whose names start with `dir` (a folder
+    /// with its `/`, or empty for all of them).
+    fn inside(&self, dir: &str) -> Range<usize> {
+        let start = self.entries.partition_point(|e| e.name.as_str() < dir);
+        let in_dir = |e: &Entry| e.name.starts_with(dir);
+        start..start + self.entries[start..].partition_point(in_dir)
+    }
+
+    /// Where in `entries` those called `name` are: one, or none, but a zip
+    /// can have two of one name.
+    fn called(&self, name: &str) -> Range<usize> {
+        let start = self.entries.partition_point(|e| e.name.as_str() < name);
+        start..start + self.entries[start..].partition_point(|e| e.name == name)
+    }
+
     fn has_dir(&self, dir: &str) -> bool {
-        dir.is_empty() || self.entries.iter().any(|e| e.name.starts_with(dir))
+        dir.is_empty() || !self.inside(dir).is_empty()
     }
 
     fn has_file(&self, name: &str) -> bool {
-        self.entries.iter().any(|e| e.name == name)
+        !self.called(name).is_empty()
     }
 
     /// The file `name` in it, unpacked, or why it can't be read: too big
     /// (see `BIGGEST`), or packed in a way Koil can't, as with a password.
     fn read(&mut self, name: &str) -> Result<Vec<u8>, String> {
-        let entry = (self.entries.iter().find(|e| e.name == name))
+        let entry = (self.entries[self.called(name)].first())
             .ok_or("it isn't in the zip any more".to_string())?;
         let too_big = |size| {
             let (size, most) = (listing::show_size(size), listing::show_size(BIGGEST));
@@ -277,54 +296,106 @@ fn cannot(doing: &str, path: &Path, name: &str, why: String) -> String {
     format!("Can't {doing} `{}`: {why}", visible(&name))
 }
 
-/// The zip that `at` (see [`View::at`]) in the zip at `path` is in, which is
-/// that one, or one in it that `at` goes into, and what's left of `at` in
-/// it; or why it can't be read.
-fn resolve<'a>(path: &Path, at: &'a str) -> Result<(Archive, &'a str), String> {
-    let cannot = |name: &str, why: String| cannot("open", path, name, why);
-    let mut archive = Archive::open(path).map_err(|why| cannot("", why))?;
-    let mut rest = at;
-    for _ in 0..DEEPEST {
-        let ends = rest.match_indices('/').map(|(end, _)| end);
-        // Past a file in it: that's a zip in the zip.
-        let inner = ends
-            .map(|end| &rest[..end])
-            .find(|file| archive.has_file(file) && !archive.has_dir(&format!("{file}/")));
-        let Some(inner) = inner else { break };
-        let bytes = archive.read(inner).map_err(|why| cannot(inner, why))?;
-        archive = Archive::of(Box::new(Cursor::new(bytes))).map_err(|why| cannot(inner, why))?;
-        rest = &rest[inner.len() + 1..];
-    }
-    Ok((archive, rest))
+/// Zips read from, each opened once for as long as the places asked for are
+/// in it: opening one reads all of its index (1.4 ms with 10,000 entries, so
+/// 14 s to unpack them one by one), and a zip in a zip is unpacked into
+/// memory. Only the last one's kept, so ask for the places in order.
+#[derive(Default)]
+pub struct Zips(Option<Opened>);
+
+/// A zip opened (see [`Zips`]).
+struct Opened {
+    path: PathBuf,
+    /// As it was before it was opened: changed since, it's opened again.
+    stamp: Option<Stamp>,
+    /// It, and then each zip that the last place is in, in the one before
+    /// it, with where it is (see [`View::at`]): empty for the zip itself.
+    archives: Vec<(String, Archive)>,
 }
+
+impl Zips {
+    /// The zip that `at` (see [`View::at`]) in the zip at `path` is in,
+    /// which is that one, or one in it that `at` goes into, and what's left
+    /// of `at` in it; or why it can't be read.
+    fn resolve<'a>(&mut self, path: &Path, at: &'a str) -> Result<(&mut Archive, &'a str), String> {
+        let cannot = |name: &str, why: String| cannot("open", path, name, why);
+        // Before it's read: a change after it is one.
+        let stamp = Stamp::of(path);
+        let same = |opened: &Opened| opened.path == path && opened.stamp == stamp;
+        let opened = match self.0.take().filter(same) {
+            Some(opened) => opened,
+            None => {
+                let archive = Archive::open(path).map_err(|why| cannot("", why))?;
+                Opened {
+                    path: path.to_path_buf(),
+                    stamp,
+                    archives: vec![(String::new(), archive)],
+                }
+            }
+        };
+        let archives = &mut self.0.insert(opened).archives;
+        // Out of those `at` isn't in, then into those it is.
+        let around = archives.iter().take_while(|(zip, _)| at.starts_with(zip));
+        archives.truncate(around.count());
+        loop {
+            let depth = archives.len();
+            let (zip, archive) = archives.last_mut().expect(ITSELF);
+            let rest = &at[zip.len()..];
+            let ends = rest.match_indices('/').map(|(end, _)| end);
+            // Past a file in it: that's a zip in the zip.
+            let inner = (ends.map(|end| &rest[..end]))
+                .find(|file| archive.has_file(file) && !archive.has_dir(&format!("{file}/")));
+            let Some(inner) = inner.filter(|_| depth <= DEEPEST) else {
+                break;
+            };
+            let bytes = archive.read(inner).map_err(|why| cannot(inner, why))?;
+            let zip = at[..zip.len() + inner.len() + 1].to_string();
+            let archive =
+                Archive::of(Box::new(Cursor::new(bytes))).map_err(|why| cannot(inner, why))?;
+            archives.push((zip, archive));
+        }
+        let (zip, archive) = archives.last_mut().expect(ITSELF);
+        Ok((archive, &at[zip.len()..]))
+    }
+}
+
+/// `Opened::archives` always has the zip itself.
+const ITSELF: &str = "the zip itself is first";
 
 /// Unpacks what's at each of `places` (see [`View::at`]) in the zip at
 /// `path`, a folder with all it has, into the dir `into`, for a command to
 /// run on, and gives where each is there; or why it can't: more than
 /// `BIGGEST` together, or a name that's no file's here. Setting `stop` stops
-/// it, which is an error too.
+/// it, which is an error too. An error leaves nothing of `into`, a dir of
+/// its own.
 pub fn unpack(
     path: &Path,
     places: &[String],
     into: &Path,
     stop: &AtomicBool,
 ) -> Result<Vec<PathBuf>, String> {
-    let mut room = Some(BIGGEST);
+    let (mut zips, mut room) = (Zips::default(), Some(BIGGEST));
     let unpacked = places.iter().map(|place| {
         // Where the zip it's in is in `into`, as if it was a folder.
         let to = path_of(place).ok_or_else(|| cannot("unpack", path, place, NO_NAME.into()))?;
         let to = into.join(to);
-        unpack_to(path, place, &to, &mut room, stop)?;
+        unpack_to(&mut zips, path, place, &to, &mut room, stop)?;
         Ok(to)
     });
-    unpacked.collect()
+    let unpacked: Result<Vec<PathBuf>, String> = unpacked.collect();
+    if unpacked.is_err() {
+        let _ = fs::remove_dir_all(into);
+    }
+    unpacked
 }
 
 /// Unpacks what's at `place`, as [`unpack`] does, to be copied where an
 /// entry yanked in the zip is pasted (see pasted.rs), however big it is: as
 /// the only thing in the dir `into`, with its own name, or another if no
-/// file here can have it, as the paste can give it one that can be.
+/// file here can have it, as the paste can give it one that can be. `zips`
+/// is for all that's pasted.
 pub fn unpack_entry(
+    zips: &mut Zips,
     path: &Path,
     place: &str,
     into: &Path,
@@ -332,7 +403,7 @@ pub fn unpack_entry(
 ) -> Result<PathBuf, String> {
     let name = path_of(&place[parent_length(place)..]).unwrap_or("unpacked".into());
     let to = into.join(name);
-    unpack_to(path, place, &to, &mut None, stop)?;
+    unpack_to(zips, path, place, &to, &mut None, stop)?;
     Ok(to)
 }
 
@@ -341,8 +412,10 @@ const NO_NAME: &str = "no file here can have its name";
 
 /// Unpacks what's at `place` (see [`View::at`]) in the zip at `path` to
 /// `to`, a folder with all it has, taking it from `room`, how many bytes
-/// may still be unpacked, if there's a limit.
+/// may still be unpacked, if there's a limit. `zips` has it open, if what
+/// was unpacked before is in it.
 fn unpack_to(
+    zips: &mut Zips,
     path: &Path,
     place: &str,
     to: &Path,
@@ -350,14 +423,11 @@ fn unpack_to(
     stop: &AtomicBool,
 ) -> Result<(), String> {
     let cannot = |name: &str, why: String| cannot("unpack", path, name, why);
-    let (mut archive, rest) = resolve(path, place)?;
-    let wanted = |entry: &Entry| match rest.is_empty() || rest.ends_with('/') {
-        true => entry.name.starts_with(rest),
-        false => entry.name == rest,
+    let (archive, rest) = zips.resolve(path, place)?;
+    let entries = match rest.is_empty() || rest.ends_with('/') {
+        true => archive.inside(rest),
+        false => archive.called(rest),
     };
-    let entries: Vec<usize> = (0..archive.entries.len())
-        .filter(|&i| wanted(&archive.entries[i]))
-        .collect();
     if entries.is_empty() {
         return Err(cannot(rest, "it isn't in the zip any more".into()));
     }
@@ -454,7 +524,8 @@ fn path_of(name: &str) -> Option<PathBuf> {
 pub fn view(path: &Path, at: &str, dirs_first: bool) -> Result<(View, Encoding), String> {
     let cannot = |name: &str, why: String| cannot("open", path, name, why);
     let shown = format!("{}/{at}", listing::show_path(path));
-    let (mut archive, rest) = resolve(path, at)?;
+    let mut zips = Zips::default();
+    let (archive, rest) = zips.resolve(path, at)?;
     if rest.is_empty() || rest.ends_with('/') {
         if !archive.has_dir(rest) {
             return Err(cannot(rest, "it isn't in the zip any more".into()));

@@ -356,10 +356,12 @@
     the line, as in the listing (or those on a range's lines, or the file
     shown): `!rm` on a file in it would have deleted all of it. They
     aren't on disk, so it's copies of them (`zipPaths`,
-    `Document.unpackZip`, `archive::unpack`), a folder with all it has, up
+    `Koil.unpackZip`, `archive::unpack`), a folder with all it has, up
     to 100 MB together, in a dir of its own for each command (an app one
-    opened may still have the last one's) in Koil's temp dir, where the
-    scratchpad's file is, taken away as the window closes. What a command
+    opened may still have the last one's) in Koil's temp dir, where what's
+    pasted is, taken away as the window closes. It's on the work's thread
+    ("Unpacking… (Esc to stop)", see Waiting); stopped, or failing, it
+    leaves nothing, and the command doesn't run. What a command
     does to them stays there. A name that goes out of that dir (`../a`,
     `C:a`), or that no file here can have, is an error (`path_of`).
   - A folder in it looks like the listing (Editor's `listing`,
@@ -407,6 +409,13 @@
       name that goes out of it), it's an error on its line, and the update
       changes nothing. A single entry's own name is never why, as the line
       can give it another.
+    - A zip is opened once for all that's pasted of it, or given to a
+      command, and so is a zip in it (`archive::Zips`, which keeps the last
+      one open, as they come in order), until it changes: each entry opened
+      it again, and read its whole index (1.4 ms with 10,000 entries, so
+      14 s for all of them), or unpacked the zip in it again. So an
+      `Archive` has its entries by name, and finds one without going
+      through them all.
     - Each is unpacked once (`Pasted::known`, by its hidden text), also
       pasted twice or read again after `u`, unless the zip changed since
       (its `Stamp`); one whose zip is gone is as it was. They stay until

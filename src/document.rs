@@ -1,12 +1,11 @@
 use std::io;
 use std::path::{Component, Path, PathBuf};
 use std::pin::Pin;
-use std::sync::atomic::AtomicBool;
 use std::time::SystemTime;
 
 use cxx_qt::casting::{Downcast, Upcast};
 use cxx_qt::{CxxQtThread, CxxQtType, Threading};
-use cxx_qt_lib::{QString, QStringList, QUrl};
+use cxx_qt_lib::{QString, QUrl};
 use notify::{EventKind, RecommendedWatcher, RecursiveMode, Watcher};
 use serde_json::json;
 
@@ -22,8 +21,6 @@ pub mod qobject {
     unsafe extern "C++" {
         include!("cxx-qt-lib/qstring.h");
         type QString = cxx_qt_lib::QString;
-        include!("cxx-qt-lib/qstringlist.h");
-        type QStringList = cxx_qt_lib::QStringList;
         include!("cxx-qt-lib/qurl.h");
         type QUrl = cxx_qt_lib::QUrl;
     }
@@ -157,13 +154,6 @@ pub mod qobject {
             at: &QString,
             dirs_first: bool,
         ) -> QString;
-
-        /// Unpacks what's at `places` (each as `open_zip`'s `at`) in the zip
-        /// `path` for a shell command to run on (see `archive::unpack`), in
-        /// a dir of its own next to the scratchpad's file, and gives where,
-        /// as JSON, `{ paths, message }`, as `shell::Paths` (why it can't).
-        #[qinvokable]
-        fn unpack_zip(self: Pin<&mut Document>, path: &QString, places: &QStringList) -> QString;
 
         /// Has `file_opened` emitted from now on, here rather than by
         /// another window's Document (see main.qml's `onActiveChanged`).
@@ -326,10 +316,8 @@ pub struct DocumentRust {
     scratch_known: Known,
     /// Watches the file shown, for `file_changed`.
     watcher: Option<FileWatcher>,
-    /// For what shell commands are given that isn't on disk, and how many
-    /// times something was unpacked in it (see `unpack_zip`).
+    /// For the scratchpad's file.
     temp_dir: TempDir,
-    unpacked: usize,
     /// Whether the line break at the end of the scratchpad's file was added.
     scratch_break: bool,
     /// What the browser's picker is open for, while it is.
@@ -521,25 +509,6 @@ impl qobject::Document {
             }
             Err(error) => to_json(&json!({ "error": error })),
         }
-    }
-
-    fn unpack_zip(mut self: Pin<&mut Self>, path: &QString, places: &QStringList) -> QString {
-        let places: Vec<String> = (places.iter()).map(|place| place.to_string()).collect();
-        let mut rust = self.as_mut().rust_mut();
-        // A new one each time: a command before may have changed what it was
-        // given, or an app it opened still has it.
-        rust.unpacked += 1;
-        let name = format!("zip-{}", rust.unpacked);
-        let unpacked = (rust.temp_dir.path())
-            .map_err(|why| format!("Can't make a dir to unpack it in: {why}"))
-            .and_then(|dir| {
-                let (zip, into) = (path.to_string(), dir.join(name));
-                archive::unpack(Path::new(&zip), &places, &into, &AtomicBool::new(false))
-            });
-        to_json(&match unpacked {
-            Ok(paths) => json!({ "paths": paths, "message": "" }),
-            Err(message) => json!({ "paths": [], "message": message }),
-        })
     }
 
     /// This Document as the QObject native.cpp emits its signals on.

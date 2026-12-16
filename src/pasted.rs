@@ -12,7 +12,7 @@ use std::sync::atomic::AtomicBool;
 
 use koil_core::{Id, Koil};
 
-use crate::archive;
+use crate::archive::{self, Zips};
 use crate::document::Stamp;
 use crate::listing::{self, Hidden, IN_ZIP, Problem};
 use crate::temp::TempDir;
@@ -45,7 +45,8 @@ impl Unpacked {
 }
 
 /// What was unpacked of zips, kept as long as the window, as koil can copy
-/// it until then: a change undone, or a line pasted again.
+/// it until then: a change undone, or a line pasted again; and what was for
+/// shell commands.
 #[derive(Default)]
 pub struct Pasted {
     temp: TempDir,
@@ -64,6 +65,14 @@ impl Pasted {
             known: self.known.clone(),
             stop: Arc::default(),
         })
+    }
+
+    /// A dir of its own, not made yet, to unpack what a shell command runs on
+    /// in (see `archive::unpack`): a new one each time, as a command before
+    /// may have changed what it was given, or an app it opened still has it.
+    pub fn for_command(&mut self) -> io::Result<PathBuf> {
+        self.times += 1;
+        Ok(self.temp.path()?.join(format!("command-{}", self.times)))
     }
 
     /// Keeps what `unpacking` unpacked, unless it was stopped.
@@ -101,10 +110,11 @@ impl Unpacking {
                 missing.entry(&zipped.place).or_insert(zipped.entry);
             }
         }
-        let mut made = Vec::new();
+        // In order, so those of one zip come together (see `archive::Zips`).
+        let (mut zips, mut made) = (Zips::default(), Vec::new());
         for (i, (&shown, &entry)) in missing.iter().enumerate() {
             let dir = self.into.join(i.to_string());
-            match self.unpack(shown, dir) {
+            match self.unpack(&mut zips, shown, dir) {
                 Ok(unpacked) => made.push((shown, unpacked)),
                 Err(why) => {
                     let _ = fs::remove_dir_all(&self.into);
@@ -135,6 +145,7 @@ impl Unpacking {
     /// into the new dir `dir`: its zip, as it was before, and where it is.
     fn unpack(
         &self,
+        zips: &mut Zips,
         shown: &str,
         dir: PathBuf,
     ) -> Result<(PathBuf, Option<Stamp>, PathBuf), String> {
@@ -146,7 +157,7 @@ impl Unpacking {
         let stamp = Stamp::of(&zip);
         fs::create_dir_all(&dir)
             .map_err(|why| format!("Can't make a dir to unpack it in: {why}"))?;
-        let path = archive::unpack_entry(&zip, place, &dir, &self.stop)?;
+        let path = archive::unpack_entry(zips, &zip, place, &dir, &self.stop)?;
         Ok((zip, stamp, path))
     }
 }

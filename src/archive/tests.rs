@@ -236,6 +236,103 @@ fn unpacked() {
     assert_eq!(fs::read(&zip).unwrap(), before);
 }
 
+/// What's unpacked in turn opens the zip it's in once, and a zip in it once
+/// for all that's in that, until the zip changes.
+#[test]
+fn opened_once() {
+    let inner = zip_of(&[("b.txt", b"b"), ("deep/c.txt", b"c")]);
+    let files: &[(&str, &[u8])] = &[
+        ("a.txt", b"a"),
+        ("in.zip", &inner),
+        ("in.zip.txt", b"beside"),
+        ("other.zip", &inner),
+    ];
+    let temp = tempfile::tempdir().unwrap();
+    let (zip, second) = (temp.path().join("1.zip"), temp.path().join("2.zip"));
+    fs::write(&zip, zip_of(files)).unwrap();
+    fs::write(&second, zip_of(files)).unwrap();
+    let mut zips = Zips::default();
+    // Those open for `place`, and whether each was before: then it has a
+    // size that none has as it's opened, which it's given here.
+    let mut open = |path: &Path, place: &str| -> Vec<(String, bool)> {
+        zips.resolve(path, place).map(|_| ()).unwrap();
+        let archives = zips.0.as_mut().unwrap().archives.iter_mut();
+        (archives.map(|(at, archive)| {
+            let size = &mut archive.entries[0].size;
+            (at.clone(), std::mem::replace(size, 12_345) == 12_345)
+        }))
+        .collect()
+    };
+    let expect = |open: Vec<(String, bool)>, expected: &[(&str, bool)]| {
+        let open: Vec<(&str, bool)> = open.iter().map(|(at, was)| (at.as_str(), *was)).collect();
+        assert_eq!(open, expected);
+    };
+    expect(open(&zip, "a.txt"), &[("", false)]);
+    expect(open(&zip, "in.zip"), &[("", true)]);
+    expect(
+        open(&zip, "in.zip/b.txt"),
+        &[("", true), ("in.zip/", false)],
+    );
+    expect(open(&zip, "in.zip/deep/"), &[("", true), ("in.zip/", true)]);
+    // Not in it, though it's called nearly so.
+    expect(open(&zip, "in.zip.txt"), &[("", true)]);
+    expect(
+        open(&zip, "other.zip/b.txt"),
+        &[("", true), ("other.zip/", false)],
+    );
+    expect(open(&second, "a.txt"), &[("", false)]);
+    // Changed, it's read again.
+    fs::write(&second, zip_of(&[("a.txt", b"longer"), ("new", b"")])).unwrap();
+    expect(open(&second, "new"), &[("", false)]);
+    fs::remove_file(&second).unwrap();
+    assert!(zips.resolve(&second, "new").is_err());
+    // And as a command is given them, in any order.
+    let into = temp.path().join("into");
+    let places = [
+        "in.zip/deep/",
+        "a.txt",
+        "in.zip/b.txt",
+        "other.zip/b.txt",
+        "in.zip.txt",
+    ];
+    let paths = unpack(
+        &zip,
+        &places.map(String::from),
+        &into,
+        &AtomicBool::new(false),
+    );
+    assert_eq!(paths.unwrap().len(), 5);
+    for (path, text) in [
+        ("in.zip/deep/c.txt", "c"),
+        ("a.txt", "a"),
+        ("in.zip/b.txt", "b"),
+        ("other.zip/b.txt", "b"),
+        ("in.zip.txt", "beside"),
+    ] {
+        assert_eq!(fs::read_to_string(into.join(path)).unwrap(), text, "{path}");
+    }
+}
+
+/// One that's stopped, or can't be all unpacked, leaves nothing.
+#[test]
+fn unpacked_whole() {
+    let temp = tempfile::tempdir().unwrap();
+    let (zip, into) = (temp.path().join("a.zip"), temp.path().join("into"));
+    fs::write(&zip, zip_of(&[("a", b"a"), ("../b", b"b")])).unwrap();
+    let unpack = |places: &[&str], stop: bool| {
+        let places: Vec<String> = places.iter().map(|place| place.to_string()).collect();
+        unpack(&zip, &places, &into, &AtomicBool::new(stop))
+    };
+    assert_eq!(
+        unpack(&["a"], true).unwrap_err(),
+        "Can't unpack `a`: stopped"
+    );
+    assert!(!into.exists());
+    assert!(unpack(&["a", "../b"], false).is_err());
+    assert!(!into.exists());
+    assert_eq!(unpack(&["a"], false), Ok(vec![into.join("a")]));
+}
+
 #[test]
 fn paths_on_disk() {
     assert_eq!(

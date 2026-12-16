@@ -762,7 +762,7 @@ ApplicationWindow {
             for (const name of zip.names.slice(first, last + 1))
                 places.push(zip.at + name);
         }
-        return places.length ? JSON.parse(doc.unpackZip(filePath, places)) : { paths: [], message: "No entry on this line" };
+        return places.length ? JSON.parse(koil.unpackZip(filePath, places)) : { paths: [], message: "No entry on this line" };
     }
 
     // `-` in a zip: `count` folders up in it, on the one it came from, or

@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::SystemTime;
 
@@ -16,6 +16,7 @@ use notify::{EventKind, RecommendedWatcher, RecursiveMode, Watcher};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
+use crate::archive;
 use crate::convert::{Coalesced, from_json, path_string, paths, to_json};
 use crate::ffi;
 use crate::history::History;
@@ -209,6 +210,14 @@ pub mod qobject {
             hidden: &QString,
             lines: &QString,
         ) -> QString;
+
+        /// Unpacks what's at `places` (each as `Document.openZip`'s `at`) in
+        /// the zip `path` for a shell command to run on (see
+        /// `archive::unpack`), and gives where, `{ paths, message }`, as
+        /// `paths_on_lines` does: why it can't, also if the user stopped
+        /// waiting for it (see `waiting`).
+        #[qinvokable]
+        fn unpack_zip(self: Pin<&mut Koil>, path: &QString, places: &QStringList) -> QString;
 
         /// What `<cfile>` stands for on `lines` of a file's or the
         /// scratchpad's text, for a shell command run on them (see
@@ -1177,6 +1186,29 @@ impl qobject::Koil {
             listing::paths_on_lines(&self.koil, &text, &hidden, &lines)
         };
         listed("paths", paths)
+    }
+
+    fn unpack_zip(mut self: Pin<&mut Self>, path: &QString, places: &QStringList) -> QString {
+        let unpacked = |paths: Result<Vec<PathBuf>, String>| listed("paths", paths);
+        if let Some(busy) = self.busy() {
+            return unpacked(Err(busy));
+        }
+        let into = match self.as_mut().rust_mut().pasted.for_command() {
+            Ok(into) => into,
+            Err(why) => return unpacked(Err(format!("Can't make a dir to unpack it in: {why}"))),
+        };
+        let path = PathBuf::from(path.to_string());
+        let places: Vec<String> = places.iter().map(ToString::to_string).collect();
+        let stop = Arc::new(AtomicBool::new(false));
+        let stopped = Arc::clone(&stop);
+        let paths = self.as_mut().in_work("Unpacking", true, move || {
+            archive::unpack(&path, &places, &into, &stopped)
+        });
+        unpacked(paths.unwrap_or_else(|| {
+            // Not only the wait: it would go on filling the disk.
+            stop.store(true, Ordering::Relaxed);
+            Err(STOPPED.to_string())
+        }))
     }
 
     fn links_on_lines(

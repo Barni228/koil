@@ -264,3 +264,15 @@ fn appeared() {
     assert_eq!(edit.start, edit.end, "a line of its own");
     assert!(edit.text.contains("  a"));
 }
+
+/// Each shell command's dir is a new one, apart from what's pasted.
+#[test]
+fn for_commands() {
+    let mut pasted = Pasted::default();
+    let first = pasted.for_command().unwrap();
+    fs::create_dir(&first).unwrap();
+    let paste = pasted.unpacking().unwrap().into;
+    let second = pasted.for_command().unwrap();
+    assert!(!second.exists() && !paste.exists());
+    assert!(first != second && second != paste);
+}
