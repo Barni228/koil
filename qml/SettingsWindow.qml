@@ -829,7 +829,7 @@ Window {
 
                 SettingLabel {
                     text: qsTr("Ask before applying")
-                    about: qsTr("Whether applying the listing's changes (`Space Space`) lists them for you to confirm first: always, only when something would be deleted, or never. `Space a` always asks. `:set confirm` changes it until Koil quits.")
+                    about: qsTr("Whether applying the listing's changes (`Space Space`, or `ZZ`, which then quits) lists them for you to confirm first: always, only when something would be deleted, or never. `Space a` and `:confirm q` always ask. `:set confirm` changes it until Koil quits.")
                 }
                 Choice {
                     key: "confirmChanges"

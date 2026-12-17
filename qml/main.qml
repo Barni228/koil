@@ -2586,8 +2586,8 @@ ApplicationWindow {
     // others stay, to apply later (see Koil::apply_only), and Discard (d)
     // takes the picked ones back instead (see discardPicked). When
     // confirmChanges says not to ask (asksFirst), it applies them all,
-    // unless `ask` is set (Space a, File > Apply Changes…). With `quit`
-    // (:confirm q, ZZ), it always asks, then quits (without those left
+    // unless `ask` is set (Space a, File > Apply Changes…, :confirm q).
+    // With `quit` (:confirm q, ZZ), it then quits (without those left
     // out), and No quits without applying; if the listing can't be read
     // (its errors, or a path that can't be opened), it asks to quit without
     // the changes, saying why (the status line's error, which updateListing
@@ -2607,8 +2607,8 @@ ApplicationWindow {
                 vim.showMessage("Nothing to apply");
             return;
         }
-        if (!ask && !quit && !asksFirst(actions.some(a => a.deletes)))
-            applyPicked(actions.map((a, i) => i), false, false);
+        if (!ask && !asksFirst(actions.some(a => a.deletes)))
+            applyPicked(actions.map((a, i) => i), quit, false);
         else
             askToApply(actions, quit);
     }
@@ -3163,7 +3163,7 @@ ApplicationWindow {
             quitApp(confirm);
         } else if (confirm) {
             if (listing)
-                applyChanges(true);
+                applyChanges(true, true);
             else
                 confirmDialog.ask("Save changes to “" + fileName + "”?", "", () => save(true, true), () => quitApp(true), null,
                     { yes: "Save", no: "Don't Save" });
@@ -3175,7 +3175,8 @@ ApplicationWindow {
     // Quits, unless a file is open while the listing has changes that
     // aren't applied: then it goes back to the listing instead (dropping
     // the file's unsaved changes), so they aren't lost, and with `confirm`
-    // (:confirm q, ZZ) asks to apply them before quitting.
+    // (:confirm q, ZZ) asks to apply them before quitting, whatever
+    // confirmChanges says, as they weren't in view.
     function quitApp(confirm) {
         if (listing || !koil.hasChanges()) {
             closeWindow();
@@ -3185,7 +3186,7 @@ ApplicationWindow {
         if (!listing)
             return;
         if (confirm)
-            applyChanges(true);
+            applyChanges(true, true);
         else
             vim.showMessage("Not quitting: the listing has changes that aren't applied");
     }
@@ -3430,13 +3431,15 @@ ApplicationWindow {
     // Saves the file (vim's E32 if there's none: nothing is shown), also
     // over what something else wrote there if `force` (:w!, see saveText),
     // then quits if `quit` is set and the save worked (see quitApp, which
-    // `orQuit` is passed to). Nothing is written in the listing, whose
-    // changes only Space Space and Space a apply (:w updates, as Cmd+S
-    // does), nor in the scratchpad: there :wq and ZZ quit as :q and
-    // :confirm q do.
+    // `orQuit` is passed to). In the listing, ZZ (`orQuit`) applies its
+    // changes, as Space Space does, and quits; :w only updates (as Cmd+S
+    // does), and :wq then quits as :q does. Nothing is written in the
+    // scratchpad: there :wq and ZZ quit as :q and :confirm q do.
     function save(quit, orQuit, force) {
         if (listing || scratchpad) {
-            if (quit)
+            if (quit && orQuit && listing)
+                applyChanges(true);
+            else if (quit)
                 quitCommand(false, orQuit, false);
             else if (listing)
                 updateListing();

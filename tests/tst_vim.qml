@@ -3587,9 +3587,14 @@ TestCase {
         keys("ZQ");
         compare(vim.editor, editor);
         compare(editor.text, "1 2\n3");
-        // and :q
+        // and :q, and Shift+Esc
         keys("q::q<CR>");
         compare(vim.editor, editor);
+        keys("q:");
+        compare(vim.editor, other);
+        keys("<S-Esc>");
+        compare(vim.editor, editor);
+        compare(quits.count, 0);
         compare(vim.commandLine, "");
         // q/: the searches, one run in the editor
         keys("ugg/three<CR>/2<CR>");
@@ -5289,16 +5294,23 @@ TestCase {
         compare(vim.mode, "normal");
     }
 
-    // Shift+Esc is Esc, but for a shortcut that takes it, in normal or
-    // visual mode, as Shift+Enter is Enter.
+    // Shift+Esc is :confirm q in normal mode, and else Esc, but for a
+    // shortcut that takes it, in normal or visual mode.
     function test_shiftEsc() {
         load("1\n1");
+        quits.clear();
+        keys("<S-Esc>");
+        compare(quits.signalArguments.map(a => [a[0], a[1], a[2]]), [[false, true, false]]);
+        quits.clear();
         keys("ix<S-Esc>");
         compare([editor.text, vim.mode], ["x1\n1", "normal"]);
         keys("d<S-Esc>x");
         compare(editor.text, "1\n1");
         keys("v<S-Esc>");
         compare(vim.mode, "normal");
+        keys(":ab<S-Esc>");
+        compare(vim.commandLine, "");
+        compare(quits.count, 0);
         vim.shortcuts = [{ keys: "<S-Esc>", macro: "<C-a>", label: "<S-Esc>", normal: true, visual: false }];
         keys("<S-Esc>");
         compare(editor.text, "2\n1");
@@ -5309,6 +5321,7 @@ TestCase {
         compare(vim.mode, "normal");
         compare(editor.text, "x2\n1");
         compare(vim.macroKeys("<S-Esc>x"), ["<S-Esc>", "x"]);
+        compare(quits.count, 0);
     }
 
     // Shift+Tab, and Esc, Enter and Tab with Ctrl (or Cmd, see
@@ -7815,7 +7828,7 @@ TestCase {
         help.show("");
         tryCompare(help, "opened", true);
         keys("/Space Space<CR>");
-        compare(help.matches.length, 6);
+        compare(help.matches.length, 9);
         compare(help.matchMarks["0/0t"], "56,67,1");
         compare(help.matchMarks["0/1k"], "0,11,0");
         keys("<Esc><Esc>");

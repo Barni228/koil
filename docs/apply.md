@@ -94,8 +94,10 @@
   never; `asksFirst`) can skip
   the confirmation (but not `Space a`'s or File > Apply Changes…'s: `ask`),
   applying every line (`deletes` says which delete), and Enter's create's
-  too. `:confirm q` and `ZZ` always ask, and their question is whether to
-  quit without the changes; there, what's left out is lost with them
+  too, and `ZZ`'s in the listing, which is Space Space and quitting.
+  `:confirm q` always asks, as `ZZ` does in a file or the scratchpad
+  while the listing has changes, which weren't in view. The question when
+  quitting is whether to quit without the changes; there, what's left out is lost with them
   ("Apply 2 of these 5 changes and quit without the rest?"), and there's
   no Discard, as No quits without them all.
 - **Undo history** (`undoApply`, koil-core's `Koil::undoable` and
@@ -288,12 +290,17 @@
   `checkModified`), so `a` typed and deleted, or undone, leaves it off.
   The texts are compared only when they're as long (`System.sameText`).
   A sync merged into an edited listing makes that unknown (null) until
-  it's shown again. `:q` updates first (`unsaved`); `:confirm q` (and
-  `ZZ` in the listing) asks to
-  apply the changes, where No quits without them; if the listing can't be
+  it's shown again. `:q` updates first (`unsaved`); `:confirm q` asks to
+  apply the changes, where No quits without them, and so does `ZZ` in the
+  listing, unless the "Ask before applying" setting has it apply them
+  unasked (one that fails keeps the window open); if the listing can't be
   read (errors, or a path that can't be opened), they ask instead whether
   to quit without them, under the update's error. `:wq` updates, as `:w`
   does, then quits as `:q` (`quitCommand`), so it doesn't apply either.
+  Shift+Esc in normal mode is `:confirm q`, which vim has no key for. It's
+  one of vim's (`normalActions`), beside `ZZ`, not one of `commandKeys`,
+  so a shortcut can take it. With keys before it (`d`), and in the other
+  modes, where Shift may still be down from typing, it's Esc.
 - **Quitting**: `:q` with unsaved changes fails (E37), unless autosave
   saves them first (see Autosave); `:confirm q` asks
   instead, in a `ConfirmDialog` rather than a `MessageDialog` (which is native

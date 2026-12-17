@@ -370,7 +370,7 @@ QtObject {
         "<C-d>", "<C-u>", "<C-f>", "<C-b>", "<PageDown>", "<PageUp>"]
     readonly property var normalActions: ["i", "a", "I", "A", "gI", "o", "O", "v", "V", "x", "<Del>", "X",
         "s", "S", "C", "D", "Y", "p", "P", "J", "gJ", "u", "<C-r>", ".", "~", "r", "R", ":", "/", "?",
-        "ZZ", "ZQ", "zz", "zt", "zb", "<C-e>", "<C-y>", "zh", "zl", "zH", "zL", "zs", "ze", "gv", "gh", "<C-a>",
+        "ZZ", "ZQ", "<S-Esc>", "zz", "zt", "zb", "<C-e>", "<C-y>", "zh", "zl", "zH", "zL", "zs", "ze", "gv", "gh", "<C-a>",
         "<C-x>", "q", "@", "Q", "<C-v>", "<Esc>", "&", "g&", "gf", "gx", "m", "gn", "gN", "ga", "gA"]
     // Ctrl-C leaves visual mode, as Esc does (vim's v_CTRL-C).
     readonly property var visualActions: ["<Esc>", "<C-c>", "v", "V", "<C-v>", "o", "O", "x", "<Del>", "X", "D",
@@ -942,7 +942,8 @@ QtObject {
     }
 
     // The key `tok` without its Shift, where vim has no use for that: Shift
-    // and a key vim knows (Shift+Esc, Shift+PageDown) is the key alone, and
+    // and a key vim knows (Shift+PageDown, and Shift+Esc but where normal
+    // mode has it quit) is the key alone, and
     // Ctrl+Shift and a letter (<C-K>) is Ctrl and the letter (<C-k>, as
     // vim reads it), but for a shortcut that takes it (in normal or visual
     // mode).
@@ -2635,6 +2636,13 @@ QtObject {
                 closeCommandWindow();
             else
                 outside(() => quitRequested(true, false, false));
+            break;
+        case "<S-Esc>":
+            // :confirm q, which vim has no key for.
+            if (commandWindow)
+                closeCommandWindow();
+            else
+                outside(() => quitRequested(false, true, false));
             break;
         case "zz":
         case "zt":

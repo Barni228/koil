@@ -144,8 +144,9 @@ function sections(help) {
                     + "back."],
                 ["icons", "The cursor skips each line's icon and the spaces after it, so `0` goes to the "
                     + "name. `Backspace` there clears the icon (the entry becomes new), then joins lines."],
-                ["quitting", "`:conf q` and `ZZ` ask to apply the changes first. In a file, quitting goes "
-                    + "back to the listing while it has changes (`:qa!` still quits)."],
+                ["quitting", "`ZZ` applies the changes, as `Space Space` does, then quits; `:conf q` always "
+                    + "asks first. In a file, quitting goes back to the listing while it has changes, where both "
+                    + "ask (`:qa!` still quits)."],
                 ["path", "The field at the top: a dir or a glob, like `~/src/**/*.rs` (a regex with `:set "
                     + "regex`). Write `/`, also on Windows: in a pattern, `\\` escapes."
                     + (isWindows ? " `/` alone is the drives, and `t:` drive T's root." : "")],
@@ -308,12 +309,14 @@ function sections(help) {
                 ["`:sav path`", "Save as another file, from the open dir (`~` is the home dir), and show it in "
                     + "its place, as File > Save As…: not over a file, but with `:sav! path`."],
                 ["`:wq`  `:x`", "Save and quit (in the listing: update and quit, as `:q`)."],
-                ["`ZZ`", "Save and quit (in the listing: `:confirm q`)."],
+                ["`ZZ`", "Save and quit (in the listing: apply, as `Space Space`, and quit)."],
                 ["`:q`  `:qa`", "Quit, unless there are unsaved changes: close the window, and Koil with the "
                     + "last one."],
                 ["`:q!`  `ZQ`", "Quit without saving."],
                 ["`:qa!`", "Quit without saving anything."],
-                ["`:conf q`  `:confirm q`", "Quit, asking whether to save first (`y`, `n`, or `c` to cancel)."],
+                ["`:conf q`  `:confirm q`  `Shift-Esc`", "Quit, asking whether to save first (`y`, `n`, or `c` to "
+                    + "cancel), or at once with nothing to save. `Shift-Esc` does in normal mode; elsewhere it's "
+                    + "`Esc`."],
                 ["`:42`  `:$`  `:+3`", "Go to line 42, the last line, or 3 lines down."],
                 ["`:!cmd`", "Run a shell command (see `:h !`)."],
                 ["`:s/old/new/`  `:%s/old/new/g`", "Replace on the line, or every match in the file (see `:h s`)."],
@@ -648,8 +651,9 @@ function sections(help) {
                 ["`<F1>` … `<F35>`", "The F-keys, which do nothing but run a shortcut."],
                 ["`<S-CR>`  `<S-Tab>`  `<S-Left>`  `<S-F5>`", "`Shift` and a key with a name (any above but "
                     + "`<BS>` and `<Del>`). `<S-CR>` is vim's `Enter` in the listing, and `<S-Tab>` the dir "
-                    + "before while completing a path; the others are the key alone, unless a shortcut takes "
-                    + "them. `Shift` and a character is that character: `A`, `?`."],
+                    + "before while completing a path, and `<S-Esc>` is `:confirm q` in normal mode; the others are "
+                    + "the key alone, unless a shortcut takes them. `Shift` and a character is that character: "
+                    + "`A`, `?`."],
                 ["`<C-a>` … `<C-z>`", "`Ctrl` and a letter, lowercase" + (isMac ? " (the `⌃` key, not `⌘`)" : "")
                     + ", as in `:h ctrl`. A shortcut on one comes before vim's, and before what the "
                     + "key does in a text field" + (isMac ? " (`⌃K`)" : " (`Ctrl+A`)") + "."],
@@ -796,7 +800,7 @@ function sections(help) {
                     + "after the lines."],
                 ["`zL`  `zH`", "Scroll sideways half the view."],
                 ["`zs`  `ze`", "Scroll sideways to put the cursor at the left or right edge."],
-                ["`ZZ`", "Save and quit (in the listing: `:confirm q`)."],
+                ["`ZZ`", "Save and quit (in the listing: apply, as `Space Space`, and quit)."],
                 ["`ZQ`", "Quit without saving."],
                 ["`za`  `zo`  `zc`", "In the help: fold or unfold the section the cursor is on (`za`), "
                     + "unfold it, or fold it (see `:h help`)."],

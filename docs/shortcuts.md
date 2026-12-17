@@ -153,7 +153,8 @@
   nothing, not even end it, and so until that said so), and in replace
   mode nothing (`runKey` reads them only if a shortcut takes the keys
   so far with them), and Enter's make no line break in the path field.
-  Shift and a key vim knows (`<S-Esc>`, `<S-PageDown>`) is that
+  Shift and a key vim knows (`<S-PageDown>`, and `<S-Esc>` but in normal
+  mode, where it's `:confirm q`, see Quitting) is that
   key alone, and Ctrl+Shift and a letter is Ctrl and the letter (`<C-K>`
   is `<C-k>`, as vim reads it, also written by hand; `keyPressed` reads
   it so before its own Ctrl+V, and a macro records the `<C-k>`), but for
