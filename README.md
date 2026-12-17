@@ -77,6 +77,11 @@ until you apply, and your edits stay while you go through other dirs.
 - **Reindent** with `=`: `==` the line, `gg=G` the file. A line in
   brackets (or HTML tags) goes a level deeper than the line they open on;
   lines in none keep their indent, so Python and YAML don't break.
+- **Brackets and quotes close themselves** as you type, where that isn't
+  in the way: not before a word, nor for an apostrophe. Typing the closing
+  one steps over it, Backspace between the two deletes both, and Enter in
+  `{}` opens a line between. In the listing, only brackets.
+  `:set noautopairs` (or Settings) turns it off.
 - **Guessed indent** with `g=`, for Python and YAML: a line goes where
   the lines around it say (a level deeper after a `:`), and a pasted
   block moves to fit, keeping its own levels.

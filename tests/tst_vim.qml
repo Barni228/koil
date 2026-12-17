@@ -610,6 +610,8 @@ TestCase {
         vim.singleLine = false;
         vim.linePrefixes = false;
         vim.bangEntries = "";
+        vim.fileName = "";
+        vim.autoPairs = true;
         vim.commandKeys = {};
         vim.visualCommandKeys = {};
         vim.ownKeys = [];
@@ -10057,5 +10059,237 @@ TestCase {
         keys("i <Esc>");
         compare(vim.editor.text, "a c def");
         compare(seen, [" ", "l", " ", "d", "i"]);
+    }
+
+    // `spec` with the keys `typed` typed in insert mode at its |, as the
+    // text with a | at the cursor.
+    function typedAt(spec, typed) {
+        const p = spec.indexOf("|");
+        load(spec.replace("|", ""));
+        const atEnd = p === editor.length || editor.text[p] === "\n";
+        vim.jumpTo(atEnd && p > 0 && editor.text[p - 1] !== "\n" ? p - 1 : p);
+        keys((atEnd ? "a" : "i") + typed);
+        compare(vim.mode, "insert");
+        const c = editor.cursorPosition;
+        return editor.text.slice(0, c) + "|" + editor.text.slice(c);
+    }
+
+    // Typing a bracket or quote puts in what closes it, where it isn't in
+    // the way.
+    function test_autoPairs_data() {
+        const js = "a.js";
+        return [
+            { tag: "bracket", from: "foo|", typed: "(", to: "foo(|)" },
+            { tag: "inside", from: "|", typed: "f([{", to: "f([{|}])" },
+            { tag: "over", from: "foo|", typed: "(a[1])", to: "foo(a[1])|" },
+            { tag: "before a blank", from: "a | b", typed: "(", to: "a (|) b" },
+            { tag: "before a sign", from: "a|, b", typed: "[", to: "a[|], b" },
+            { tag: "before a word", from: "|foo", typed: "(", to: "(|foo" },
+            { tag: "before a string", from: "f |\"a\"", typed: "(", to: "f (|\"a\"" },
+            { tag: "escaped", from: "|", typed: "\\(", to: "\\(|" },
+            { tag: "closed on the line", from: "foo|)", typed: "(", to: "foo(|)" },
+            { tag: "in closed ones", from: "(foo|)", typed: "(", to: "(foo(|))" },
+            // The ) was there before, so it isn't the one typed.
+            { tag: "there before", from: "(foo|)", typed: ")", to: "(foo)|)" },
+            { tag: "there before, empty", from: "(|)", typed: "<BS>", to: "|)" },
+            { tag: "backspace", from: "foo|", typed: "(<BS>", to: "foo|" },
+            { tag: "backspace, inside", from: "|", typed: "([<BS><BS>", to: "|" },
+            { tag: "backspace, text", from: "|", typed: "(a<BS>", to: "(|)" },
+            { tag: "backspace, typed over", from: "|", typed: "()<BS>", to: "(|" },
+            { tag: "moved out and back", from: "|", typed: "(a<Left><Right>)", to: "(a)|" },
+            { tag: "typed elsewhere", from: "|\nx", typed: "(a<Right><Right>b<Left><Left><Left>)", to: "(a)|)\nbx" },
+            { tag: "delete", from: "|", typed: "(<Del>)", to: "()|" },
+            // Quotes.
+            { tag: "quote", file: js, from: "x = |", typed: "\"", to: "x = \"|\"" },
+            { tag: "quote, over", file: js, from: "f|", typed: "('a', \"b\", `c`)", to: "f('a', \"b\", `c`)|" },
+            { tag: "apostrophe", file: js, from: "// |", typed: "don't 'a", to: "// don't 'a|'" },
+            { tag: "prefix", file: "a.py", from: "x = |", typed: "f'a' + rb\"", to: "x = f'a' + rb\"|\"" },
+            { tag: "in a string", file: js, from: "\"a |\"", typed: "('b'", to: "\"a ('b'|)\"" },
+            { tag: "a quote's string", file: js, from: "f|", typed: "('\"')", to: "f('\"')|" },
+            { tag: "string ends before its bracket", file: js, from: "|", typed: "\"a({\" + b", to: "\"a({\" + b|" },
+            { tag: "string in a string's bracket", file: "a.sh", from: "|", typed: "\"$(a \"b\")\"",
+                to: "\"$(a \"b\")\"|" },
+            { tag: "ends a string", file: js, from: "\"a |", typed: "\"", to: "\"a \"|" },
+            { tag: "starts a string", file: js, from: "x = | a\"", typed: "\"", to: "x = \"| a\"" },
+            { tag: "escaped quote", file: js, from: "|", typed: "\"\\\"a\"", to: "\"\\\"a\"|" },
+            { tag: "three", file: "a.py", from: "|", typed: "\"\"\"a\"\"\"", to: "\"\"\"a\"\"\"|" },
+            { tag: "fence", file: "a.md", from: "|", typed: "```js", to: "```js|" },
+            { tag: "empty string", file: js, from: "f(|)", typed: "\"\"", to: "f(\"\"|)" },
+            { tag: "quote, backspace", file: js, from: "|", typed: "'<BS>", to: "|" },
+            { tag: "apostrophe after a sign", file: js, from: "// |", typed: "`a!`'s", to: "// `a!`'s|" },
+            { tag: "a quote's character", file: "a.rs", from: "|", typed: "f('\"')", to: "f('\"')|" },
+            { tag: "a variable's", file: js, from: "// |", typed: "u's", to: "// u's|" },
+            { tag: "backslash in code", file: "a.md", from: "|", typed: "(`C:\\`)", to: "(`C:\\`)|" },
+            { tag: "regex in a string", file: js, from: "|", typed: "\"\\\\(a\"", to: "\"\\\\(a\"|" },
+            { tag: "lifetime", file: "/a/b.rs", from: "fn f<|", typed: "'a>(", to: "fn f<'a>(|)" },
+            { tag: "prose", file: "", from: "|", typed: "'90s \"a\" (b)", to: "'90s \"a\" (b)|" },
+            { tag: "lisp", file: "a.el", from: "|", typed: "('a `b \"c\")", to: "('a `b \"c\")|" },
+            { tag: "vim's comment", file: ".vimrc", from: "|", typed: "\" a", to: "\" a|" },
+            // Enter.
+            { tag: "enter", from: "if (a) |", typed: "{<CR>b;", to: "if (a) {\n    b;|\n}" },
+            { tag: "enter, indented", from: "\ta |", typed: "{<CR>", to: "\ta {\n\t\t|\n\t}" },
+            { tag: "enter, the file's indent", from: "a\n  b\na\n  b|", typed: "[<CR>",
+                to: "a\n  b\na\n  b[\n    |\n  ]" },
+            { tag: "enter, with Shift", from: "|", typed: "{<S-CR>", to: "{\n    |\n}" },
+            { tag: "enter, after text", from: "|", typed: "{a<CR>}", to: "{a\n}|" },
+            { tag: "enter, closed below", from: "|", typed: "{<CR>a;<CR>}b", to: "{\n    a;\n}b|" },
+            { tag: "enter, closed after text", from: "|", typed: "({<CR>a})", to: "({\n    a})|" },
+            { tag: "enter, closed at once", from: "\tf |", typed: "{<CR>}", to: "\tf {\n\t}|" },
+            { tag: "enter, closing another", from: "|", typed: "{<CR>b<Left>{<Right>}", to: "{\n    {b}|\n}" },
+            { tag: "enter, there before", from: "{|}", typed: "<CR>", to: "{\n|}" },
+            { tag: "enter, in quotes", file: js, from: "|", typed: "`<CR>", to: "`\n|`" },
+            { tag: "enter, then to it", from: "|", typed: "{<CR>a<Right>}", to: "{\n    a\n}|" }
+        ];
+    }
+
+    function test_autoPairs(data) {
+        vim.fileName = data.file === undefined ? "a.c" : data.file;
+        compare(typedAt(data.from, data.typed), data.to);
+        // As a macro types it, without the editor.
+        const typed = data.typed, left = data.from.indexOf("|");
+        load(data.from.replace("|", ""));
+        const atEnd = left === editor.length || editor.text[left] === "\n";
+        vim.jumpTo(atEnd && left > 0 && editor.text[left - 1] !== "\n" ? left - 1 : left);
+        vim.registers = { q: { text: "", linewise: false, hidden: [], blockwise: false,
+            keys: [atEnd ? "a" : "i"].concat(typed.match(/<[^<>]+>|[\s\S]/g)) } };
+        keys("@q");
+        compare(editor.text, data.to.replace("|", ""));
+    }
+
+    // Around an insert: undo, ., counts, the ". register, Esc, :normal and
+    // the option.
+    function test_autoPairsInserts() {
+        load("a\nb");
+        keys("A(x<Esc>");
+        compare([editor.text, vim.cursor], ["a(x)\nb", 2]);
+        // . closes it too, and ". has what closes it.
+        keys("jA<Esc>k.");
+        keys("jA(x<Esc>");
+        compare(editor.text, "a(x)\nb(x)");
+        keys("\".p");
+        compare(editor.text, "a(x)\nb(x(x))");
+        keys("uu");
+        compare(editor.text, "a(x)\nb");
+        keys("u");
+        compare(editor.text, "a\nb");
+        // A count types the pair again, not in itself, typed over or not.
+        load("");
+        keys("3i(x<Esc>");
+        compare(editor.text, "(x)(x)(x)");
+        load("");
+        keys("3i(x)<Esc>");
+        compare(editor.text, "(x)(x)(x)");
+        load("");
+        keys("3ia(<BS><Esc>");
+        compare(editor.text, "aaa");
+        load("y");
+        keys("2of(x<Esc>");
+        compare(editor.text, "y\nf(x)\nf(x)");
+        load("");
+        keys("2i{<CR>x<Esc>");
+        compare(editor.text, "{\n    x\n}{\n    x\n}");
+        load("a\nb");
+        keys("A {<CR>x<Esc>G.");
+        compare(editor.text, "a {\n    x\n}\nb {\n    x\n}");
+        // What was put in is still to be typed after Esc, and after edits
+        // elsewhere, but not once something is typed elsewhere.
+        load("x\ny");
+        keys("A(foo<Esc>bcwbar");
+        compare(editor.text, "x(bar)\ny");
+        keys("<Esc>jOz<Esc>kf)i)");
+        compare(editor.text, "x(bar))\nz\ny");
+        load("y\nx");
+        keys("GA(foo<Esc>ggyyPGA<Esc>ha)");
+        compare(editor.text, "y\ny\nx(foo)");
+        // Undone, it isn't there any more.
+        load("()");
+        keys("a(<Esc>ui)");
+        compare(editor.text, ")()");
+        // Vim's own keys don't close it, the user's do.
+        load("a\nb");
+        keys(":%normal A(<CR>");
+        compare(editor.text, "a()\nb()");
+        keys(":%normal! A(<CR>");
+        compare(editor.text, "a()(\nb()(");
+        // Replace mode types one character over another.
+        load("abc");
+        keys("R(<Esc>");
+        compare(editor.text, "(bc");
+        // Off.
+        keys(":set noautopairs<CR>");
+        load("");
+        keys("i({<BS><Esc>");
+        compare(editor.text, "(");
+        keys(":set ap?<CR>");
+        compare(vim.message, "noautopairs");
+        keys(":set ap&<CR>");
+        verify(vim.autoPairs);
+    }
+
+    // At many cursors, each has its own pair.
+    function test_autoPairsCursors() {
+        load("aa\nbb x\ncc");
+        keys("<C-v>jj$A(");
+        compare(editor.text, "aa()\nbb x()\ncc()");
+        keys("[y");
+        compare(editor.text, "aa([y])\nbb x([y])\ncc([y])");
+        keys("])");
+        compare(editor.text, "aa([y])\nbb x([y])\ncc([y])");
+        keys("{<BS>!<Esc>");
+        compare(editor.text, "aa([y])!\nbb x([y])!\ncc([y])!");
+        // Only where it isn't before a word.
+        load("a b\na\na b");
+        keys("<C-v>jjlI(<Esc>");
+        compare(editor.text, "(a b\n(a\n(a b");
+        // Over a long text too, where each is an edit of its own.
+        const far = "x".repeat(3000);
+        load("a\n" + far + "\nb\n" + far + "\nc");
+        vim.toggleCursor(3003);
+        vim.toggleCursor(6006);
+        keys("a({<CR>z})<Esc>");
+        compare(editor.text, "a({\n    z})\n" + far + "\nb({\n    z})\n" + far + "\nc({\n    z})");
+    }
+
+    // In the listing, names get brackets but not quotes, and Enter is a new
+    // entry's; not in the path field nor the command-line window.
+    function test_autoPairsBuffers() {
+        load("   a.jpg\n   b");
+        vim.linePrefixes = true;
+        keys("ea (");
+        compare(editor.text, "   a ().jpg\n   b");
+        keys("1)<Esc>");
+        compare(editor.text, "   a (1).jpg\n   b");
+        keys("jA '\"[<BS><Esc>");
+        compare(editor.text, "   a (1).jpg\n   b '\"");
+        keys("A(<CR>c<Esc>");
+        compare(editor.text, "   a (1).jpg\n   b '\"(\n   c)");
+        vim.linePrefixes = false;
+        load("");
+        vim.singleLine = true;
+        keys("i(<Esc>");
+        vim.singleLine = false;
+        compare(editor.text, "(");
+        load("");
+        vim.commandWindow = ":";
+        keys("i(<Esc>");
+        vim.commandWindow = "";
+        compare(editor.text, "(");
+    }
+
+    // Hidden text and what the editor types itself stay right around a pair.
+    function test_autoPairsTracking() {
+        load("M ab");
+        keys("wi([x");
+        compare(render(), "<M:h1> ([xab");
+        load("ab M");
+        keys("ea(q");
+        compare(render(), "ab(q) <M:h1>");
+        // Typed by the editor alone, as an input method does.
+        editor.insert(editor.cursorPosition, "é");
+        keys(")");
+        compare(render(), "ab(qé) <M:h1>");
+        compare(editor.cursorPosition, 6);
+        keys("<Esc>u");
+        compare(render(), "ab <M:h1>");
     }
 }

@@ -142,6 +142,10 @@ QtObject {
     // Settings, which defaultAutoSave is.
     property bool autoSave: false
     property bool defaultAutoSave: false
+    // :set autopairs: typing a bracket or quote puts in what closes it
+    // (see Auto pairs), with its default, the saved one.
+    property bool autoPairs: true
+    property bool defaultAutoPairs: true
     // Koil's :set theme, confirm and shellenv, the settings saved for the
     // look ("system", "light" or "dark"), when applying asks first
     // ("always", "deleting" or "never", see main.qml's asksFirst) and
@@ -477,8 +481,8 @@ QtObject {
     // Replaced, never changed in place, as `cursors` is.
     property var marked: []
     // While replaceRanges makes its edits as one, having moved the marked
-    // lines itself; and while I or A types on the marked lines, which stay
-    // marked until it ends (see endInsert).
+    // lines (and `pairs`) itself; and while I or A types on the marked
+    // lines, which stay marked until it ends (see endInsert).
     property bool placingMarks: false
     property bool markedInsert: false
     // What the find bar finds in, while its Find in Selection is on: spans
@@ -493,6 +497,13 @@ QtObject {
     // back to after it unless the cursors moved.
     property var blockHome: null
     property var replaceStack: []
+    // What closes the brackets and quotes typed (see Auto pairs), where
+    // Koil put it in and it's still to be typed, as { open, close, insert
+    // }: where both of the pair are, and the insert (insertCount) it was
+    // typed in. Edits move them (see movedPairs), one that touches either
+    // ends it, and so does typing with no cursor between them (livePairs).
+    property var pairs: []
+    property int insertCount: 0
     property bool syncing: false
     property bool replaying: false
     // Macros: the register being recorded into ("" when not recording) and
@@ -601,8 +612,8 @@ QtObject {
     // spans, target, before }, the matches it would replace, or once its
     // replacement is typed, what replaced them in the buffer, as { start,
     // end }; the index of the one to show; and the buffer before it was
-    // replaced, { text, hidden, cursors, cursor, marked, findScope } (null
-    // if it wasn't). Likewise, with `findBar` set, what the find bar's
+    // replaced, { text, hidden, cursors, cursor, marked, pairs, findScope }
+    // (null if it wasn't). Likewise, with `findBar` set, what the find bar's
     // Replace All would do (see previewReplacements). Null otherwise, and
     // while it would replace nothing.
     property var substitution: null
@@ -677,6 +688,7 @@ QtObject {
         findScope = null;
         yanked = null;
         blockHome = null;
+        pairs = [];
         setMode("normal");
         setCursor(0);
         // Not the column of the text before (the listing's, when a file
@@ -1214,6 +1226,7 @@ QtObject {
         marked = s.marked || [];
         findScope = null;
         yanked = null;
+        pairs = [];
         trackedText = t;
         cursor = clampNormal(t, s.cursor || 0);
         setMode("normal");
@@ -1368,6 +1381,13 @@ QtObject {
                 insertMove(tok);
             else if (typed)
                 typeKey(tok);
+            return true;
+        }
+        // What vim types for a pair (see Auto pairs), but not over what's
+        // selected.
+        const paired = typed && to === from ? pairedEdit(tok) : null;
+        if (paired && paired(bufferText(), cursor)) {
+            typeKey(tok);
             return true;
         }
         // The editor's backspace deletes one code point, which would leave
@@ -2958,6 +2978,7 @@ QtObject {
         beginChange();
         setMode("insert");
         setCursor(prefixEmptyLine(pos));
+        insertCount++;
         insertSession = { count: count, keys: [], openLine: openLine, dot: replaying ? null : dot, broken: false };
     }
 
@@ -2981,6 +3002,7 @@ QtObject {
             if (s.dot)
                 s.dot.insertKeys = s.keys.slice();
             s.broken = true;
+            s.closers = typedClosers();
         }
         commitChange();
         beginChange();
@@ -2994,7 +3016,7 @@ QtObject {
         const s = insertSession;
         insertSession = null;
         if (s)
-            lastInsert = insertedText(s.keys);
+            lastInsert = insertedText(s.keys) + (s.broken ? s.closers : typedClosers());
         if (s && !s.broken) {
             if (s.dot)
                 s.dot.insertKeys = s.keys.slice();
@@ -3033,15 +3055,19 @@ QtObject {
     // as one edit at each cursor rather than key by key, as each edit has
     // Qt and vim go over all the text (10000osome text<Esc> took about two
     // minutes). Keys that delete, Enter in the listing (which depends on
-    // where it's typed, see typedEdit) and replace mode go key by key, as a
-    // long command (see startTask): 10000ia<BS>b<Esc> took over a minute,
-    // which nothing could stop.
+    // where it's typed, see typedEdit) or between a pair (`split`), and
+    // replace mode go key by key, as a long command (see startTask):
+    // 10000ia<BS>b<Esc> took over a minute, which nothing could stop. Each
+    // time goes after what closes the pairs the one before left open (see
+    // Auto pairs): 3i(x<Esc> types (x)(x)(x).
     function repeatInsert(s, done) {
         const n = s.count - 1;
         const keyByKey = k => k === "<BS>" || k === "<Del>" || k === "<D-BS>" || linePrefixes && k === "<CR>";
-        if (n > 0 && (mode !== "insert" || s.keys.some(keyByKey))) {
+        if (n > 0 && (mode !== "insert" || s.split || s.keys.some(keyByKey))) {
             let i = 0;
             startTask(s.label, n, () => {
+                if (pairs.length)
+                    setCursor(editAll(closersEnd));
                 if (s.openLine) {
                     setCursor(editAll(q => {
                         const le = Txt.lineEnd(bufferText(), q);
@@ -3056,10 +3082,10 @@ QtObject {
             return;
         }
         if (n > 0) {
-            const typed = s.keys.map(typedText).join("");
-            const text = (s.openLine ? lineBreak + typed : typed).repeat(n);
+            const typed = (s.openLine ? lineBreak : "") + s.keys.map(typedText).join("");
             setCursor(editAll(q => {
-                const at = s.openLine ? Txt.lineEnd(bufferText(), q) : q;
+                const t = bufferText(), end = closersEnd(q), at = s.openLine ? Txt.lineEnd(t, end) : end;
+                const text = (typed + t.slice(q, end)).repeat(n);
                 replaceRange(at, at, text);
                 return at + text.length;
             }));
@@ -3094,7 +3120,13 @@ QtObject {
             replaceKey(tok);
             return;
         }
-        const edit = (t, p) => typedEdit(t, p, tok);
+        const paired = pairedEdit(tok), session = insertSession;
+        const edit = (t, p) => {
+            const e = paired && paired(t, p);
+            if (e && e.split && session)
+                session.split = true;
+            return e || typedEdit(t, p, tok);
+        };
         if (cursors.length && editAtOnce(edit))
             return;
         setCursor(editAll(p => {
@@ -3102,6 +3134,8 @@ QtObject {
             if (!e)
                 return p;
             replaceRange(e.start, e.end, e.text);
+            if (e.opens)
+                addPairs([e.start]);
             return e.start + editCursor(e);
         }));
     }
@@ -3162,6 +3196,7 @@ QtObject {
         const ends = replaceRanges(all.map(x => x.e));
         shifting = null;
         const placed = all.map((x, i) => Object.assign({}, x.c, { pos: ends[i] - x.e.text.length + editCursor(x.e) }));
+        addPairs(all.map((x, i) => x.e.opens ? ends[i] - x.e.text.length : -1).filter(p => p >= 0));
         const main = placed.find(c => c.main);
         setCursors(placed.filter(c => c !== main), main.pos);
         setCursor(main.pos);
@@ -3201,7 +3236,7 @@ QtObject {
                 list = movedMarks(list, t, edits[i].start, edits[i].end, edits[i].text);
             return list;
         };
-        const marks = moved(marked);
+        const marks = moved(marked), closing = pairs.length ? movedPairs(edits) : pairs;
         moveLineRuns(moved, last, length - (last - first));
         // The editor's cursor moves to the end of the new text, and the view
         // follows it: keep the view where it was.
@@ -3209,6 +3244,7 @@ QtObject {
         placingMarks = true;
         replaceRange(first, last, parts.join(""), entries);
         placingMarks = false;
+        pairs = closing;
         if (marks !== marked)
             marked = marks;
         if (view) {
@@ -3281,6 +3317,155 @@ QtObject {
             leaveInsert();
         }
         replaying = false;
+    }
+
+    // ---- Auto pairs --------------------------------------------------------
+    // With `autoPairs`, typing a bracket or quote puts what closes it after
+    // the cursor, where it isn't likely to be in the way (Txt.closerOf).
+    // Koil keeps where (`pairs`), and typing that then steps over it,
+    // Backspace between the two deletes both, and Enter between brackets
+    // puts the closing one on a line of its own, the cursor on one between,
+    // a level deeper. Only for those Koil put in: a bracket that was there
+    // is never taken for the one typed. See Auto pairs in docs/vim.md.
+
+    // What the insert-mode key `tok` does for the pairs: a function of the
+    // text and the position of a cursor that gives an edit as typedEdit's,
+    // with `opens` if it puts in a pair and `split` if it puts one on lines
+    // of its own, or null where the key does what it does without pairs.
+    // Null if that's everywhere. Not in the path field, whose Tab would
+    // complete a path before a bracket left after it, nor in the
+    // command-line window, whose commands take brackets that aren't paired
+    // (as the command line doesn't), nor for :normal!'s keys, which do
+    // vim's own.
+    function pairedEdit(tok) {
+        livePairs();
+        if (!autoPairs || singleLine || commandWindow !== "" || plainKey || mode !== "insert"
+                || (tok === "<BS>" || tok === "<CR>" ? !pairs.length : !"()[]{}\"'`".includes(tok)))
+            return null;
+        const byClose = {};
+        for (const r of pairs)
+            byClose[r.close] = r;
+        // A quote in a file's name is more often alone (an apostrophe, 7").
+        const name = linePrefixes ? null : fileName;
+        const opensAbove = (i, ls) => byClose[i] !== undefined && byClose[i].open < ls;
+        let unit = null;
+        return (t, p) => {
+            const own = byClose[p], between = own !== undefined && own.open === p - 1;
+            if (tok === "<BS>")
+                return between ? { start: p - 1, end: p + 1, text: "" } : null;
+            if (tok === "<CR>") {
+                if (!between || linePrefixes || !")]}".includes(t[p]))
+                    return null;
+                if (unit === null)
+                    unit = Txt.indentUnit(t);
+                const indent = /^[ \t]*/.exec(t.slice(Txt.lineStart(t, p), p))[0], inside = lineBreak + indent + unit;
+                return { start: p, end: p, text: inside + lineBreak + indent, cursor: inside.length, split: true };
+            }
+            // Over it: typed in its place, so it's the user's from now on.
+            if (own !== undefined && t[p] === tok && !Txt.closingEscaped(t, p, tok))
+                return { start: p, end: p + 1, text: tok };
+            const later = linePrefixes ? null : closedLater(t, p, tok, byClose);
+            if (later)
+                return later;
+            const close = Txt.closerOf(t, p, tok, name, opensAbove);
+            // With pairs to keep, vim types it anyway: the editor's edit is
+            // found by comparing the texts (see trackEdit), which can't tell
+            // a quote typed before the closing one from one after it.
+            return close ? { start: p, end: p, text: tok + close, cursor: 1, opens: true }
+                : pairs.length ? { start: p, end: p, text: tok } : null;
+        };
+    }
+
+    // What typing `tok` at p in t does when the one Koil put in (`byClose`,
+    // the pairs by where those are) is further on, as an edit (see
+    // pairedEdit), so what's typed whole is what it would be without pairs.
+    // A bracket takes the place of one past only blanks and line breaks,
+    // on a line below since Enter: `f(` Enter `a)` has its ) after a, and on
+    // a blank line it's on that line, indented as Koil's was ({ Enter a;
+    // Enter }). A quote ends its string before the brackets open in it are
+    // closed, so what would have closed them goes ("*+?{"). Null if there's
+    // none, or tok closes a bracket opened since.
+    function closedLater(t, p, tok, byClose) {
+        if (!pairs.length)
+            return null;
+        if (!")]}".includes(tok)) {
+            let q = p;
+            while (byClose[q] !== undefined && ")]}".includes(t[q]))
+                q++;
+            const string = byClose[q];
+            return q > p && string !== undefined && string.open < p && t[q] === tok && !Txt.closingEscaped(t, p, tok)
+                ? { start: p, end: q + 1, text: tok } : null;
+        }
+        let q = p;
+        while (q < t.length && Txt.charClass(t[q], false) === 0)
+            q++;
+        const own = byClose[q];
+        if (own === undefined || q === p || t[q] !== tok || own.open >= p)
+            return null;
+        let open = 0;
+        for (let i = own.open + 1; i < p; i++) {
+            if (t[i] === t[own.open])
+                open++;
+            else if (t[i] === tok && open > 0)
+                open--;
+        }
+        if (open > 0)
+            return null;
+        const ls = Txt.lineStart(t, p), below = Txt.lineStart(t, q);
+        return below > p && /^[ \t]*$/.test(t.slice(ls, p)) ? { start: ls, end: q + 1, text: t.slice(below, q + 1) }
+            : { start: p, end: q + 1, text: tok };
+    }
+
+    // Keeps the pairs typed at `starts` (see pairedEdit), in the text with
+    // them.
+    function addPairs(starts) {
+        if (!starts.length)
+            return;
+        pairs = pairs.concat(starts.map(p => ({ open: p, close: p + 1, insert: insertCount })));
+        trackedText = bufferText();
+    }
+
+    // Drops the pairs no cursor is in: what closes them is text like any
+    // other once something is typed elsewhere.
+    function livePairs() {
+        if (!pairs.length)
+            return;
+        const all = cursors;
+        pairs = pairs.filter(r => {
+            if (cursor > r.open && cursor <= r.close)
+                return true;
+            const i = Txt.partition(0, all.length, k => all[k].pos <= r.open);
+            return i < all.length && all[i].pos <= r.close;
+        });
+    }
+
+    // `pairs` after `edits` ({ start, end, text }, in order and apart),
+    // without those whose bracket or quote one replaces.
+    function movedPairs(edits) {
+        // The edits that end at q or before it, and by how much they move
+        // it, from the ones found last: one pass for pairs side by side.
+        let k = 0, by = 0;
+        const moved = q => {
+            for (; k < edits.length && edits[k].end <= q; k++)
+                by += edits[k].text.length - (edits[k].end - edits[k].start);
+            for (; k > 0 && edits[k - 1].end > q; k--)
+                by -= edits[k - 1].text.length - (edits[k - 1].end - edits[k - 1].start);
+            return k < edits.length && edits[k].start <= q ? -1 : q + by;
+        };
+        return pairs.map(r => ({ open: moved(r.open), close: moved(r.close), insert: r.insert }))
+            .filter(r => r.open >= 0 && r.close >= 0);
+    }
+
+    // Where what closes the pairs this insert left open around p ends (p,
+    // if there are none).
+    function closersEnd(p) {
+        return pairs.reduce((end, r) => r.insert === insertCount && r.open < p && r.close >= end ? r.close + 1 : end, p);
+    }
+
+    // What closes the pairs the insert left open: text it put in too, for
+    // the ". register.
+    function typedClosers() {
+        return bufferText().slice(cursor, closersEnd(cursor));
     }
 
     // ---- Completion --------------------------------------------------------
@@ -5603,10 +5788,10 @@ QtObject {
     }
 
     // Whether the editor's own edits must be followed (see trackEdit): they
-    // move the hidden text, the extra cursors, the marked lines and the
-    // find bar's scope.
+    // move the hidden text, the extra cursors, the marked lines, the pairs
+    // to close and the find bar's scope.
     function tracking() {
-        return hidden.length > 0 || cursors.length > 0 || marked.length > 0 || findScope !== null;
+        return hidden.length > 0 || cursors.length > 0 || marked.length > 0 || pairs.length > 0 || findScope !== null;
     }
 
     function setMode(m) {
@@ -6286,10 +6471,11 @@ QtObject {
     }
 
     // Moves what goes with the text (the hidden text, the cursors, the
-    // marked lines, the lines a macro runs on, the find bar's scope) past an
-    // edit of `old` that put `text` in place of [start, end), with `entries`
-    // its hidden text; what was yanked isn't shown any more. Not the marks
-    // while replaceRanges places them (see placingMarks).
+    // marked lines, the lines a macro runs on, the pairs to close, the find
+    // bar's scope) past an edit of `old` that put `text` in place of
+    // [start, end), with `entries` its hidden text; what was yanked isn't
+    // shown any more. Not the marks and pairs while replaceRanges places
+    // them (see placingMarks).
     function followEdit(old, start, end, text, entries) {
         if (hidden.length || entries.length)
             shiftHidden(start, end, text.length, entries);
@@ -6299,6 +6485,8 @@ QtObject {
             if (m !== marked)
                 marked = m;
             moveLineRuns(list => movedMarks(list, old, start, end, text), end, text.length - (end - start));
+            if (pairs.length)
+                pairs = movedPairs([{ start: start, end: end, text: text }]);
         }
         if (findScope)
             moveScope(start, end, text.length);
@@ -8733,7 +8921,7 @@ QtObject {
     function previewed(t, found, target, textFor) {
         settleHidden();
         const before = { text: t, hidden: hidden, cursors: cursors, cursor: cursor, marked: marked,
-            findScope: findScope };
+            pairs: pairs, findScope: findScope };
         const near = previewWindow(t, found, target), replaced = found.slice(near.from, near.to);
         const done = substituted(t, replaced, textFor);
         const shift = done.text.length - (done.end - done.start);
@@ -8768,6 +8956,7 @@ QtObject {
         hidden = before.hidden;
         cursors = before.cursors;
         marked = before.marked;
+        pairs = before.pairs;
         findScope = before.findScope;
         setCursor(before.cursor);
         if (visualShown)
@@ -8863,8 +9052,8 @@ QtObject {
     // hasn't. guifont is only the family (gvim's also takes a size, like
     // Menlo:h14), and shell only the program (vim's can have arguments).
     // hidden, gitignore, regex, sort, sortreverse, dirsfirst, autosave,
-    // visualwhitespace, theme, confirm, shellenv, previewer and previewwidth
-    // (as vim's previewheight is its preview window's) are Koil's (vim's hidden
+    // autopairs (as the plugins for vim are called), visualwhitespace,
+    // theme, confirm, shellenv, previewer and previewwidth (as vim's previewheight is its preview window's) are Koil's (vim's hidden
     // is about buffers; its sr, shiftround, Koil hasn't; autosave saves as
     // vim's autowrite and autowriteall do, and after edits; vim's confirm
     // asks rather than failing, as Koil's :confirm does), and
@@ -8890,6 +9079,7 @@ QtObject {
         { name: "sortreverse", short: "sr", property: "sortReverse", default: false },
         { name: "dirsfirst", short: "df", property: "dirsFirst", default: defaultDirsFirst },
         { name: "autosave", short: "as", property: "autoSave", default: defaultAutoSave },
+        { name: "autopairs", short: "ap", property: "autoPairs", default: defaultAutoPairs },
         { name: "theme", property: "colorScheme", default: defaultColorScheme, values: ["system", "light", "dark"] },
         { name: "confirm", property: "confirmChanges", default: defaultConfirmChanges,
             values: ["always", "deleting", "never"] }

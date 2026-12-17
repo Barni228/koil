@@ -311,6 +311,61 @@
   field, Ctrl-N and Ctrl-P pick a dir while Tab's options show (see
   Completion), and complete words otherwise; Tab picks from the words
   while they show, and otherwise ends them, then completes the path.
+- **Auto pairs** (Auto pairs in Vim.qml, `Txt.closerOf`): typing `(`,
+  `[`, `{` or a quote in insert mode puts what closes it after the
+  cursor (`:set autopairs`, saved in Settings as Close brackets, on at
+  first). Koil keeps the pairs it put in (`pairs`, both ends, moved by
+  every edit as the marked lines are: `movedPairs`), and only those act as
+  pairs (`pairedEdit`): typing the closing one right before it steps over
+  it, Backspace between the two deletes both, and Enter between brackets
+  puts the closing one on a line of its own and the cursor on one between,
+  a level deeper than theirs (`Txt.indentUnit`; Enter keeps no indent
+  anywhere else). One that was there before is never stepped over, so
+  `f)i)` adds a `)`, and a macro or `:normal` doing so always does. A pair
+  stays one after Esc and after edits elsewhere (`foo(ba`, Esc, `cw`,
+  `bar)`), till it's typed over, an edit touches either end, or a key is
+  typed with no cursor in it (`livePairs`).
+  - The rule for the rest: text typed whole comes out as it would without
+    pairs. So a closing bracket typed where only blanks and line breaks are
+    before Koil's takes its place (`closedLater`): `{`, Enter, `a;`,
+    Enter, `}` has one `}`, where Koil's was indented, and `f(`, Enter,
+    `a)` has its `)` right after `a`, as Python's code often does
+    (stepping down to the one on the line below would leave it there). And a
+    quote ends its string though a bracket in it is still open (`"*+?{"`):
+    what would have closed that goes. Not so for a bracket typed over
+    another kind's (`([` then `)`), more often a slip than meant: it's
+    typed, and Backspace takes it back.
+  - What isn't closed: before anything but a blank, the line's end, a
+    sign that can follow (`)]}>,;:.=`) or the end of the string it's in (a
+    bracket before a word is put around it); after a `\`; a bracket whose
+    closing one is on the line already, with no opening one; and a quote
+    that looks like an apostrophe or a string's end (after a word
+    character, but for Python's prefixes, `f"`, or after `)]}.!?` or
+    another quote, so `"""` and ```` ``` ```` are typed as they are), that
+    ends one open on the line, that's in another quote's string (`'"'`), or
+    whose other is after it on the line.
+  - Koil knows no languages (see Syntax), but which quotes pair goes by
+    the file's name (`Txt.pairedQuotes`), as `'` is as often alone as not
+    in some: not `'` in Rust (`&'a`), Haskell, prose and the scratchpad,
+    nor a backquote too in Lisps, ML and TeX, nor `"` in vim's scripts,
+    where it starts a comment. In the listing only brackets are closed,
+    since a name has quotes of its own (`'90s`, `7"`) and one left over
+    would be in the name; Enter there is a new entry's, as ever. Not in
+    the path field, whose Tab would complete before the bracket left after
+    the cursor, nor in the command line and its window, whose commands
+    have brackets alone (`:s/(/`).
+  - Checked by typing 5,000 blocks of real code and prose (Koil's, npm's,
+    Python's standard library, vim's scripts) key by key: 18 came out with
+    something left over, nearly all from a regex's class (`["']`, `[^[]`)
+    or a comment with a bracket or quote alone.
+  - vim types the keys of pairs (`typeKey`), also what closes one typed
+    with another still open: the editor's own edits are found by `diff`,
+    which can't tell a quote typed before another from one after it.
+    `.`, counts and macros type the keys again, so they close what they
+    open; a count goes on after what closes the pairs left open
+    (`closersEnd`: `3i(x<Esc>` is `(x)(x)(x)`), and key by key only if
+    Enter split one; `".` has what closes them too. `:normal!`'s keys
+    aren't paired, as no mapping takes vim's.
 - **Edits from outside** (`mergeEdits` in Vim.qml): Koil's listing as it
   changed on disk isn't the user's change, so `u` mustn't take it back (it
   would delete a file that appeared, or rename one back). It's made in one

@@ -764,6 +764,113 @@ function paragraphObject(t, p, around) {
     return { start: s, end: Math.min(lineEnd(t, e) + 1, n), linewise: true };
 }
 
+// ---- Strings and pairs -----------------------------------------------------
+
+function isWordAt(t, i) {
+    return i >= 0 && charClass(t[i], false) === 2;
+}
+
+// Whether the quote at i comes after a string's prefix, as in Python's
+// f'…' or rb'…', rather than in a word, as in it's (as syntax.rs's
+// after_prefix).
+function afterPrefix(t, i) {
+    let start = i;
+    while (start > 0 && /[A-Za-z]/.test(t[start - 1]) && i - start < 3)
+        start--;
+    return !isWordAt(t, start - 1) && /^(?:[rbfu]|rb|br|fr|rf)$/i.test(t.slice(start, i));
+}
+
+// Whether a \ escapes the character at i (an odd number of them before it).
+function escaped(t, i) {
+    let n = 0;
+    while (i - n - 1 >= 0 && t.charCodeAt(i - n - 1) === 92)
+        n++;
+    return n % 2 === 1;
+}
+
+// The quotes typing one closes in the file `name` (see Auto pairs in
+// docs/vim.md): not those that mostly come alone there, as ' in Rust's
+// lifetimes, Lisp's quoting and prose (also the scratchpad, which has no
+// name), or a comment's " in vim's scripts.
+function pairedQuotes(name) {
+    if (/\.(?:clj[cs]?|edn|el|lisp|scm|rkt|mli?|tex)$/i.test(name))
+        return "\"";
+    if (!name || /\.(?:rs|hs|txt|text|md|markdown|rst|org|adoc|log)$/i.test(name))
+        return "\"`";
+    return /(?:\.vim|vimrc)$/i.test(name) ? "'`" : "\"'`";
+}
+
+// Whether the quote or bracket ch typed at i would be escaped, rather than
+// close what's open: not a backquote, whose \ is most often code's in
+// prose (`C:\`), as codeScanner has it.
+function closingEscaped(t, i, ch) {
+    return ch !== "`" && escaped(t, i);
+}
+
+// How many of the quote q are in the line's part `s`, but escaped ones
+// and apostrophes (don't).
+function countQuotes(s, q) {
+    let n = 0;
+    for (let i = s.indexOf(q); i >= 0; i = s.indexOf(q, i + 1)) {
+        if (!closingEscaped(s, i, q)
+                && !(q === "'" && isWordAt(s, i - 1) && isWordAt(s, i + 1) && !afterPrefix(s, i)))
+            n++;
+    }
+    return n;
+}
+
+// What closes `ch` if typed at p in t, for Koil to put after the cursor
+// (see Auto pairs in docs/vim.md), or "" for nothing: ch is neither a
+// bracket nor one of the quotes that pair in the file `name` (none do for
+// null), or closing it there is more likely in the way. `opensAbove(i,
+// ls)` is whether the closing bracket at i is one Koil put in whose opening
+// one is before ls, the line's start.
+function closerOf(t, p, ch, name, opensAbove) {
+    const quotes = name === null ? "" : pairedQuotes(name);
+    const close = { "(": ")", "[": "]", "{": "}" }[ch] || (quotes.includes(ch) ? ch : "");
+    // After a \, also an escaped one ("\\(" is a regex's \().
+    if (!close || t[p - 1] === "\\")
+        return "";
+    const ls = lineStart(t, p), le = lineEnd(t, p), before = t.slice(ls, p), after = t.slice(p, le);
+    // Only before a blank, a sign that can follow what it closes, or the
+    // end of the string it's typed in: before anything else, it's put
+    // around that.
+    if (after && !/^[\s)\]}>,;:.=]/.test(after)
+            && !("\"'`".includes(after[0]) && countQuotes(before, after[0]) % 2 === 1))
+        return "";
+    if (close === ch) {
+        // Not an apostrophe, nor what ends a string (maybe one from a line
+        // above), goes on to three quotes, or is the character '"'; nor
+        // one whose other is after it on the line, or in another's string.
+        // A ' after a prefix is a string's only in Python: u's is of u.
+        const last = before[before.length - 1], prefix = (ch !== "'" || /\.pyw?$/i.test(name)) && afterPrefix(t, p);
+        return last && (")]}.!?\"'`".includes(last) || isWordAt(t, p - 1) && !prefix)
+            || quotes.split("").some(q => countQuotes(before, q) % 2 === 1) || countQuotes(after, ch) % 2 === 1
+            ? "" : close;
+    }
+    if (!after.includes(close))
+        return close;
+    // Not if it's the one a bracket after it on the line lacks.
+    let lacking = 0, open = 0;
+    for (let i = p, depth = 0; i < le; i++) {
+        if (t[i] === ch)
+            depth++;
+        else if (t[i] === close && depth > 0)
+            depth--;
+        else if (t[i] === close && !opensAbove(i, ls))
+            lacking++;
+    }
+    for (let i = p - 1, depth = 0; i >= ls; i--) {
+        if (t[i] === close)
+            depth++;
+        else if (t[i] === ch && depth > 0)
+            depth--;
+        else if (t[i] === ch)
+            open++;
+    }
+    return lacking > open ? "" : close;
+}
+
 // ---- Indent ----------------------------------------------------------------
 
 // A level of indent in t: a tab if more of its lines (of the first 2000)
@@ -842,24 +949,7 @@ function codeScanner(t, hashes) {
         return paired[next] === i;
     };
     const tagAt = new RegExp(tagSource, "y");
-    const isWordAt = i => i >= 0 && charClass(t[i], false) === 2;
     const blankOr = (i, signs) => i < 0 || isBlank(t[i]) || t[i] === "\n" || signs.includes(t[i]);
-    // Whether the ' at i comes after a string's prefix, as in Python's
-    // f'…' or rb'…', rather than in a word, as in it's (as syntax.rs's
-    // after_prefix).
-    const afterPrefix = i => {
-        let start = i;
-        while (start > 0 && /[A-Za-z]/.test(t[start - 1]) && i - start < 3)
-            start--;
-        return !isWordAt(start - 1) && /^(?:[rbfu]|rb|br|fr|rf)$/i.test(t.slice(start, i));
-    };
-    // Whether a \ escapes the character at i (an odd number of them before it).
-    const escaped = i => {
-        let n = 0;
-        while (i - n - 1 >= 0 && t.charCodeAt(i - n - 1) === 92)
-            n++;
-        return n % 2 === 1;
-    };
     const signs = /[\/<#"'`()[\]{}]/g;
     // Whether a // at i is a division (`range(n // 2)`), as syntax.rs
     // has it: its line goes on to close a bracket opened before it (on
@@ -923,13 +1013,13 @@ function codeScanner(t, hashes) {
                 codeEnd = i;
                 break;
             }
-            if ((c === "\"" || c === "`" || c === "'" && (!isWordAt(i - 1) || afterPrefix(i))) && t[i - 1] !== "\\") {
+            if ((c === "\"" || c === "`" || c === "'" && (!isWordAt(t, i - 1) || afterPrefix(t, i))) && t[i - 1] !== "\\") {
                 // A string, if it ends on the line (a ' one at a ' no word
                 // goes on from: not it's, nor &'a).
                 let j = t.indexOf(c, i + 1);
-                while (j >= 0 && j < le && c !== "`" && escaped(j))
+                while (j >= 0 && j < le && c !== "`" && escaped(t, j))
                     j = t.indexOf(c, j + 1);
-                if (j >= 0 && j < le && !(c === "'" && isWordAt(j + 1))) {
+                if (j >= 0 && j < le && !(c === "'" && isWordAt(t, j + 1))) {
                     i = j + 1;
                     continue;
                 }

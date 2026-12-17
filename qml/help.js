@@ -182,7 +182,7 @@ function sections(help) {
                 "number", "nu", "relativenumber", "rnu", "syntax", "syn", "wrap", "visualwhitespace", "vws", "whitespace",
                 "sidescrolloff", "siso", "hidden", "hid",
                 "gitignore", "ignore", "regex", "re", "sort", "sortreverse", "sr", "dirsfirst", "df", "autosave", "as",
-                "colors", "theme", "shellenv", "guipty", "previewwidth", "pvw", "previewer"],
+                "autopairs", "ap", "colors", "theme", "shellenv", "guipty", "previewwidth", "pvw", "previewer"],
             intro: "`:set` alone lists the options that aren't at their default. Several can be set at "
                 + "once: `:set nu rnu fs=18`. They last until the window closes; `:settings` saves them (see `:h settings`).",
             rows: [
@@ -225,6 +225,8 @@ function sections(help) {
                     + "it's left (where Koil would ask), the window closes or loses the keys to another app "
                     + "or Koil window, or a shell command runs. Not the "
                     + "listing, which applying saves, nor the scratchpad. Default: the one in Settings (off)."],
+                ["`autopairs`  `ap`", "Typing a bracket or quote puts in what closes it (see `:h autoclose`). "
+                    + "Default: the one in Settings (on)."],
                 ["`theme`", "`system` (the system's), `light` or `dark`, in every window, as it's Koil's, until Koil "
                     + "quits or it's set again. Default: the one in Settings (`system`)."],
                 ["`confirm`", "When applying asks first: `always`, `deleting` (when it would delete something) "
@@ -900,6 +902,26 @@ function sections(help) {
                     + "the word that's in. A click on a word puts it in."]
             ],
             note: "`.` types the word again, not the next one found."
+        },
+        {
+            title: "Brackets and quotes as you type",
+            tags: ["autoclose", "autopair", "closing", "close brackets"],
+            intro: "While typing, `(`, `[`, `{`, `\"`, `'` and a backquote put what closes them after the "
+                + "cursor, but not before a word (there they go around it), after a `\\`, or where the line "
+                + "already has what closes them. A quote in a word (`don't`) or one that ends a string is only "
+                + "itself, and so is `'` in Rust, plain text and Markdown. In the listing only brackets are "
+                + "closed, as names have quotes of their own, and in the path field and the command line "
+                + "nothing is. `:set noautopairs` turns it off (see `:h set`).",
+            rows: [
+                ["`)`  `]`  `}`  `\"` …", "Right before the one Koil put in: step over it, instead of typing "
+                    + "another (after `Esc` too). With only line breaks between, it takes that one's place, so "
+                    + "`{`, `Enter`, `a`, `Enter`, `}` has one `}`."],
+                ["`Backspace`", "Between a pair just typed: delete both."],
+                ["`Enter`", "Between brackets just typed: put the closing one on a line of its own, and type on "
+                    + "a line between them, a level deeper (a tab, or 2, 4 or 8 spaces, as the file's are)."]
+            ],
+            note: "Only for what Koil put in: one that was there before is never stepped over or deleted. `.` and "
+                + "macros type the keys again, and so close what they open, but `:normal!` doesn't."
         },
         {
             title: "Other keys",

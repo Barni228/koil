@@ -24,7 +24,7 @@ the only record of why things are as they are. A section named elsewhere
 | `docs/files.md` | Files, Saving, `:e`, Files changed on disk, Saving over a change, Autosave, Scratchpad, Zips, Syntax, Links, Matching brackets |
 | `docs/shell.md` | Shell commands, Terminal, Output box, Output register |
 | `docs/launch.md` | Command line, Running Koil, The koil command, Open in Koil, Open With, New windows |
-| `docs/vim.md` | Buffers, Vim, Macros, Unknown keys, Batches and runs, Word completion, Edits from outside, Locked text, Hidden text |
+| `docs/vim.md` | Buffers, Vim, Macros, Unknown keys, Batches and runs, Word completion, Auto pairs, Edits from outside, Locked text, Hidden text |
 | `docs/vim-commands.md` | Visual block, Multiple cursors, Matches, Multiple selections, Marked lines, Surround, Reindent, Guessed indent, Regular expressions, Substitute, Global, Command line colors, Long command lines, Command-line window, Command-line completion, Find bar |
 | `docs/shortcuts.md` | Shortcuts (both), Menus |
 | `docs/editor.md` | Overlays, Text layout, Long texts, Long lines, Measured lines, Wrapping, Line numbers, Whitespace in the selection, Warnings and errors, Notes after lines, Icon font, Fonts |

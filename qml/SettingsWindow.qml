@@ -5,8 +5,8 @@ import QtQuick.Controls
 import QtQuick.Layouts
 
 // The Settings window (Cmd+,): font, font size, line numbers, syntax
-// colors, word wrap, whitespace in the selection, theme, whether folders
-// come first, the preview pane's width, whether files save themselves,
+// colors, word wrap, whitespace in the selection, whether brackets close
+// themselves, theme, whether folders come first, the preview pane's width, whether files save themselves,
 // when applying asks first, the dir Koil starts in, and the shell :! runs
 // commands in; and on
 // macOS, the
@@ -30,7 +30,7 @@ Window {
     required property var app
     // The saved settings: fontSize, fontFamily, number, relativeNumber,
     // syntax, wrap, visualWhitespace, colorScheme, dirsFirst, previewWidth,
-    // autoSave, confirmChanges, startDir, shell, shellEnvironment,
+    // autoSave, autoPairs, confirmChanges, startDir, shell, shellEnvironment,
     // shellTerminal, previewer.
     required property var settings
     required property Theme theme
@@ -176,6 +176,7 @@ Window {
             dirsFirst: true,
             previewWidth: app.defaultPreviewWidth,
             autoSave: false,
+            autoPairs: true,
             confirmChanges: "always",
             startDir: "",
             shell: "",
@@ -293,7 +294,8 @@ Window {
 
     // The setting `key`, on or off: files' colors (:set syntax), long lines
     // wrapped (:set wrap), the selection's whitespace shown (:set
-    // visualwhitespace), the listing's dirs before its files (:set
+    // visualwhitespace), brackets and quotes closed as they're typed (:set
+    // autopairs), the listing's dirs before its files (:set
     // dirsfirst), files saved after each edit (:set autosave), and whether
     // :! gets the environment read from the user's shell.
     component OnOff: Toggle {
@@ -751,6 +753,17 @@ Window {
                 }
                 Reset {
                     key: "visualWhitespace"
+                }
+
+                SettingLabel {
+                    text: qsTr("Close brackets")
+                    about: qsTr("Typing `(`, `[`, `{` or a quote puts in what closes it, where it isn't in the way. Typing that steps over it, Backspace between the two deletes both, and Enter in `{}` opens a line between. In the listing, brackets only. `:set autopairs` changes it until Koil quits.")
+                }
+                OnOff {
+                    key: "autoPairs"
+                }
+                Reset {
+                    key: "autoPairs"
                 }
 
                 SettingLabel {

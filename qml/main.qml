@@ -266,8 +266,8 @@ ApplicationWindow {
     }
     // The settings vim keeps, which :set changes (see changeSetting).
     readonly property var vimSettings: ["fontSize", "fontFamily", "number", "relativeNumber", "syntax", "wrap",
-        "visualWhitespace", "shell", "dirsFirst", "autoSave", "colorScheme", "confirmChanges", "shellEnvironment",
-        "shellTerminal", "previewWidth", "previewer"]
+        "visualWhitespace", "shell", "dirsFirst", "autoSave", "autoPairs", "colorScheme", "confirmChanges",
+        "shellEnvironment", "shellTerminal", "previewWidth", "previewer"]
     // The shell :! runs commands in when the shell setting is empty: $SHELL,
     // or cmd.exe on Windows.
     readonly property string systemShell: system.defaultShell()
@@ -3851,6 +3851,9 @@ ApplicationWindow {
         property bool shellTerminal: true
         // Whether files are saved after each edit (:set autosave).
         property bool autoSave: false
+        // Whether typing a bracket or quote puts in what closes it
+        // (:set autopairs).
+        property bool autoPairs: true
         // The dir Koil lists when no path is given (see Document.startDir),
         // read only at startup; empty for the home dir.
         property string startDir: ""
@@ -4124,6 +4127,8 @@ ApplicationWindow {
         defaultDirsFirst: settings.dirsFirst
         autoSave: settings.autoSave
         defaultAutoSave: settings.autoSave
+        autoPairs: settings.autoPairs
+        defaultAutoPairs: settings.autoPairs
         fontSize: settings.fontSize
         defaultFontSize: settings.fontSize
         minFontSize: root.minFontSize
