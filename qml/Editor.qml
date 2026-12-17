@@ -60,8 +60,9 @@ Item {
     // What the hover box shows for the text an icon hides: the text itself,
     // unless this gives something else (main.qml: the path an ID stands for).
     property var describeHidden: text => text
-    // Copies what's selected in a box that never takes the keys (K's), if
-    // anything is, which Copy then does rather than vim's.
+    // Copies what's selected in what never takes the keys (K's box, the
+    // status line's error), if anything is, which Copy then does rather
+    // than vim's.
     property var copyElsewhere: () => false
     // What to show after a line that starts with an icon, by the text it
     // hides: in the listing, an entry's size or a date, when it's sorted

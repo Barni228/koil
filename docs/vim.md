@@ -91,7 +91,9 @@
   the cursor as `<Left>`s or `<Right>`s (`moveCommandCursor`), and what's
   deleted as `<BS>`s (`deleteCommandRange`), so it runs the same with
   nothing selected. Any of vim's keys ends the selection, but not a
-  modifier alone (no token), which Cmd+C starts with. StatusLine.qml
+  modifier alone (no token), which Cmd+C starts with. (Outside the
+  command line, Cmd+C with nothing selected copies the error shown, see
+  Long errors.) StatusLine.qml
   draws the selection in the editor's selection colors, its text again
   over it, and no cursor then, and gives the pointer's presses
   (`commandLineClick`: a press puts the cursor there, Shift or a drag

@@ -2380,6 +2380,12 @@ ApplicationWindow {
             vim.showMessage(title);
     }
 
+    // Copies what's selected in K's box or the status line's error, which
+    // never take the keys, if anything is (see Editor's copyElsewhere).
+    function copySelected() {
+        return infoBox.copySelection() || statusLine.copySelection();
+    }
+
     // Whether the box shows what the last command wrote, which "! holds
     // (see shell::Written), rather than what a filter wrote to stderr.
     property bool boxShowsWritten: false
@@ -4327,7 +4333,7 @@ ApplicationWindow {
             system: system
             pathSyntax: root.pathSyntax
             problems: root.pathProblems
-            copyElsewhere: () => infoBox.copySelection()
+            copyElsewhere: root.copySelected
             onActivated: root.activate(pathView)
             onKeyReleased: root.keyReleased()
             onEdited: {
@@ -4474,7 +4480,7 @@ ApplicationWindow {
         onActivated: root.activate(editorView)
         onKeyReleased: root.keyReleased()
         onLinkClicked: at => root.clickLink(at)
-        copyElsewhere: () => infoBox.copySelection()
+        copyElsewhere: root.copySelected
         onEdited: {
             if (root.listing) {
                 checkTimer.restart();
@@ -4582,7 +4588,7 @@ ApplicationWindow {
             findBar: findBar
             theme: theme
             system: system
-            copyElsewhere: () => infoBox.copySelection()
+            copyElsewhere: root.copySelected
             onActivated: root.activate(commandView)
             onKeyReleased: root.keyReleased()
         }

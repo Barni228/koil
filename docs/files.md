@@ -73,9 +73,10 @@
   can't be read (one that isn't text, like a picture) isn't opened, and
   the status line says why,
   as for a save that fails (no `MessageDialog`, whose macOS style can't
-  be themed), naming only the file, so a long path doesn't push why out
-  of view; one on the command line lists its dir instead, on its entry.
-  A message too long for the status line loses its middle, not its end.
+  be themed), naming only the file, as the title or the listing shows
+  where it is; one on the command line lists its dir instead, on its entry.
+  A message too long for the status line loses its middle, not its end,
+  but an error is shown whole (see Long errors).
 - **Saving** (save.rs): a save that fails (the disk is full) leaves the
   file as it was. `fs::write` empties it first, so it was left with
   nothing, and its text only in Koil. On macOS a new file is written next

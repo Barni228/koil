@@ -84,6 +84,31 @@
   copy of most of them for that, each to change twice. What caused an
   error follows it (`with_causes`); a path in that (an `io::Error`'s text)
   is in full.
+- **Long errors** (`errorView` in StatusLine.qml): an error too long for
+  the status line is shown whole, wrapped at its words, its last row on
+  the status line and the others over the editor's last lines, as a long
+  command line's are (see Long command lines, which says why the editor
+  isn't moved up). It lost its middle before, which often named the path.
+  The next key clears it, but in insert and visual mode, which keep a
+  message: there it folds to one row, losing its middle
+  (`Vim.messageRead`), as its rows could hide the line being typed. A
+  click doesn't fold it, as one that only drops a selection would too,
+  with no way back; nor does it go to the text under the rows. Other
+  messages keep to one row: a running shell command's last line changes
+  as it comes, and would move over the editor with it.
+  Copy with nothing selected copies the error, all of it, also folded,
+  and says "Error copied" (`Vim.copyError`): it did nothing there. A
+  modifier alone no longer clears a message, as Cmd did before the C.
+  After Copy of a visual selection the error goes, so Copy again doesn't
+  take it in place of what was copied. The mouse selects a part of it (a
+  `SelectableText`, as K's box), which the editor forwards Copy to
+  (`copyElsewhere`, main.qml's `copySelected`) until its cursor moves,
+  when what's selected there is what Copy is for. Qt 6.11 keeps whether
+  all that takes a press in an item is in its bounds, and doesn't look
+  again when what's deeper than its children grows out of it, so after a
+  press on the bar while it had no rows over the editor, those that came
+  (the command line's too) took none: an unseen item always out of the
+  bar keeps it looking.
 - **The path field** (`pathView` in main.qml, over the listing): an Editor
   with `pathField` set, one line in a field, with the option buttons (the
   find bar's `IconButton`s) on its right. It's hidden while a file is open.

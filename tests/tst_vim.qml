@@ -332,6 +332,13 @@ TestCase {
         }
     }
 
+    // One that shows, for a press on it (see test_errorRows).
+    Component {
+        id: statusLineComponent
+
+        StatusLine {}
+    }
+
     // The command line as the app shows it (see test_commandLineRows).
     StatusLine {
         id: statusLine
@@ -3674,6 +3681,161 @@ TestCase {
         compare(statusLine.commandLineHtml(4, 11), "<font color=\"" + color + "\">stitute</font>");
         keys("<Esc>");
         compare(rows(), []);
+    }
+
+    // An error too long for the status line is shown whole, its rows before
+    // the last over the editor, until a key or a press on them; any other
+    // message keeps to its row.
+    function test_errorRows() {
+        load("one\ntwo");
+        const long = "Can't open `" + "a/long path/".repeat(20) + "`: Permission denied";
+        vim.showError("Can't");
+        compare(statusLine.errorRows, 1);
+        const h = statusLine.rowHeight;
+        vim.showError(long);
+        verify(statusLine.errorRows > 1, statusLine.errorRows);
+        // the status line stays a row high
+        compare(statusLine.rowHeight, h);
+        // narrower makes more rows
+        const n = statusLine.errorRows;
+        statusLine.width = 200;
+        verify(statusLine.errorRows > n, statusLine.errorRows);
+        statusLine.width = 300;
+        compare(statusLine.errorRows, n);
+        // not under a command line, and gone with the key that clears it
+        keys(":");
+        compare(statusLine.errorRows, 0);
+        keys("<Esc>");
+        compare(vim.message, "");
+        vim.showMessage(long);
+        compare(statusLine.errorRows, 0);
+        // in insert and visual mode, which keep it, a key folds it, and
+        // another error is whole again
+        for (const mode of ["i", "v"]) {
+            keys(mode);
+            vim.showError(long);
+            compare(statusLine.errorRows, n);
+            keys(mode === "i" ? "x" : "l");
+            compare(vim.message, long);
+            compare(statusLine.errorRows, 0);
+            vim.showError(long);
+            compare(statusLine.errorRows, n);
+            keys("<Esc>");
+        }
+    }
+
+    // Copy with nothing selected copies the error shown, which Cmd alone
+    // (Ctrl) doesn't clear.
+    function test_copyError() {
+        load("one\ntwo");
+        const error = "Can't open `a/b.txt`: Permission denied";
+        for (const before of ["", "i", "ix", "R"]) {
+            if (before)
+                keys(before);
+            vim.showError(error);
+            clipboard.text = "";
+            keyPress(Qt.Key_Control, Qt.ControlModifier);
+            compare(vim.message, error, before);
+            keys("<D-c>");
+            keyRelease(Qt.Key_Control);
+            compare(clipboard.text, error, before);
+            compare(vim.message, "Error copied", before);
+            verify(!vim.messageIsError);
+            keys("<Esc><Esc>");
+        }
+        // any other message isn't copied
+        clipboard.text = "kept";
+        vim.showMessage("3 changes applied");
+        keys("<D-c>");
+        compare(clipboard.text, "kept");
+        // what's selected is, rather than the error, nor does Copy again
+        // copy that in its place
+        load("one\ntwo");
+        keys("ve");
+        vim.showError(error);
+        keys("<D-c>");
+        compare(clipboard.text, "one");
+        keys("<D-c>");
+        compare(clipboard.text, "one");
+        keys("i");
+        editor.select(4, 7);
+        vim.showError(error);
+        keys("<D-c>");
+        compare(clipboard.text, "two");
+        compare(vim.message, error);
+        keys("<Esc><Esc>");
+    }
+
+    // The rows over the editor take the mouse, also after a press while
+    // there were none (Qt 6.11 then kept to the bar).
+    function test_rowsMouse() {
+        load("abc");
+        const bar = createTemporaryObject(statusLineComponent, tc.Window.contentItem,
+            { y: 250, width: 300, vim: vim, theme: theme });
+        const h = bar.rowHeight, y = bar.topPadding + h / 2;
+        keys(":abc");
+        mouseClick(bar, 2, y);
+        mouseClick(bar, 20, y - h);
+        keys("<End>" + "ab ".repeat(40));
+        const n = bar.commandRows.length;
+        verify(n > 2, n);
+        compare(vim.commandCursor, vim.commandLine.length);
+        mouseClick(bar, bar.leftPadding + 1, y - h);
+        compare(vim.commandCursor, bar.commandRows[n - 2]);
+        keys("<Esc>");
+    }
+
+    // The mouse selects in the error, for Copy, until the editor's cursor
+    // moves; a click only drops what's selected.
+    function test_errorMouse() {
+        load("one\ntwo");
+        const long = "Can't open `" + "a/long path/".repeat(20) + "`: Permission denied";
+        // One that shows, as the TestCase, and so what's in it, doesn't.
+        const bar = createTemporaryObject(statusLineComponent, tc.Window.contentItem,
+            { y: 250, width: 300, vim: vim, theme: theme });
+        const h = bar.rowHeight, y = bar.topPadding + h / 2;
+        // `end` past the error's first characters, from the bar's edge
+        const drag = (from, to, y) => {
+            mousePress(bar, from, y);
+            mouseMove(bar, (from + to) / 2, y, -1, Qt.LeftButton);
+            mouseMove(bar, to, y, -1, Qt.LeftButton);
+            mouseRelease(bar, to, y);
+        };
+        const view = findChild(bar, "error");
+        vim.showError("Can't open it");
+        verify(!bar.copySelection());
+        drag(1, 140, y);
+        const selected = view.selectedText;
+        verify(selected !== "" && vim.message.startsWith(selected), selected);
+        verify(bar.copySelection());
+        // it stays
+        compare(view.selectedText, selected);
+        keys("v");
+        keys("<Esc>");
+        vim.showError("Can't open it");
+        drag(1, 140, y);
+        verify(bar.copySelection());
+        vim.setCursor(5);
+        verify(!bar.copySelection());
+        // on the rows over the editor, also by a double click, which takes
+        // a word
+        vim.showError(long);
+        const n = bar.errorRows;
+        verify(n > 1, n);
+        drag(1, 60, y - 1.5 * h);
+        verify(view.selectedText !== "");
+        compare(bar.errorRows, n);
+        mouseClick(bar, 20, y - 2 * h);
+        verify(!bar.copySelection());
+        mouseDoubleClickSequence(bar, 20, y - 2 * h);
+        verify(view.selectedText !== "");
+        // a click on it, or beside it, leaves it whole
+        mouseClick(bar, 20, y - 2 * h);
+        mouseClick(bar, bar.width - 4, y - 1.5 * h);
+        compare(bar.errorRows, n);
+        compare(vim.message, long);
+        keys("<Esc>");
+        compare(bar.errorRows, 0);
     }
 
     // The parts of the command line that are colored, as "text:kind".

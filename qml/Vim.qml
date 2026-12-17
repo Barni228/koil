@@ -49,6 +49,10 @@ QtObject {
     readonly property int commandSelectionEnd: commandSelecting ? Math.max(commandAnchor, commandCursor) : -1
     property string message: ""
     property bool messageIsError: false
+    // Whether a key was typed since an error was shown, in a mode that
+    // keeps it (insert, visual): the status line no longer shows it whole,
+    // over the text, if it's long (see StatusLine's errorWhole).
+    property bool messageRead: false
     // :set number and :set relativenumber (the view draws the line numbers),
     // with their defaults.
     property bool number: false
@@ -729,8 +733,15 @@ QtObject {
             return true;
         if (commandLine !== "")
             return commandLineEdit(tok, event) || typedKey(tok, event);
-        if (!isVisual && mode !== "insert")
-            message = "";
+        // Before the key clears it.
+        if (event.matches(StandardKey.Copy) && copyError(tok))
+            return true;
+        // Not a modifier alone, which Cmd+C starts with.
+        if (tok !== null) {
+            if (!isVisual && mode !== "insert")
+                message = "";
+            messageRead = true;
+        }
         // A shortcut's keys come before the editor's own: on macOS, Ctrl+K
         // is Qt's Cut and Ctrl+Y its Paste, and elsewhere Ctrl+A is Select
         // All.
@@ -780,8 +791,12 @@ QtObject {
             // But Ctrl-C in normal mode in the command-line window (see
             // above).
             if (event.matches(StandardKey.Copy) && !(commandWindow !== "" && tok === "<C-c>" && !isVisual)) {
-                if (isVisual)
+                if (isVisual) {
+                    // Cmd+C again, with nothing selected now, would copy
+                    // the error in place of this (see copyError).
+                    message = "";
                     execute({ reg: "+", count: 0, action: "y" });
+                }
                 return true;
             }
             if (event.matches(StandardKey.Cut) && !addKey) {
@@ -1116,12 +1131,25 @@ QtObject {
     function showError(text) {
         message = text;
         messageIsError = true;
+        messageRead = false;
         macroFails();
     }
 
     function showMessage(text) {
         message = text;
         messageIsError = false;
+    }
+
+    // Copy (`tok`) with nothing selected, while an error is shown: copies
+    // it, all of it, and says so. Whether it did. Ctrl-C in the command-line
+    // window (Copy on Windows) is the window's (see commandWindowKey).
+    function copyError(tok) {
+        const selected = isVisual || mode === "insert" && editor.selectionEnd > editor.selectionStart;
+        if (message === "" || !messageIsError || selected || commandWindow !== "" && tok === "<C-c>" || !clipboard)
+            return false;
+        clipboard.setClipboardText(message, "");
+        showMessage("Error copied");
+        return true;
     }
 
     // ---- Buffers -----------------------------------------------------------

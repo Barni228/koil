@@ -751,7 +751,9 @@ function sections(help) {
             rows: [
                 ["", "Problems get a wavy underline and a message after the line. An error (like a name "
                     + "written twice) blocks updating and applying; a warning doesn't."],
-                ["`gh`", "Show the message under the cursor (or rest the mouse on it)."]
+                ["`gh`", "Show the message under the cursor (or rest the mouse on it)."],
+                ["`" + cmdKey + "C`", "With nothing selected, copy the error in the status line, all of it. The mouse "
+                    + "selects a part of it to copy."]
             ]
         },
         {

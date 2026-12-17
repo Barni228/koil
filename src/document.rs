@@ -1045,7 +1045,7 @@ fn encode(text: &str, encoding: Encoding) -> Vec<u8> {
 
 /// Why the file `path` can't be opened or saved (`doing`), as the status
 /// line says it: by its name, since the listing (or the title) shows where
-/// it is, and a long path would push why out of view.
+/// it is.
 fn cannot(doing: &str, path: &str, err: &io::Error) -> String {
     let path = Path::new(path);
     let name = path.file_name().map_or_else(
