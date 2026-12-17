@@ -23,7 +23,9 @@ Platform.MenuBar {
         Platform.MenuItem {
             text: qsTr("New Window")
             enabled: menus.app.canOpenWindow
-            shortcut: StandardKey.New
+            // None while it's off, as Close Window's: Cmd+N is New Shortcut
+            // in the Shortcuts window.
+            shortcut: menus.app.canOpenWindow ? StandardKey.New : ""
             onTriggered: menus.app.newWindow()
         }
         Platform.MenuSeparator {}
@@ -64,6 +66,16 @@ Platform.MenuBar {
                 text: qsTr("More…")
                 onTriggered: menus.app.recentFolders("")
             }
+        }
+        // As its close button does, asking about unsaved changes (see
+        // main.qml's onClosing).
+        Platform.MenuItem {
+            text: qsTr("Close Window")
+            enabled: menus.app.canCloseWindow
+            // None while it's off: macOS takes the key all the same, which
+            // Settings, Shortcuts and the help's window close with.
+            shortcut: menus.app.canCloseWindow ? StandardKey.Close : ""
+            onTriggered: menus.app.close()
         }
         // In the listing, Cmd+S updates; applying is its own item,
         // which always asks first, as Space a does.

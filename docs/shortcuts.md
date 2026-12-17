@@ -153,8 +153,7 @@
   nothing, not even end it, and so until that said so), and in replace
   mode nothing (`runKey` reads them only if a shortcut takes the keys
   so far with them), and Enter's make no line break in the path field.
-  Shift and a key vim knows (`<S-PageDown>`, and `<S-Esc>` but in normal
-  mode, where it's `:confirm q`, see Quitting) is that
+  Shift and a key vim knows (`<S-Esc>`, `<S-PageDown>`) is that
   key alone, and Ctrl+Shift and a letter is Ctrl and the letter (`<C-K>`
   is `<C-k>`, as vim reads it, also written by hand; `keyPressed` reads
   it so before its own Ctrl+V, and a macro records the `<C-k>`), but for
@@ -231,3 +230,14 @@
   `Menu`'s `enabled` is the item's that opens it). File > Quick Look is
   Space P (see Preview): Cmd+Y on macOS, as Finder's; on Windows, with no
   shortcut (Ctrl+Y is vim's), and hidden elsewhere (`hasQuickLook`).
+  File > Close Window is the close button (see Closing the window), on
+  Cmd+W, and elsewhere on Ctrl+Shift+W, as in VS Code, and on Ctrl+W
+  (main.qml's `closeAction`, a property, as one among what's in the
+  window doesn't run while a box is open), also in insert mode and the command line,
+  where vim's deletes a word: Ctrl+Backspace does. It's on only while the main window has the keys
+  (`canCloseWindow`: its `activeFocusItem`): macOS's menu bar, which stays
+  while Settings, Shortcuts or the help's window is in front, would take
+  Cmd+W from them, and close the main window under them. An item that's
+  only off still takes its key there, and does nothing with it, so while
+  it's off it has none; and so for New Window's Cmd+N, which is New
+  Shortcut in the Shortcuts window (it did nothing there).

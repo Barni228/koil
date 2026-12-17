@@ -2098,6 +2098,11 @@ importantCapacity(const QString&)
   return -1;
 }
 
+void
+setUnsaved(QObject*, bool)
+{
+}
+
 bool
 quickLook(const QString&)
 {

@@ -230,6 +230,11 @@ pub mod qobject {
         #[qinvokable]
         unsafe fn delete_when_closed(self: &System, window: *mut QObject);
 
+        /// Marks `window` as having unsaved changes or not: macOS shows a
+        /// dot in its close button (see native.h).
+        #[qinvokable]
+        unsafe fn set_unsaved(self: &System, window: *mut QObject, unsaved: bool);
+
         /// Calls `method(argument)` on each of Koil's windows but `window`
         /// (see native.h).
         #[qinvokable]
@@ -1101,6 +1106,7 @@ impl qobject::System {
             text_document, entry_lines: &QStringList, executable_lines: &QStringList
         );
         delete_when_closed(window);
+        set_unsaved(window, unsaved: bool);
         call_windows(window, method: &QString, argument: &QString);
         take_requests(window);
     }

@@ -8,7 +8,8 @@
 // its Connect to Server does (mountShare), which only NetFS does, and the
 // preview pane's thumbnails (makeThumbnail), which only Quick Look makes,
 // as its panel shows a file (quickLook, Space P), and what macOS knows of
-// a sound or an app (fileProperties).
+// a sound or an app (fileProperties). And the dot in a window's close
+// button (setUnsaved).
 
 #include "native.h"
 #include "koil/src/ffi.cxx.h"
@@ -20,7 +21,9 @@
 #include <QtCore/QPointer>
 #include <QtCore/QSize>
 #include <QtGui/QColorSpace>
+#include <QtGui/QGuiApplication>
 #include <QtGui/QImage>
+#include <QtGui/QWindow>
 
 #include <cmath>
 
@@ -581,4 +584,15 @@ closeQuickLook()
     return;
   quickLooker()->wanted = NO;
   [QLPreviewPanel.sharedPreviewPanel orderOut:nil];
+}
+
+void
+setUnsaved(QObject* window, bool unsaved)
+{
+  auto* shown = qobject_cast<QWindow*>(window);
+  // Only Cocoa's windows have an NSView (not the offscreen platform's).
+  if (!shown || QGuiApplication::platformName() != QLatin1String("cocoa"))
+    return;
+  auto* view = (__bridge NSView*)reinterpret_cast<void*>(shown->winId());
+  view.window.documentEdited = unsaved;
 }

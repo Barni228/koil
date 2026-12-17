@@ -76,6 +76,10 @@ void answerRequest(int id, const QString& reply);
 // engine keeps a closed window, its timers running, until it goes itself.
 void deleteWhenClosed(QObject* window);
 
+// Marks `window` (one of Koil's) as having unsaved changes or not, which
+// macOS shows as a dot in its close button. Nothing elsewhere.
+void setUnsaved(QObject* window, bool unsaved);
+
 // Calls `method(argument)` on every other open window with the same
 // objectName as `window` (Koil's), now.
 void callWindows(QObject* window, const QString& method, const QString& argument);

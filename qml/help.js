@@ -13,6 +13,8 @@
 function sections(help) {
     const isMac = help.isMac, isWindows = help.isWindows, cmdKey = help.cmdKey, altKey = help.altKey;
     const web = help.web;
+    // Not in a browser, which keeps it, nor on a Mac, where Cmd+W does.
+    const closesOnCtrlW = !isMac && !web;
     const fileManager = help.fileManager, systemShell = help.systemShell;
     const defaultFontFamily = help.defaultFontFamily;
     // The Alt key's name, without altKey's "+".
@@ -322,9 +324,10 @@ function sections(help) {
                     + "last one."],
                 ["`:q!`  `ZQ`", "Quit without saving."],
                 ["`:qa!`", "Quit without saving anything."],
-                ["`:conf q`  `:confirm q`  `Shift-Esc`", "Quit, asking whether to save first (`y`, `n`, or `c` to "
-                    + "cancel), or at once with nothing to save. `Shift-Esc` does in normal mode; elsewhere it's "
-                    + "`Esc`."],
+                ["`:conf q`  `:confirm q`", "Quit, asking whether to save first (`y`, `n`, or `c` to cancel), or at "
+                    + "once with nothing to save." + (web ? "" : " The window's close button ("
+                    + (isMac ? "`⌘W`" : "`Ctrl+W` or `Ctrl+Shift+W`") + ") asks so too, and so does quitting Koil, "
+                    + "in each window.")],
                 ["`:42`  `:$`  `:+3`", "Go to line 42, the last line, or 3 lines down."],
                 ["`:!cmd`", "Run a shell command (see `:h !`)."],
                 ["`:s/old/new/`  `:%s/old/new/g`", "Replace on the line, or every match in the file (see `:h s`)."],
@@ -365,7 +368,8 @@ function sections(help) {
                     + "command a program on your `PATH` or a file or folder (escaped for the shell), as far as "
                     + "it can, then list them: `Tab` and `Shift-Tab` go through them, `Enter` takes one, `Esc` "
                     + "closes them."],
-                ["`Ctrl-U`  `Ctrl-W`", "In the command line: delete to the start, or a word back."],
+                [closesOnCtrlW ? "`Ctrl-U`" : "`Ctrl-U`  `Ctrl-W`", "In the command line: delete to the start"
+                    + (closesOnCtrlW ? "." : ", or a word back.")],
                 [isMac ? "`⌥←`  `⌥→`  `⌘←`  `⌘→`" : "`Ctrl+←`  `Ctrl+→`  `Home`  `End`",
                     "In the command line, as in a text field: a word back or on, and to the start or the end. "
                     + "With `Shift`, or the mouse, they select. " + (isMac ? "`⌥⌫`" : "`Ctrl+Backspace`")
@@ -659,9 +663,8 @@ function sections(help) {
                 ["`<F1>` … `<F35>`", "The F-keys, which do nothing but run a shortcut."],
                 ["`<S-CR>`  `<S-Tab>`  `<S-Left>`  `<S-F5>`", "`Shift` and a key with a name (any above but "
                     + "`<BS>` and `<Del>`). `<S-CR>` is vim's `Enter` in the listing, and `<S-Tab>` the dir "
-                    + "before while completing a path, and `<S-Esc>` is `:confirm q` in normal mode; the others are "
-                    + "the key alone, unless a shortcut takes them. `Shift` and a character is that character: "
-                    + "`A`, `?`."],
+                    + "before while completing a path; the others are the key alone, unless a shortcut takes "
+                    + "them. `Shift` and a character is that character: `A`, `?`."],
                 ["`<C-a>` … `<C-z>`", "`Ctrl` and a letter, lowercase" + (isMac ? " (the `⌃` key, not `⌘`)" : "")
                     + ", as in `:h ctrl`. A shortcut on one comes before vim's, and before what the "
                     + "key does in a text field" + (isMac ? " (`⌃K`)" : " (`Ctrl+A`)") + "."],
@@ -875,7 +878,10 @@ function sections(help) {
                     + (isMac ? "or leave visual mode, " : "") + "as `Esc` does."],
                 ["`Ctrl-N`  `Ctrl-P`", "While typing: complete the word from the words in the text (see "
                     + "`:h complete`). While completing a path: the next or previous dir."],
-                ["`Ctrl-U`  `Ctrl-W`", "In the command line: delete to the start, or a word back."],
+                [closesOnCtrlW ? "`Ctrl-U`" : "`Ctrl-U`  `Ctrl-W`", "In the command line: delete to the start"
+                    + (closesOnCtrlW ? "." : ", or a word back.")],
+                ...(closesOnCtrlW ? [["`Ctrl-W`", "Close the window, asking about unsaved changes first, as its "
+                    + "close button does. `Ctrl+Shift+W` too."]] : []),
                 ["`Ctrl-B`  `Ctrl-E`", "In the command line: go to the start or the end."]
             ]
         },

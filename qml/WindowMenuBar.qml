@@ -147,6 +147,18 @@ MenuBar {
             visible: !menus.app.web
             height: visible ? implicitHeight : 0
         }
+        // As macOS's (see MacMenuBar), on Ctrl+Shift+W, as in VS Code, and
+        // on Ctrl+W (main.qml's).
+        MenuItem {
+            visible: !menus.app.web
+            height: visible ? implicitHeight : 0
+            action: Action {
+                text: qsTr("&Close Window")
+                enabled: menus.app.canCloseWindow
+                shortcut: "Ctrl+Shift+W"
+                onTriggered: menus.app.close()
+            }
+        }
         MenuItem {
             visible: !menus.app.web
             height: visible ? implicitHeight : 0

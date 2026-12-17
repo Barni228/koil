@@ -314,7 +314,8 @@
   its kin (`:wq`, `ZZ`, `:qa!`, a question's Quit) close the window
   (`closeWindow`), as MacVim's do, and Koil quits with the last (Qt's
   `quitOnLastWindowClosed`); File > Quit quits them all (`quitKoil`:
-  `Qt.quit`, which closes each window first). A window closed is deleted
+  `Qt.quit`, which closes each window first), once those with unsaved
+  changes asked about them (see Closing the window). A window closed is deleted
   (`deleteWhenClosed`, as its `visible` turns false: closing hides it,
   which nothing else does to Koil's windows; minimized it's visible),
   else the engine would keep it, its timers polling the disk, until it

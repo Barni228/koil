@@ -3723,14 +3723,9 @@ TestCase {
         keys("ZQ");
         compare(vim.editor, editor);
         compare(editor.text, "1 2\n3");
-        // and :q, and Shift+Esc
+        // and :q
         keys("q::q<CR>");
         compare(vim.editor, editor);
-        keys("q:");
-        compare(vim.editor, other);
-        keys("<S-Esc>");
-        compare(vim.editor, editor);
-        compare(quits.count, 0);
         compare(vim.commandLine, "");
         // q/: the searches, one run in the editor
         keys("ugg/three<CR>/2<CR>");
@@ -5459,14 +5454,13 @@ TestCase {
         compare(vim.mode, "normal");
     }
 
-    // Shift+Esc is :confirm q in normal mode, and else Esc, but for a
-    // shortcut that takes it, in normal or visual mode.
+    // Shift+Esc is Esc, but for a shortcut that takes it, in normal or
+    // visual mode, as Shift+Enter is Enter.
     function test_shiftEsc() {
         load("1\n1");
         quits.clear();
         keys("<S-Esc>");
-        compare(quits.signalArguments.map(a => [a[0], a[1], a[2]]), [[false, true, false]]);
-        quits.clear();
+        compare(vim.message, "");
         keys("ix<S-Esc>");
         compare([editor.text, vim.mode], ["x1\n1", "normal"]);
         keys("d<S-Esc>x");

@@ -213,6 +213,10 @@ mod bridge {
         #[cxx_name = "deleteWhenClosed"]
         unsafe fn delete_when_closed(window: *mut QObject);
 
+        /// Marks a window as having unsaved changes or not (see native.h).
+        #[cxx_name = "setUnsaved"]
+        unsafe fn set_unsaved(window: *mut QObject, unsaved: bool);
+
         /// Calls `method(argument)` on Koil's other windows (see native.h).
         #[cxx_name = "callWindows"]
         unsafe fn call_windows(window: *mut QObject, method: &QString, argument: &QString);

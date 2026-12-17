@@ -297,10 +297,8 @@
   read (errors, or a path that can't be opened), they ask instead whether
   to quit without them, under the update's error. `:wq` updates, as `:w`
   does, then quits as `:q` (`quitCommand`), so it doesn't apply either.
-  Shift+Esc in normal mode is `:confirm q`, which vim has no key for. It's
-  one of vim's (`normalActions`), beside `ZZ`, not one of `commandKeys`,
-  so a shortcut can take it. With keys before it (`d`), and in the other
-  modes, where Shift may still be down from typing, it's Esc.
+  Its key is the window's close button's, Cmd+W (see Closing the window);
+  Shift+Esc was too, in normal mode, before that asked.
 - **Quitting**: `:q` with unsaved changes fails (E37), unless autosave
   saves them first (see Autosave); in the file of the user's words
   (`:spellwords`, see Spelling) it goes back to what that was opened over,
@@ -311,3 +309,26 @@
   takes what Yes and No do; without a No action it offers only Yes and No.
   Every file shown has a path, so with none (nothing is shown: the home
   dir couldn't be listed) `:w` is vim's E32.
+- **Closing the window**: its close button, File > Close Window (Cmd+W;
+  Ctrl+W or Ctrl+Shift+W elsewhere) and the system quitting Koil closed it, or
+  would, whatever was unsaved. Now `onClosing` refuses the close while
+  there are unsaved changes (`unsavedChanges`, once autosave has saved what
+  it can) and asks as `:confirm q` does (`askToClose`, `quitCommand`), so
+  it's one question wherever it's asked, and the window closes once it's
+  answered. `unsavedChanges` is the file's, those of the files kept under
+  the scratchpad or the words' file (`keptUnsaved`), and the listing's that
+  aren't applied, also with a file open over it. macOS shows it as the dot
+  in the close button (`setUnsaved`, `NSWindow`'s `documentEdited`), and
+  the title has a kept file's own (`👻 (notes.md •)`), as its dot went
+  with it. A question that's open is answered first, and a running command
+  stopped (the status line says so). `closedByCommand` is for what was
+  asked or forced already.
+  File > Quit asks in each window with unsaved changes, one at a time,
+  this one first (`quitKoil`, `askToQuit`; `quitAsked` tells every window
+  that one asks), before any closes, so a cancelled quit closes none that
+  wasn't answered: Qt closes those with nothing unsaved first, scratchpad
+  and all, then stops at the first that refuses. Once the one asked closes
+  (`quitsAfter`), the first of the others goes on (`goOnQuitting`), and
+  with none left to ask, Qt quits. The Dock's Quit and a logout don't go
+  through `quitKoil`, so a window that refuses only stops them, and asks.
+  Not on the web, whose tab the browser closes.

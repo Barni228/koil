@@ -224,6 +224,19 @@ ApplicationWindow {
     // While :e reads the file again (see reloadFile): what the status line
     // then says (none if ""), else null.
     property var reloading: null
+    // The files kept under what's shown (see keptFiles) that have unsaved
+    // changes, by name, which the title shows; and whether there's anything
+    // closing the window would lose: those, the file's, or the listing's
+    // changes that aren't applied, shown or not.
+    readonly property string keptUnsaved: keptFiles().filter(file => file.modified)
+        .map(file => file.path.split(/[\\/]/).pop()).join(", ")
+    readonly property bool unsavedChanges: modified || keptUnsaved !== "" || pendingChanges
+    onUnsavedChangesChanged: system.setUnsaved(root, unsavedChanges)
+    // While quitting Koil (see quitKoil): whether a window asks about its
+    // unsaved changes, which each window is told, and whether it's this
+    // one, for the others to go on once it closes.
+    property bool quitAsked: false
+    property bool quitsAfter: false
     // Whether a quit command closes the window (see closeWindow), rather
     // than its close button or Cmd+Q.
     property bool closedByCommand: false
@@ -346,9 +359,11 @@ ApplicationWindow {
             key("O", qsTr("Open Folder…")), key("S", qsTr("Save As…")), key(",", qsTr("Settings…")),
             key("G", qsTr("Find Previous")), key("=", qsTr("Zoom In")), key("+", qsTr("Zoom In")),
             key("-", qsTr("Zoom Out")), key("0", qsTr("Actual Size")), key("Z", qsTr("Redo"))];
-        // Cmd+N, or Ctrl+Shift+N (vim's Ctrl-N completes); none on the web.
-        const windowKey = web ? [] : [key(macApp ? "n" : "N", qsTr("New Window"))];
-        return both.concat(windowKey, macApp ? [key("x", qsTr("Cut")), key("v", qsTr("Paste")), key("a", qsTr("Select All")),
+        // Cmd+N and Cmd+W, or Ctrl+Shift+N (vim's Ctrl-N completes), Ctrl+W
+        // and Ctrl+Shift+W; none on the web.
+        const windowKeys = web ? [] : [key(macApp ? "n" : "N", qsTr("New Window")),
+            key("w", qsTr("Close Window")), ...(macApp ? [] : [key("W", qsTr("Close Window"))])];
+        return both.concat(windowKeys, macApp ? [key("x", qsTr("Cut")), key("v", qsTr("Paste")), key("a", qsTr("Select All")),
             key("y", qsTr("Quick Look")),
             key("h", qsTr("Hide Koil")), key("[", qsTr("Back")), key("]", qsTr("Forward")),
             key("M-D-f", qsTr("Replace…"))]
@@ -391,13 +406,19 @@ ApplicationWindow {
     // one, nor while the Shortcuts window has the keys, where Cmd+N is New
     // Shortcut, which the menu's would take first.
     readonly property bool canOpenWindow: !web && !shortcutsWindow.focused
+    // Whether File > Close Window is on: not on the web, nor while this
+    // window hasn't the keys (its activeFocusItem is null then), as
+    // Settings, Shortcuts and the help's window have a Cmd+W of their own,
+    // which macOS's menu bar would take from them.
+    readonly property bool canCloseWindow: !web && activeFocusItem !== null
 
     // The other windows find Koil's by it (see System.callWindows).
     objectName: "koilWindow"
     width: 900
     height: 650
     visible: true
-    title: (listing ? location : scratchpad ? "👻" : zip ? fileName + "/" + zip.at : fileName) + (modified ? " •" : "") + " — Koil"
+    title: (listing ? location : scratchpad ? "👻" : zip ? fileName + "/" + zip.at : fileName)
+        + (modified ? " •" : "") + (keptUnsaved ? " (" + keptUnsaved + " •)" : "") + " — Koil"
 
     // Finder's Open With, "Open in Koil" and `koil -e` go to the window the
     // user was in last (or the one opened last, as it opens). With the
@@ -419,13 +440,27 @@ ApplicationWindow {
     // which other windows can outlive; and the command lines that wait.
     // The file is saved as it closes with the autoSave setting, unless a
     // quit command closed it, which said what to do with it (:q saved it,
-    // :q! drops it).
-    onClosing: {
-        if (!closedByCommand)
+    // :q! drops it). Closed any other way (its close button, the system
+    // quitting Koil) with unsaved changes left, it stays, and asks (see
+    // askToClose).
+    onClosing: close => {
+        if (!closedByCommand) {
+            quitsAfter = false;
             autoSaveFile();
+            if (unsavedChanges) {
+                close.accepted = false;
+                Qt.callLater(askToClose);
+                return;
+            }
+        }
         if (commandLine)
             doc.printScratchpad(scratchText());
         answerRequests();
+        // The quit that asked here goes on, in one of the others.
+        if (quitsAfter) {
+            system.callWindows(root, "setQuitAsked", "");
+            system.callWindows(root, "goOnQuitting", "");
+        }
     }
 
     // Last in the history, however it got there (the path field, Enter, -,
@@ -3350,12 +3385,74 @@ ApplicationWindow {
 
     // Quits Koil, every window (File > Quit), but in the web version, which
     // a page can't end (it would be left blank): there the tab's close
-    // button quits, which it says.
+    // button quits, which it says. A window with unsaved changes asks about
+    // them first, this one before the others, one at a time: once it's
+    // closed, the quit goes on (see onClosing), so one cancelled closes no
+    // window that wasn't asked about.
     function quitKoil() {
-        if (web)
+        if (web) {
             vim.showMessage("Koil runs until its tab is closed");
-        else
+            return;
+        }
+        setQuitAsked("");
+        system.callWindows(root, "setQuitAsked", "");
+        askToQuit();
+        if (!quitAsked)
+            system.callWindows(root, "askToQuit", "");
+        if (!quitAsked)
             Qt.quit();
+    }
+
+    // See `quitAsked`: `asked` is "" for not.
+    function setQuitAsked(asked) {
+        quitAsked = asked !== "";
+    }
+
+    // Asks about this window's unsaved changes, if it has any and no other
+    // window asks, for quitKoil. `unused` is callWindows' argument, also
+    // below.
+    function askToQuit(unused) {
+        if (quitAsked)
+            return;
+        autoSaveFile();
+        if (!unsavedChanges)
+            return;
+        setQuitAsked("yes");
+        system.callWindows(root, "setQuitAsked", "yes");
+        quitsAfter = true;
+        Qt.callLater(askToClose);
+    }
+
+    // The window a quit asked in closed: the first of the others told goes
+    // on with it, once that's gone.
+    function goOnQuitting(unused) {
+        if (quitAsked)
+            return;
+        setQuitAsked("yes");
+        system.callWindows(root, "setQuitAsked", "yes");
+        Qt.callLater(quitKoil);
+    }
+
+    // The window's close button, or quitting, with unsaved changes: asks
+    // about them as :confirm q does, and closes it once that's answered.
+    // Not over a question that's open, which is answered first, nor while
+    // vim waits for a shell command.
+    function askToClose() {
+        if (visibility === Window.Minimized)
+            showNormal();
+        raise();
+        requestActivate();
+        if (confirmDialog.opened)
+            return;
+        if (shellRun !== null) {
+            vim.message = "Not closing: a command is running (Esc stops it), and there are unsaved changes";
+            vim.messageIsError = true;
+            return;
+        }
+        help.close();
+        leaveCommandWindow();
+        vim.startCommand([]);
+        quitCommand(false, true, false);
     }
 
     // Closes this window, as :q and the like quit: Koil quits with the last
@@ -4512,8 +4609,15 @@ ApplicationWindow {
         helpTopics: help.topics
 
         onFontFamiliesNeeded: root.loadFontFamilies()
-        onWriteRequested: (quit, confirm, force) => root.save(quit, confirm, force)
-        onQuitRequested: (force, confirm, all) => root.quitCommand(force, confirm, all)
+        onWriteRequested: (quit, confirm, force) => {
+            root.quitsAfter = false;
+            root.save(quit, confirm, force);
+        }
+        // A command's own quit, not one that asked here before.
+        onQuitRequested: (force, confirm, all) => {
+            root.quitsAfter = false;
+            root.quitCommand(force, confirm, all);
+        }
         onKeyCommand: (name, count, arg) => root.runKeyCommand(name, count, arg)
         onLinkRequested: (at, text, external) => root.openLink(at, text, external)
         onSpellingRequested: (keys, count) => root.spell(keys, count)
@@ -5176,6 +5280,16 @@ ApplicationWindow {
         enabled: !root.macApp && !confirmDialog.opened
         sequence: "Ctrl+Shift+G"
         onActivated: root.findNext(-1)
+    }
+
+    // Windows / Linux: the menu's Close Window is Ctrl+Shift+W; this adds
+    // Ctrl+W, while typing too: Ctrl+Backspace deletes a word there. A
+    // property's, so it's the window's own: a box that's open keeps those
+    // of what's in the window (a Shortcut, as these) from running.
+    readonly property Action closeAction: Action {
+        enabled: !root.macApp && root.canCloseWindow
+        shortcut: "Ctrl+W"
+        onTriggered: root.close()
     }
 
     Component.onCompleted: {

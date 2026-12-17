@@ -168,8 +168,9 @@
   (`appsToOpen`, see Keys), mounting a share (`mountShare`, NetFS,
   see Shares), and the preview pane's thumbnails and icons
   (`makeThumbnail`, Quick Look's, see Preview), a file's type as Finder
-  calls it, a sound's tags and an app's version (`fileProperties`), and
-  Quick Look's panel (`quickLook`, Space P),
+  calls it, a sound's tags and an app's version (`fileProperties`),
+  Quick Look's panel (`quickLook`, Space P), and the dot in a window's
+  close button (`setUnsaved`, see Closing the window),
   Objective-C++, which `build.rs` adds only there (native.cpp has what
   the others get).
 - `cpp/apps_win.cpp`: the apps Explorer's Open With lists and opening a
