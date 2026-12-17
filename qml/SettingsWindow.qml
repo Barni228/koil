@@ -6,7 +6,8 @@ import QtQuick.Layouts
 
 // The Settings window (Cmd+,): font, font size, line numbers, syntax
 // colors, word wrap, whitespace in the selection, whether brackets close
-// themselves, theme, whether folders come first, the preview pane's width, whether files save themselves,
+// themselves, whether new lines are indented, theme, whether folders
+// come first, the preview pane's width, whether files save themselves,
 // when applying asks first, the dir Koil starts in, and the shell :! runs
 // commands in; and on
 // macOS, the
@@ -30,7 +31,7 @@ Window {
     required property var app
     // The saved settings: fontSize, fontFamily, number, relativeNumber,
     // syntax, wrap, visualWhitespace, colorScheme, dirsFirst, previewWidth,
-    // autoSave, autoPairs, confirmChanges, startDir, shell, shellEnvironment,
+    // autoSave, autoPairs, autoIndent, confirmChanges, startDir, shell, shellEnvironment,
     // shellTerminal, previewer.
     required property var settings
     required property Theme theme
@@ -177,6 +178,7 @@ Window {
             previewWidth: app.defaultPreviewWidth,
             autoSave: false,
             autoPairs: true,
+            autoIndent: true,
             confirmChanges: "always",
             startDir: "",
             shell: "",
@@ -295,7 +297,7 @@ Window {
     // The setting `key`, on or off: files' colors (:set syntax), long lines
     // wrapped (:set wrap), the selection's whitespace shown (:set
     // visualwhitespace), brackets and quotes closed as they're typed (:set
-    // autopairs), the listing's dirs before its files (:set
+    // autopairs), new lines indented (:set autoindent), the listing's dirs before its files (:set
     // dirsfirst), files saved after each edit (:set autosave), and whether
     // :! gets the environment read from the user's shell.
     component OnOff: Toggle {
@@ -764,6 +766,17 @@ Window {
                 }
                 Reset {
                     key: "autoPairs"
+                }
+
+                SettingLabel {
+                    text: qsTr("Auto-indent")
+                    about: qsTr("A line started with Enter, `o` or `O` has the indent of the one above it, or a level more after an open bracket or Python's `:`. Backspace takes a level away, and it goes if you type nothing. `:set autoindent` changes it until Koil quits.")
+                }
+                OnOff {
+                    key: "autoIndent"
+                }
+                Reset {
+                    key: "autoIndent"
                 }
 
                 SettingLabel {

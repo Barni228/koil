@@ -146,6 +146,13 @@ QtObject {
     // (see Auto pairs), with its default, the saved one.
     property bool autoPairs: true
     property bool defaultAutoPairs: true
+    // :set autoindent: a new line starts with the indent of the one above
+    // it (see Auto-indent), with its default, the saved one. Not where
+    // lines have no indent (`autoIndents`): in the listing, the path field
+    // and the command-line window.
+    property bool autoIndent: true
+    property bool defaultAutoIndent: true
+    readonly property bool autoIndents: autoIndent && !linePrefixes && !singleLine && commandWindow === ""
     // Koil's :set theme, confirm and shellenv, the settings saved for the
     // look ("system", "light" or "dark"), when applying asks first
     // ("always", "deleting" or "never", see main.qml's asksFirst) and
@@ -504,6 +511,12 @@ QtObject {
     // ends it, and so does typing with no cursor between them (livePairs).
     property var pairs: []
     property int insertCount: 0
+    // Where the cursor is after Koil indented its line (and each extra
+    // cursor's), with nothing typed there since, or -1 (see Auto-indent).
+    property int indentedAt: -1
+    // A level of indent in the text (see indentLevel), "" until it's asked
+    // for.
+    property string level: ""
     property bool syncing: false
     property bool replaying: false
     // Macros: the register being recorded into ("" when not recording) and
@@ -1356,6 +1369,8 @@ QtObject {
             browseLines(lineStep(tok), 1);
             return true;
         }
+        if (leavesIndent(tok))
+            return true;
         const s = insertSession;
         const move =["<Left>", "<Right>", "<Up>", "<Down>", "<Home>", "<End>", "<PageUp>", "<PageDown>"].includes(tok);
         const typed = !isSpecial(tok) || ["<CR>", "<Tab>", "<BS>", "<Del>", "<D-BS>"].includes(tok);
@@ -1383,13 +1398,25 @@ QtObject {
                 typeKey(tok);
             return true;
         }
-        // What vim types for a pair (see Auto pairs), but not over what's
-        // selected.
-        const paired = typed && to === from ? pairedEdit(tok) : null;
-        if (paired && paired(bufferText(), cursor)) {
+        // Enter, which indents the new line (see Auto-indent), in place of
+        // what's selected.
+        if (tok === "<CR>" && autoIndents) {
+            if (to > from) {
+                replaceRange(from, to, "");
+                setCursor(from);
+            }
             typeKey(tok);
             return true;
         }
+        // What vim types for a pair or an indent (see Auto pairs), but not
+        // over what's selected.
+        const edit = typed && to === from ? keyEdit(tok) : null;
+        if (edit && edit(bufferText(), cursor)) {
+            typeKey(tok);
+            return true;
+        }
+        if (typed || move)
+            indentedAt = -1;
         // The editor's backspace deletes one code point, which would leave
         // most of an emoji (or of an icon hiding text) behind.
         if (tok === "<BS>" && event.modifiers === Qt.NoModifier && editor.selectionStart === editor.selectionEnd) {
@@ -2481,10 +2508,10 @@ QtObject {
             if (range.linewise) {
                 if (e > s && t[e - 1] === "\n")
                     e--; // keep an empty line to type on
-                s = Math.min(prefixEnd(t, s), e); // and its prefix, icon and all
+                s = Math.min(textStart(t, s), e); // and its prefix (icon and all) or indent
             }
             replaceRange(s, e, "");
-            startInsert(1, s, null);
+            startInsert(1, s, null, range.linewise);
             break;
         }
         case ">":
@@ -2540,15 +2567,15 @@ QtObject {
             startInsert(count, Txt.lineEnd(t, p), null);
             break;
         case "o": {
-            const le = Txt.lineEnd(t, p);
-            replaceRange(le, le, lineBreak);
-            startInsert(count, le + lineBreak.length, "o");
+            const le = Txt.lineEnd(t, p), text = lineBreak + indentBelow(t, le);
+            replaceRange(le, le, text);
+            startInsert(count, le + text.length, "o", true);
             break;
         }
         case "O": {
-            const ls = Txt.lineStart(t, p);
-            replaceRange(ls, ls, blankPrefix + "\n");
-            startInsert(count, ls + blankPrefix.length, "O");
+            const ls = Txt.lineStart(t, p), start = blankPrefix + indentAbove(t, ls);
+            replaceRange(ls, ls, start + "\n");
+            startInsert(count, ls + start.length, "O", true);
             break;
         }
         case "v":
@@ -2972,12 +2999,15 @@ QtObject {
 
     // ---- Insert and replace mode ------------------------------------------
 
-    function startInsert(count, pos, openLine) {
+    // At pos, in a line opened for o or O (`openLine`), or with `indented`,
+    // after an indent Koil put in or kept (see Auto-indent).
+    function startInsert(count, pos, openLine, indented) {
         if (refusesChange())
             return;
         beginChange();
         setMode("insert");
         setCursor(prefixEmptyLine(pos));
+        indentedAt = indented && autoIndents ? cursor : -1;
         insertCount++;
         insertSession = { count: count, keys: [], openLine: openLine, dot: replaying ? null : dot, broken: false };
     }
@@ -3013,6 +3043,7 @@ QtObject {
     // repeat runs in chunks (see repeatInsert), and leaving insert mode
     // waits for it.
     function leaveInsert(repeat) {
+        dropIndents();
         const s = insertSession;
         insertSession = null;
         if (s)
@@ -3055,14 +3086,15 @@ QtObject {
     // as one edit at each cursor rather than key by key, as each edit has
     // Qt and vim go over all the text (10000osome text<Esc> took about two
     // minutes). Keys that delete, Enter in the listing (which depends on
-    // where it's typed, see typedEdit) or between a pair (`split`), and
-    // replace mode go key by key, as a long command (see startTask):
-    // 10000ia<BS>b<Esc> took over a minute, which nothing could stop. Each
-    // time goes after what closes the pairs the one before left open (see
-    // Auto pairs): 3i(x<Esc> types (x)(x)(x).
+    // where it's typed, see typedEdit), with auto-indent (as the indent
+    // does) or between a pair (`split`), and replace mode go key by key, as
+    // a long command (see startTask): 10000ia<BS>b<Esc> took over a minute,
+    // which nothing could stop. Each time goes after what closes the pairs
+    // the one before left open (see Auto pairs): 3i(x<Esc> types (x)(x)(x).
     function repeatInsert(s, done) {
         const n = s.count - 1;
-        const keyByKey = k => k === "<BS>" || k === "<Del>" || k === "<D-BS>" || linePrefixes && k === "<CR>";
+        const keyByKey = k => k === "<BS>" || k === "<Del>" || k === "<D-BS>"
+            || (linePrefixes || autoIndents) && k === "<CR>";
         if (n > 0 && (mode !== "insert" || s.split || s.keys.some(keyByKey))) {
             let i = 0;
             startTask(s.label, n, () => {
@@ -3070,22 +3102,28 @@ QtObject {
                     setCursor(editAll(closersEnd));
                 if (s.openLine) {
                     setCursor(editAll(q => {
-                        const le = Txt.lineEnd(bufferText(), q);
-                        replaceRange(le, le, lineBreak);
-                        return le + lineBreak.length;
+                        const t = bufferText(), le = Txt.lineEnd(t, q), text = lineBreak + indentBelow(t, le);
+                        replaceRange(le, le, text);
+                        return le + text.length;
                     }));
+                    indentedAt = autoIndents ? cursor : -1;
                 }
                 for (const k of s.keys)
                     typeKey(k);
+                dropIndents();
                 return ++i < n;
             }, done);
             return;
         }
         if (n > 0) {
-            const typed = (s.openLine ? lineBreak : "") + s.keys.map(typedText).join("");
+            const typed = s.keys.map(typedText).join("");
             setCursor(editAll(q => {
                 const t = bufferText(), end = closersEnd(q), at = s.openLine ? Txt.lineEnd(t, end) : end;
-                const text = (typed + t.slice(q, end)).repeat(n);
+                // Each line with the indent the first was opened with: what
+                // it starts with, but the blanks typed.
+                const blanks = s.openLine && autoIndents ? Txt.indentOf(t, Txt.lineStart(t, q), q) : "";
+                const indent = blanks.slice(0, Math.max(0, blanks.length - Txt.indentOf(typed, 0, typed.length).length));
+                const text = ((s.openLine ? lineBreak + indent : "") + typed + t.slice(q, end)).repeat(n);
                 replaceRange(at, at, text);
                 return at + text.length;
             }));
@@ -3120,13 +3158,38 @@ QtObject {
             replaceKey(tok);
             return;
         }
-        const paired = pairedEdit(tok), session = insertSession;
-        const edit = (t, p) => {
-            const e = paired && paired(t, p);
+        const own = keyEdit(tok), session = insertSession;
+        let indented = false;
+        editAtCursors((t, p) => {
+            const e = own && own(t, p);
             if (e && e.split && session)
                 session.split = true;
+            if (e && e.indented)
+                indented = true;
             return e || typedEdit(t, p, tok);
-        };
+        });
+        indentedAt = indented ? cursor : -1;
+    }
+
+    // What the insert-mode key `tok` does for a pair or an indent (see
+    // pairedEdit and indentedEdit): a function of the text and the position
+    // of a cursor that gives an edit as typedEdit's, or null where it does
+    // what it does without them. Null if that's everywhere.
+    function keyEdit(tok) {
+        const paired = pairedEdit(tok), fresh = indentedAt >= 0 && indentedAt === cursor;
+        if (!autoIndents || mode !== "insert"
+                || !(tok === "<CR>" || fresh && (tok === "<BS>" || ")]}{".includes(tok))))
+            return paired;
+        // The closing brackets Koil put in, which the cursor is still before.
+        const own = {};
+        for (const r of pairs)
+            own[r.close] = true;
+        return (t, p) => indentedEdit(t, p, tok, fresh, own, paired && paired(t, p));
+    }
+
+    // Makes the edit `edit(text, pos)` gives (see typedEdit) at every
+    // cursor, and puts it where that says.
+    function editAtCursors(edit) {
         if (cursors.length && editAtOnce(edit))
             return;
         setCursor(editAll(p => {
@@ -3135,7 +3198,7 @@ QtObject {
                 return p;
             replaceRange(e.start, e.end, e.text);
             if (e.opens)
-                addPairs([e.start]);
+                addPairs([e.start + editCursor(e) - 1]);
             return e.start + editCursor(e);
         }));
     }
@@ -3196,7 +3259,7 @@ QtObject {
         const ends = replaceRanges(all.map(x => x.e));
         shifting = null;
         const placed = all.map((x, i) => Object.assign({}, x.c, { pos: ends[i] - x.e.text.length + editCursor(x.e) }));
-        addPairs(all.map((x, i) => x.e.opens ? ends[i] - x.e.text.length : -1).filter(p => p >= 0));
+        addPairs(all.map((x, i) => x.e.opens ? ends[i] - x.e.text.length + editCursor(x.e) - 1 : -1).filter(p => p >= 0));
         const main = placed.find(c => c.main);
         setCursors(placed.filter(c => c !== main), main.pos);
         setCursor(main.pos);
@@ -3330,9 +3393,9 @@ QtObject {
 
     // What the insert-mode key `tok` does for the pairs: a function of the
     // text and the position of a cursor that gives an edit as typedEdit's,
-    // with `opens` if it puts in a pair and `split` if it puts one on lines
-    // of its own, or null where the key does what it does without pairs.
-    // Null if that's everywhere. Not in the path field, whose Tab would
+    // with `opens` if it puts in a pair, around the cursor, and `split` if
+    // it puts one on lines of its own, or null where the key does what it
+    // does without pairs. Null if that's everywhere. Not in the path field, whose Tab would
     // complete a path before a bracket left after it, nor in the
     // command-line window, whose commands take brackets that aren't paired
     // (as the command line doesn't), nor for :normal!'s keys, which do
@@ -3348,7 +3411,6 @@ QtObject {
         // A quote in a file's name is more often alone (an apostrophe, 7").
         const name = linePrefixes ? null : fileName;
         const opensAbove = (i, ls) => byClose[i] !== undefined && byClose[i].open < ls;
-        let unit = null;
         return (t, p) => {
             const own = byClose[p], between = own !== undefined && own.open === p - 1;
             if (tok === "<BS>")
@@ -3356,9 +3418,7 @@ QtObject {
             if (tok === "<CR>") {
                 if (!between || linePrefixes || !")]}".includes(t[p]))
                     return null;
-                if (unit === null)
-                    unit = Txt.indentUnit(t);
-                const indent = /^[ \t]*/.exec(t.slice(Txt.lineStart(t, p), p))[0], inside = lineBreak + indent + unit;
+                const indent = Txt.indentOf(t, Txt.lineStart(t, p), p), inside = lineBreak + indent + indentLevel();
                 return { start: p, end: p, text: inside + lineBreak + indent, cursor: inside.length, split: true };
             }
             // Over it: typed in its place, so it's the user's from now on.
@@ -3466,6 +3526,130 @@ QtObject {
     // the ". register.
     function typedClosers() {
         return bufferText().slice(cursor, closersEnd(cursor));
+    }
+
+    // ---- Auto-indent -------------------------------------------------------
+    // With `autoIndents`, a line Enter, o or O starts has the indent of the
+    // one above it, or a level more or less as brackets open and close
+    // (Txt.indentAfter), and cc keeps its line's. While nothing is typed
+    // after such an indent (`indentedAt`), Backspace takes a level of it, a
+    // closing bracket goes as deep as the line its opening one is on, and
+    // it goes with Enter, Esc or the cursor leaving the line, so no line is
+    // left with only blanks. See Auto-indent in docs/vim.md.
+
+    // How many lines up to the cursor's are read for their brackets at
+    // first (see Txt.indentAfter): only its own at many cursors, as it's done
+    // at each.
+    function indentLines() {
+        return cursors.length > 100 ? 1 : 30;
+    }
+
+    // A level of indent in the text, found once for a key or a chunk of a
+    // run (see newBatch): it goes over many lines, and :%norm o asks for it
+    // at each line.
+    function indentLevel() {
+        if (level === "" || !batch)
+            level = Txt.indentUnit(bufferText(), fileName);
+        return level;
+    }
+
+    // The indent of a line started at p in t (see Txt.indentAfter); ""
+    // without auto-indent.
+    function indentBelow(t, p, closing) {
+        return autoIndents ? Txt.indentAfter(t, p, fileName, indentLines(), indentLevel, closing) : "";
+    }
+
+    // The indent of a line O opens above the one that starts at ls in t:
+    // that one's, or a level deeper if it closes the brackets the new one is
+    // in.
+    function indentAbove(t, ls) {
+        if (!autoIndents)
+            return "";
+        const indent = Txt.indentOf(t, ls, t.length), closes = ")]}".includes(t[ls + indent.length] || " ");
+        return closes && !Txt.isProse(fileName) ? indent + indentLevel() : indent;
+    }
+
+    // What the key `tok` (Enter, or after an indent Koil put in, which
+    // `fresh` says it is, Backspace, a closing bracket or {) does at p in
+    // t, as an edit (see keyEdit), where `e` is what it does for a pair, or
+    // null, and `own` has where the closing brackets Koil put in are.
+    // `indented` in the edit is whether the cursor is then after an indent
+    // Koil put in.
+    function indentedEdit(t, p, tok, fresh, own, e) {
+        const ls = Txt.lineStart(t, p), blanks = Txt.indentOf(t, ls, p), blank = blanks.length === p - ls;
+        if (tok === "<CR>") {
+            if (e) {
+                e.indented = true;
+                return e;
+            }
+            let next = p;
+            while (next < t.length && Txt.isBlank(t[next]))
+                next++;
+            const ends = next === t.length || t[next] === "\n";
+            // In the line's indent: a blank line above it, which keeps it.
+            if (blank && !ends)
+                return { start: ls, end: ls, text: "\n", cursor: 1 + p - ls, indented: fresh };
+            // The blanks after the cursor go, as vim's, as they'd add to the
+            // indent.
+            if (blank)
+                return { start: fresh ? ls : p, end: next, text: "\n" + blanks, indented: true };
+            const closing = !ends && ")]}".includes(t[next]) && !own[next] ? t[next] : "";
+            return { start: p, end: next, text: "\n" + indentBelow(t, p, closing), indented: true };
+        }
+        if (!blank || !blanks || e && e.start < p)
+            return e;
+        if (tok === "<BS>") {
+            const unit = indentLevel(), one = unit === "\t" || blanks.endsWith("\t");
+            return { start: p - (one ? 1 : blanks.length % unit.length || unit.length), end: p, text: "", indented: true };
+        }
+        if (Txt.isProse(fileName))
+            return e;
+        // Under an `if (…)`, which is a level less deep than the one line
+        // that can be under it.
+        if (tok === "{") {
+            const head = Txt.readIndents(t, Math.max(0, ls - 1), fileName, indentLines(), indentLevel).head;
+            return head === null ? e : { start: ls, end: p, text: head + (e ? e.text : tok),
+                cursor: head.length + 1, opens: !!e && e.opens };
+        }
+        // As deep as the line it's opened on, or if that's too far up to
+        // have been read, a level less.
+        const indent = Txt.closingIndent(t, p, fileName, indentLines(), indentLevel, tok)
+            ?? blanks.slice(0, Math.max(0, blanks.length - indentLevel().length));
+        return { start: ls, end: e ? e.end : p, text: indent + tok };
+    }
+
+    // Takes away the indents Koil put in where nothing was typed after
+    // them, at every cursor.
+    function dropIndents() {
+        const fresh = indentedAt >= 0 && indentedAt === cursor;
+        indentedAt = -1;
+        if (fresh && mode === "insert")
+            editAtCursors((t, p) => freshIndent(t, p) || { start: p, end: p, text: "" });
+    }
+
+    // The edit that takes away the blanks p's line has alone, before p, or
+    // null if it has none, or more than them.
+    function freshIndent(t, p) {
+        const ls = Txt.lineStart(t, p);
+        return p > ls && p === Txt.lineEnd(t, p) && Txt.indentOf(t, ls, p).length === p - ls
+            ? { start: ls, end: p, text: "" } : null;
+    }
+
+    // Moves the cursor for the key `tok` (an arrow, say) off a line that has
+    // only an indent Koil put in, which goes. Returns whether it did: not
+    // with more cursors, nor if the key stays on the line, which the editor
+    // does then.
+    function leavesIndent(tok) {
+        if (indentedAt < 0 || indentedAt !== cursor || cursors.length
+                || !["<Left>", "<Right>", "<Up>", "<Down>", "<PageUp>", "<PageDown>"].includes(tok))
+            return false;
+        const t = bufferText(), e = freshIndent(t, cursor), q = insertMoved(t, cursor, tok);
+        if (!e || q >= e.start && q <= e.end)
+            return false;
+        dropIndents();
+        breakInsert();
+        setCursor(q > e.end ? q - (e.end - e.start) : q);
+        return true;
     }
 
     // ---- Completion --------------------------------------------------------
@@ -4169,7 +4353,7 @@ QtObject {
             setMode("normal");
         const typing = sorted.find(x => x.inserting);
         if (typing) {
-            startInsert(typing.inserting.count, mainPos, typing.inserting.openLine);
+            startInsert(typing.inserting.count, mainPos, typing.inserting.openLine, typing.inserting.indented);
             if (typing.inserting.noDot)
                 insertSession.dot = null; // as visual mode's I and A
         } else {
@@ -4243,14 +4427,14 @@ QtObject {
                 at: (u, s) => s + cmd.ch.length * (count - 1) };
         }
         case "o": {
-            const le = Txt.lineEnd(t, p);
-            return { start: le, end: le, text: lineBreak, entries: [], edit: true,
-                inserting: { count: count, openLine: "o" }, at: (u, s) => s + lineBreak.length };
+            const le = Txt.lineEnd(t, p), text = lineBreak + indentBelow(t, le);
+            return { start: le, end: le, text: text, entries: [], edit: true,
+                inserting: { count: count, openLine: "o", indented: true }, at: (u, s) => s + text.length };
         }
         case "O": {
-            const ls = Txt.lineStart(t, p);
-            return { start: ls, end: ls, text: blankPrefix + "\n", entries: [], edit: true,
-                inserting: { count: count, openLine: "O" }, at: (u, s) => s + blankPrefix.length };
+            const ls = Txt.lineStart(t, p), start = blankPrefix + indentAbove(t, ls);
+            return { start: ls, end: ls, text: start + "\n", entries: [], edit: true,
+                inserting: { count: count, openLine: "O", indented: true }, at: (u, s) => s + start.length };
         }
         case "p":
         case "P":
@@ -4291,6 +4475,12 @@ QtObject {
         return plannedOperator(t, p, c.op, range, stay, lineAt);
     }
 
+    // Where what c on the line that starts at ls in t changes starts: after
+    // its prefix, or with auto-indent, its indent, as vim's.
+    function textStart(t, ls) {
+        return autoIndents ? ls + Txt.indentOf(t, ls, t.length).length : prefixEnd(t, ls);
+    }
+
     // What operator `op` over `range` (see operatorRange) at p in t would
     // do, as applyOperator would (see plannedEdit, `stay` and `lineAt`, where
     // toLine puts the cursor), > and < `times` times (once if not given),
@@ -4322,13 +4512,13 @@ QtObject {
             if (whole) {
                 if (ce > cs && t[ce - 1] === "\n")
                     ce--; // keep an empty line to type on
-                cs = Math.min(prefixEnd(t, cs), ce);
+                cs = Math.min(textStart(t, cs), ce);
             }
             const ls = Txt.lineStart(t, cs);
             if (linePrefixes && prefixEnd(t, ls) === ls)
                 return null;
             return { start: cs, end: ce, text: "", entries: [], edit: ce > cs, yank: yank(true),
-                inserting: { count: 1, openLine: null }, at: (u, x) => x };
+                inserting: { count: 1, openLine: null, indented: whole }, at: (u, x) => x };
         }
         case ">":
         case "<": {
@@ -5617,6 +5807,7 @@ QtObject {
     // A batch of the editor as it is.
     function newBatch() {
         const t = editorText();
+        level = "";
         return { text: t, cursor: cursor, anchor: anchor, mode: mode, same: unchanged(t) };
     }
 
@@ -9058,7 +9249,8 @@ QtObject {
     // vim's autowrite and autowriteall do, and after edits; vim's confirm
     // asks rather than failing, as Koil's :confirm does), and
     // syntax is on or off (vim's is the language, which :syntax off turns
-    // off). wrap wraps at a word's start, as vim's does with linebreak on.
+    // off). wrap wraps at a word's start, as vim's does with linebreak on,
+    // and autoindent goes by brackets too, as vim's smartindent.
     readonly property var options: [
         { name: "fontsize", short: "fs", property: "fontSize", default: defaultFontSize,
             min: minFontSize, max: maxFontSize },
@@ -9080,6 +9272,7 @@ QtObject {
         { name: "dirsfirst", short: "df", property: "dirsFirst", default: defaultDirsFirst },
         { name: "autosave", short: "as", property: "autoSave", default: defaultAutoSave },
         { name: "autopairs", short: "ap", property: "autoPairs", default: defaultAutoPairs },
+        { name: "autoindent", short: "ai", property: "autoIndent", default: defaultAutoIndent },
         { name: "theme", property: "colorScheme", default: defaultColorScheme, values: ["system", "light", "dark"] },
         { name: "confirm", property: "confirmChanges", default: defaultConfirmChanges,
             values: ["always", "deleting", "never"] }

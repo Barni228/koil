@@ -612,6 +612,7 @@ TestCase {
         vim.bangEntries = "";
         vim.fileName = "";
         vim.autoPairs = true;
+        vim.autoIndent = true;
         vim.commandKeys = {};
         vim.visualCommandKeys = {};
         vim.ownKeys = [];
@@ -10291,5 +10292,215 @@ TestCase {
         compare(editor.cursorPosition, 6);
         keys("<Esc>u");
         compare(render(), "ab <M:h1>");
+    }
+
+    // A new line has the indent of the one above it, or goes by its
+    // brackets, in insert mode: `to` is what `typed` at `from`'s | gives.
+    function test_autoIndent_data() {
+        const js = "a.js", py = "a.py", yaml = "a.yml";
+        return [
+            { tag: "enter", from: "    foo|", typed: "<CR>x", to: "    foo\n    x|" },
+            { tag: "tabs", from: "\t foo|", typed: "<CR>x", to: "\t foo\n\t x|" },
+            { tag: "in a line", from: "  foo|  bar", typed: "<CR>x", to: "  foo\n  x|bar" },
+            { tag: "nothing typed", from: "  foo|", typed: "<CR><CR>x", to: "  foo\n\n  x|" },
+            { tag: "before the text", from: "|  foo", typed: "<CR>x", to: "\nx|  foo" },
+            { tag: "in the indent", from: "  |  foo", typed: "<CR>x", to: "\n  x|  foo" },
+            { tag: "blanks typed", from: "|", typed: "  <CR>x", to: "  \n  x|" },
+            { tag: "backspace", file: js, from: "\t\tfoo|", typed: "<CR><BS>x", to: "\t\tfoo\n\tx|" },
+            { tag: "backspace, spaces", file: js, from: "a\n  b\na\n  b\n     c|", typed: "<CR><BS><BS>x<BS>",
+                to: "a\n  b\na\n  b\n     c\n  |" },
+            { tag: "backspace, to the line above", from: "    a|", typed: "<CR><BS><BS>", to: "    a|" },
+            { tag: "up", from: "  foo|", typed: "<CR><Up>x", to: "  xfoo\n".replace("x", "x|") },
+            { tag: "left", from: "  foo|", typed: "<CR><Left>x", to: "  foo\n x| " },
+            // Brackets.
+            { tag: "bracket", file: js, from: "  f(|a", typed: "<CR>", to: "  f(\n      |a" },
+            { tag: "bracket, text after it", file: js, from: "f(a,|", typed: "<CR>b", to: "f(a,\n    b|" },
+            { tag: "two on a line", file: js, from: "f({|", typed: "<CR>a", to: "f({\n    a|" },
+            { tag: "closed", file: js, from: "f(\n    a,\n    b)|", typed: "<CR>x", to: "f(\n    a,\n    b)\nx|" },
+            { tag: "closed and open", file: js, from: "if (a) {\n} else {|", typed: "<CR>x", to: "if (a) {\n} else {\n    x|" },
+            { tag: "before a closing one", file: js, from: "  f(a|)", typed: "<CR>", to: "  f(a\n  |)" },
+            { tag: "typed closing", file: js, from: "  a {\n      b|", typed: "<CR>}", to: "  a {\n      b\n  }|" },
+            { tag: "closing one not found", file: js, from: "    b|", typed: "<CR>}", to: "    b\n}|" },
+            { tag: "pair", file: js, from: "  a |", typed: "{<CR>b;<CR>c;<CR>}<CR>d", to: "  a {\n      b;\n      c;\n  }\n  d|" },
+            { tag: "pair, left empty", file: js, from: "  a |", typed: "{<CR><CR>b<CR><Down><Down><Down>",
+                to: "  a {\n\n      b\n\n  }|" },
+            { tag: "pair, arguments", file: js, from: "|", typed: "f(a,<CR>b)<CR>c", to: "f(a,\n    b)\nc|" },
+            { tag: "in a string", file: js, from: "  a = \"(\"|", typed: "<CR>b", to: "  a = \"(\"\n  b|" },
+            { tag: "in a comment", file: js, from: "  a // (b|", typed: "<CR>c", to: "  a // (b\n  c|" },
+            { tag: "in a long comment", file: js, from: "/*\n  (a|", typed: "<CR>b", to: "/*\n  (a\n  b|" },
+            { tag: "prose", file: "a.md", from: "  (a|", typed: "<CR>b)<CR>c", to: "  (a\n  b)\n  c|" },
+            // One line under an if.
+            { tag: "if", file: js, from: "  if (a)|", typed: "<CR>b;<CR>c", to: "  if (a)\n      b;\n  c|" },
+            { tag: "else", file: js, from: "if (a)\n    b;\n|", typed: "else<CR>b;<CR>c", to: "if (a)\n    b;\nelse\n    b;\nc|" },
+            { tag: "for and if", file: js, from: "|", typed: "for (a)<CR>if (b)<CR>c;<CR>d",
+                to: "for (a)\n    if (b)\n        c;\nd|" },
+            { tag: "if, over lines", file: js, from: "|", typed: "if (a<CR>&& b)<CR>c(<CR>d);<CR>e",
+                to: "if (a\n    && b)\n    c(\n        d);\ne|" },
+            { tag: "if, its line done", file: js, from: "  if (a) b()|", typed: "<CR>c", to: "  if (a) b()\n  c|" },
+            { tag: "if, then its bracket", file: js, from: "  if (a)|", typed: "<CR>{<CR>b;<CR>}<CR>c",
+                to: "  if (a)\n  {\n      b;\n  }\n  c|" },
+            { tag: "if, in Rust", file: "a.rs", from: "if (a)|", typed: "<CR>b", to: "if (a)\nb|" },
+            // Python and YAML.
+            { tag: "colon", file: py, from: "  if a:  # b|", typed: "<CR>c", to: "  if a:  # b\n      c|" },
+            { tag: "colon elsewhere", file: js, from: "a:|", typed: "<CR>b", to: "a:\nb|" },
+            { tag: "return", file: py, from: "def a():\n    return b|", typed: "<CR>c", to: "def a():\n    return b\nc|" },
+            { tag: "return, over lines", file: py, from: "def a():\n    return f(|", typed: "<CR>b)<CR>c",
+                to: "def a():\n    return f(\n        b)\nc|" },
+            { tag: "lined up", file: py, from: "a = f(b,|", typed: "<CR>c)<CR>d", to: "a = f(b,\n      c)\nd|" },
+            { tag: "condition over lines", file: py, from: "if (a and\n    b):|", typed: "<CR>c", to: "if (a and\n    b):\n    c|" },
+            { tag: "docstring", file: py, from: "def a():\n    \"\"\"b (c:|", typed: "<CR>d", to: "def a():\n    \"\"\"b (c:\n    d|" },
+            { tag: "list item", file: yaml, from: "- a: b|", typed: "<CR>c:<CR>d: e", to: "- a: b\n  c:\n    d: e|" },
+            { tag: "list item alone", file: yaml, from: "  - a|", typed: "<CR>- b", to: "  - a\n  - b|" },
+            { tag: "block text", file: yaml, from: "a: ||", typed: "<CR>b", to: "a: |\n  b|" }
+        ];
+    }
+
+    function test_autoIndent(data) {
+        // The cursor's | is the last one, as YAML has its own.
+        const at = data.from.lastIndexOf("|"), to = data.to.lastIndexOf("|");
+        for (const macro of [false, true]) {
+            vim.fileName = data.file || "";
+            load(data.from.slice(0, at) + data.from.slice(at + 1));
+            const t = editor.text, atEnd = at > 0 && (at === t.length || t[at] === "\n") && t[at - 1] !== "\n";
+            vim.jumpTo(atEnd ? at - 1 : at);
+            const typed = (atEnd ? "a" : "i") + data.typed;
+            if (macro) {
+                vim.registers = { q: { text: "", linewise: false, hidden: [], blockwise: false,
+                    keys: typed.match(/<[^<>]+>|[\s\S]/g) } };
+                keys("@q");
+            } else {
+                keys(typed);
+            }
+            const c = editor.cursorPosition;
+            compare(editor.text.slice(0, c) + "|" + editor.text.slice(c), data.to.slice(0, to) + "|" + data.to.slice(to + 1));
+        }
+    }
+
+    // o, O, cc, Esc, counts, . and undo, and where there's no indent.
+    function test_autoIndentCommands() {
+        load("  a\nb");
+        keys("ox<Esc>");
+        compare([editor.text, vim.cursor], ["  a\n  x\nb", 6]);
+        keys("Oy<Esc>");
+        compare(editor.text, "  a\n  y\n  x\nb");
+        // Nothing typed leaves no blanks, at the line's start.
+        keys("ggo<Esc>");
+        compare([editor.text, vim.cursor], ["  a\n\n  y\n  x\nb", 4]);
+        keys("u");
+        compare(editor.text, "  a\n  y\n  x\nb");
+        keys("ggA<CR><Esc>u");
+        compare(editor.text, "  a\n  y\n  x\nb");
+        // What was typed stays, also blanks.
+        load("  a");
+        keys("o <Esc>");
+        compare(editor.text, "  a\n   ");
+        load("  a");
+        keys("ox<BS><Esc>");
+        compare(editor.text, "  a\n  ");
+        // cc and S keep the indent, and c over lines the first's.
+        load("  a\n    b\nc");
+        keys("ccx<Esc>");
+        compare(editor.text, "  x\n    b\nc");
+        compare(vim.registers["\""].text, "  a\n");
+        keys("jS<Esc>");
+        compare(editor.text, "  x\n\nc");
+        load("  a\n    b\nc");
+        keys("cjx<Esc>");
+        compare(editor.text, "  x\nc");
+        load("  a\n    b\nc");
+        keys("Vjcx<Esc>");
+        compare(editor.text, "  x\nc");
+        // . indents where it is, and a count each line.
+        load("a\n  b");
+        keys("ox<CR>y<Esc>G.");
+        compare(editor.text, "a\nx\ny\n  b\n  x\n  y");
+        load("  a");
+        keys("3ox<Esc>");
+        compare(editor.text, "  a\n  x\n  x\n  x");
+        load("  a");
+        keys("2o x<Esc>");
+        compare(editor.text, "  a\n   x\n   x");
+        load("  a");
+        keys("2ox<CR>y<Esc>");
+        compare(editor.text, "  a\n  x\n  y\n  x\n  y");
+        load("  a");
+        keys("3o<Esc>");
+        compare(editor.text, "  a\n\n\n");
+        load("  a");
+        keys("2Ox<Esc>");
+        compare(editor.text, "  x\n  x\n  a");
+        // ". is what was typed.
+        compare(vim.lastInsert, "x");
+        // By brackets too, above a closing one as below an opening one.
+        vim.fileName = "a.js";
+        load("  a {\n  }");
+        keys("ob<Esc>");
+        compare(editor.text, "  a {\n      b\n  }");
+        load("  a {\n  }");
+        keys("jOb<Esc>");
+        compare(editor.text, "  a {\n      b\n  }");
+        vim.fileName = "";
+        // At many cursors, each its own.
+        load("  a\n\tb\nc");
+        keys("<C-v>jj$A<CR>x<CR><Esc>");
+        compare(editor.text, "  a\n  x\n\n\tb\n\tx\n\nc\nx\n");
+        load("  a\nb\n    c");
+        vim.toggleCursor(4);
+        vim.toggleCursor(10);
+        keys("ox<Esc>");
+        compare(editor.text, "  a\n  x\nb\nx\n    c\n    x");
+        // What's selected goes.
+        load("  abc");
+        keys("A");
+        editor.select(3, 5);
+        keys("<CR>x<Esc>");
+        compare(editor.text, "  a\n  x");
+        // :normal! too, as vim's.
+        load("  a");
+        keys(":normal! ox<CR>");
+        compare(editor.text, "  a\n  x");
+        // Off, only a pair's Enter indents, and cc takes the indent too.
+        keys(":set noai<CR>");
+        load("  a");
+        keys("ox<CR>y<Esc>");
+        compare(editor.text, "  a\nx\ny");
+        load("  a");
+        keys("ccx<Esc>");
+        compare(editor.text, "x");
+        load("  a");
+        keys("A{<CR>b<Esc>");
+        compare(editor.text, "  a{\n      b\n  }");
+        keys(":set ai&<CR>");
+        verify(vim.autoIndent);
+        // The listing's lines have their prefixes, and the command-line
+        // window's no indent.
+        vim.linePrefixes = true;
+        load("   a\n   b");
+        keys("o  x<CR>y<Esc>");
+        compare(editor.text, "   a\n     x\n   y\n   b");
+        vim.linePrefixes = false;
+        vim.commandWindow = ":";
+        load("  a");
+        keys("ox<Esc>");
+        vim.commandWindow = "";
+        compare(editor.text, "  a\nx");
+    }
+
+    // How far up a line's brackets are looked for: past the first lines read
+    // if it closes one opened there, and a Python docstring they start in
+    // isn't taken for code.
+    function test_autoIndentFar() {
+        const many = "    x\n".repeat(100);
+        vim.fileName = "a.js";
+        load("  f(\n" + many + "    y)");
+        keys("GA<CR>z");
+        compare(editor.text.split("\n").slice(-2), ["    y)", "  z"]);
+        load("  {\n" + many + "    y");
+        keys("GA<CR>}");
+        compare(editor.text.split("\n").slice(-2), ["    y", "  }"]);
+        vim.fileName = "a.py";
+        load("def a():\n    \"\"\"\n" + "    b\n".repeat(20) + "    \"\"\"\n" + "    c\n".repeat(20) + "    if d:");
+        keys("GA<CR>e");
+        compare(editor.text.split("\n").slice(-2), ["    if d:", "        e"]);
     }
 }

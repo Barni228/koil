@@ -319,8 +319,8 @@
   pairs (`pairedEdit`): typing the closing one right before it steps over
   it, Backspace between the two deletes both, and Enter between brackets
   puts the closing one on a line of its own and the cursor on one between,
-  a level deeper than theirs (`Txt.indentUnit`; Enter keeps no indent
-  anywhere else). One that was there before is never stepped over, so
+  a level deeper than theirs (`Txt.indentUnit`), also with auto-indent
+  off. One that was there before is never stepped over, so
   `f)i)` adds a `)`, and a macro or `:normal` doing so always does. A pair
   stays one after Esc and after edits elsewhere (`foo(ba`, Esc, `cw`,
   `bar)`), till it's typed over, an edit touches either end, or a key is
@@ -366,6 +366,51 @@
     (`closersEnd`: `3i(x<Esc>` is `(x)(x)(x)`), and key by key only if
     Enter split one; `".` has what closes them too. `:normal!`'s keys
     aren't paired, as no mapping takes vim's.
+- **Auto-indent** (Auto-indent in Vim.qml, `Txt.indentAfter`): a line
+  started with Enter (in insert mode), `o` or `O` has the indent of the one
+  above it, and `cc`, `S` and `c` over lines keep the first's, as vim's
+  with `autoindent` (`:set autoindent`, saved in Settings, on at first, as
+  Neovim's). Also as vim's: the blanks after the cursor go, as they'd add
+  to the indent, and an indent nothing is typed after (`indentedAt`) goes
+  with Enter, Esc or an arrow that leaves the line (`dropIndents`,
+  `leavesIndent`; a click leaves it). Not as vim's: Enter before a line's
+  text, in its indent, opens a blank line above and keeps the indent (vim
+  loses what's after the cursor of it), and Backspace right after such an
+  indent takes a level of it, for what Python's blocks end with. Not in
+  replace mode, nor in the listing, the path field and the command-line
+  window (`autoIndents`).
+  - In code (a file whose name isn't prose's: `Txt.isProse`, also the
+    scratchpad's, which only copy the indent, as a `(` in a wrapped
+    sentence isn't a level), `Txt.readIndents` goes by the lines' brackets,
+    read as `=` reads them (`codeScanner`: not in strings and comments): a
+    level deeper after a line that leaves one open (one level, however
+    many: `f({`), and back to the indent of the line it was opened on after
+    one that closes it. Enter right before a closing bracket that was there
+    puts it as deep as that line, and so does typing one first on a line,
+    where the indent is Koil's. `O` above a closing one is a level deeper.
+  - After an `if (…)`, `for`, `while` or `else` with no `{` (`soloFiles`: C's
+    likes, JavaScript's and QML's, going by the file's name), the one line
+    under it is a level deeper, and the next back at the first such line's
+    indent (`waiting`); a `{` typed there goes under the `if`. Python: a `:`
+    opens a level, `return`, `pass` and the like end one, and what's in a
+    bracket lines up under what follows it, as `g=` has it. YAML: a `:`
+    opens a level (2 spaces, if the file doesn't say), and a list item's
+    keys are under its first.
+  - It copies the line above where `=` would reindent it: the user's own
+    style (a chain's `.foo()`, lined up arguments) goes on as it is.
+  - Checked by typing 8,600 lines of real files (Koil's, npm's, Python's
+    standard library) with their indents left out: 7% then needed another
+    indent, against 31% with the line above's only copied. What's left is
+    mostly where a Python block ends, docstrings, chains of `.foo()` and
+    Markdown's hanging indents, which nothing above them shows.
+  - It reads only the 30 lines above (`indentLines`; 40 times that if a
+    bracket the line closes isn't in them), as it's done at every Enter,
+    and `:%norm ox` does it at each line: reading 1,000 took 154 s at 20,000
+    lines, and 30 takes 9 (5 without auto-indent). Python's are read from a
+    `def` or `class` at the margin above those: starting in a docstring, its
+    end would be read as a string's start, and all after it as a string. At
+    more than 100 cursors, only each one's line is read, and the file's
+    level (`indentLevel`) is found once a key.
 - **Edits from outside** (`mergeEdits` in Vim.qml): Koil's listing as it
   changed on disk isn't the user's change, so `u` mustn't take it back (it
   would delete a file that appeared, or rename one back). It's made in one

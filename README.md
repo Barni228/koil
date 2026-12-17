@@ -82,6 +82,11 @@ until you apply, and your edits stay while you go through other dirs.
   one steps over it, Backspace between the two deletes both, and Enter in
   `{}` opens a line between. In the listing, only brackets.
   `:set noautopairs` (or Settings) turns it off.
+- **Auto-indent**: a new line (`Enter`, `o`, `O`) starts with the indent of
+  the one above it, or in code a level deeper after an open bracket, an
+  `if (…)` with no `{` or Python's `:`, and back once it closes.
+  `Backspace` takes a level away, and an indent you type nothing after
+  goes by itself. `:set noautoindent` (or Settings) turns it off.
 - **Guessed indent** with `g=`, for Python and YAML: a line goes where
   the lines around it say (a level deeper after a `:`), and a pasted
   block moves to fit, keeping its own levels.

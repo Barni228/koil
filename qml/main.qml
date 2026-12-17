@@ -266,8 +266,8 @@ ApplicationWindow {
     }
     // The settings vim keeps, which :set changes (see changeSetting).
     readonly property var vimSettings: ["fontSize", "fontFamily", "number", "relativeNumber", "syntax", "wrap",
-        "visualWhitespace", "shell", "dirsFirst", "autoSave", "autoPairs", "colorScheme", "confirmChanges",
-        "shellEnvironment", "shellTerminal", "previewWidth", "previewer"]
+        "visualWhitespace", "shell", "dirsFirst", "autoSave", "autoPairs", "autoIndent", "colorScheme",
+        "confirmChanges", "shellEnvironment", "shellTerminal", "previewWidth", "previewer"]
     // The shell :! runs commands in when the shell setting is empty: $SHELL,
     // or cmd.exe on Windows.
     readonly property string systemShell: system.defaultShell()
@@ -3854,6 +3854,9 @@ ApplicationWindow {
         // Whether typing a bracket or quote puts in what closes it
         // (:set autopairs).
         property bool autoPairs: true
+        // Whether a new line starts with the indent of the one above it
+        // (:set autoindent).
+        property bool autoIndent: true
         // The dir Koil lists when no path is given (see Document.startDir),
         // read only at startup; empty for the home dir.
         property string startDir: ""
@@ -4129,6 +4132,8 @@ ApplicationWindow {
         defaultAutoSave: settings.autoSave
         autoPairs: settings.autoPairs
         defaultAutoPairs: settings.autoPairs
+        autoIndent: settings.autoIndent
+        defaultAutoIndent: settings.autoIndent
         fontSize: settings.fontSize
         defaultFontSize: settings.fontSize
         minFontSize: root.minFontSize

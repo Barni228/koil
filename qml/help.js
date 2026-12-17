@@ -182,7 +182,8 @@ function sections(help) {
                 "number", "nu", "relativenumber", "rnu", "syntax", "syn", "wrap", "visualwhitespace", "vws", "whitespace",
                 "sidescrolloff", "siso", "hidden", "hid",
                 "gitignore", "ignore", "regex", "re", "sort", "sortreverse", "sr", "dirsfirst", "df", "autosave", "as",
-                "autopairs", "ap", "colors", "theme", "shellenv", "guipty", "previewwidth", "pvw", "previewer"],
+                "autopairs", "ap", "autoindent", "ai", "colors", "theme", "shellenv", "guipty", "previewwidth",
+                "pvw", "previewer"],
             intro: "`:set` alone lists the options that aren't at their default. Several can be set at "
                 + "once: `:set nu rnu fs=18`. They last until the window closes; `:settings` saves them (see `:h settings`).",
             rows: [
@@ -227,6 +228,8 @@ function sections(help) {
                     + "listing, which applying saves, nor the scratchpad. Default: the one in Settings (off)."],
                 ["`autopairs`  `ap`", "Typing a bracket or quote puts in what closes it (see `:h autoclose`). "
                     + "Default: the one in Settings (on)."],
+                ["`autoindent`  `ai`", "A new line starts with the indent of the one above it, or a level more "
+                    + "or less (see `:h indenting`). Default: the one in Settings (on)."],
                 ["`theme`", "`system` (the system's), `light` or `dark`, in every window, as it's Koil's, until Koil "
                     + "quits or it's set again. Default: the one in Settings (`system`)."],
                 ["`confirm`", "When applying asks first: `always`, `deleting` (when it would delete something) "
@@ -922,6 +925,23 @@ function sections(help) {
             ],
             note: "Only for what Koil put in: one that was there before is never stepped over or deleted. `.` and "
                 + "macros type the keys again, and so close what they open, but `:normal!` doesn't."
+        },
+        {
+            title: "Indents as you type",
+            tags: ["indenting", "auto-indent", "smartindent", "si"],
+            intro: "A line started with `Enter`, `o` or `O` has the indent of the one above it, as vim's with "
+                + "`autoindent`. In code it's a level deeper after an open bracket, an `if (…)` with no `{` (for "
+                + "one line), or a `:` in Python and YAML, and back where it was once the bracket closes, or after "
+                + "Python's `return`. Plain text, Markdown and the scratchpad only keep the indent above. "
+                + "`:set noautoindent` turns it off (see `:h set`).",
+            rows: [
+                ["`Backspace`", "Right after the indent: take a level of it away."],
+                ["`}`  `)`  `]`", "First on the line: as deep as the line it was opened on."],
+                ["`Enter`  `Esc`  `↑` …", "With nothing typed after the indent: take it away, so no line is "
+                    + "left with only spaces."],
+                ["`cc`  `S`", "Keep the line's indent (`0D` deletes it too)."]
+            ],
+            note: "`=` and `g=` indent lines already there (see `:h =`)."
         },
         {
             title: "Other keys",

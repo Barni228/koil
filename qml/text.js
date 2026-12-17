@@ -788,14 +788,20 @@ function escaped(t, i) {
     return n % 2 === 1;
 }
 
+// Whether the file `name` is text rather than code, whose brackets and
+// quotes are the prose's: by its extension, or the scratchpad, which has
+// no name.
+function isProse(name) {
+    return !name || /\.(?:txt|text|md|markdown|rst|org|adoc|log)$/i.test(name);
+}
+
 // The quotes typing one closes in the file `name` (see Auto pairs in
 // docs/vim.md): not those that mostly come alone there, as ' in Rust's
-// lifetimes, Lisp's quoting and prose (also the scratchpad, which has no
-// name), or a comment's " in vim's scripts.
+// lifetimes, Lisp's quoting and prose, or a comment's " in vim's scripts.
 function pairedQuotes(name) {
     if (/\.(?:clj[cs]?|edn|el|lisp|scm|rkt|mli?|tex)$/i.test(name))
         return "\"";
-    if (!name || /\.(?:rs|hs|txt|text|md|markdown|rst|org|adoc|log)$/i.test(name))
+    if (isProse(name) || /\.(?:rs|hs)$/i.test(name))
         return "\"`";
     return /(?:\.vim|vimrc)$/i.test(name) ? "'`" : "\"'`";
 }
@@ -877,8 +883,9 @@ function closerOf(t, p, ch, name, opensAbove) {
 // start with one than with a space, else 2, 4 or 8 spaces, as a line most
 // often goes in by from the one before it (not by others: a line lined up
 // with something), if lines do twice or more (one may be a mistake, as
-// in text to reindent), else 4.
-function indentUnit(t) {
+// in text to reindent), else 4, or in a YAML file (`name`, if given), 2,
+// as nearly all have it.
+function indentUnit(t, name) {
     let tabs = 0, spaces = 0, last = 0;
     const steps = {};
     for (let ls = 0, n = 0; ls < t.length && n < 2000; n++) {
@@ -903,7 +910,7 @@ function indentUnit(t) {
     }
     if (tabs > spaces)
         return "\t";
-    let best = 4;
+    let best = name && yamlFiles.test(name) && !(steps[4] >= 2) ? 2 : 4;
     for (const s in steps)
         if (steps[s] >= 2 && steps[s] > (steps[best] || 0))
             best = Number(s);
@@ -1038,6 +1045,147 @@ function codeScanner(t, hashes) {
         }
         return { tokens: tokens, inComment: inComment, comment: comment, codeStart: codeStart, codeEnd: codeEnd };
     };
+}
+
+// The blanks the line at ls starts with, up to p.
+function indentOf(t, ls, p) {
+    let e = ls;
+    while (e < p && isBlank(t[e]))
+        e++;
+    return t.slice(ls, e);
+}
+
+// Files whose `if (…)` can be of the one line under it, with no brackets;
+// Python's; and YAML's (see readIndents).
+const soloFiles = /\.(?:c|cc|cpp|cxx|h|hh|hpp|hxx|m|mm|ino|[cm]?[jt]sx?|qml|java|cs|php|dart|kts?|glsl|vert|frag|hlsl|metal)$/i;
+const pythonFiles = /\.(?:pyw?|pyi)$/i, yamlFiles = /\.ya?ml$/i;
+
+// What the lines up to p in t say of the indent of one after p's, in the
+// file `name`, which isn't prose (see Auto-indent in docs/vim.md), read for
+// their brackets as `=` reads them, from `lines` lines above p's, as a file
+// can be long and this is at every Enter; Python's from a def or class
+// above those, so that the first isn't in a docstring, whose end would then
+// be read as another's start. `unit()` gives a level of indent. Gives
+//   open: the brackets open at p, the innermost last, as { kind, indent }:
+//     "(", "[" or "{", and the indent of the line it opens on
+//   next: the indent of a line after p's
+//   head: if p's line is an `if (…)`, an `else` or the like, that only the
+//     next line is under, its indent, else null
+//   missed: whether p's line closes a bracket opened above what was read
+function readIndents(t, p, name, lines, unit) {
+    const solos = soloFiles.test(name), python = pythonFiles.test(name), yaml = yamlFiles.test(name);
+    const line = lineStart(t, p);
+    let from = line;
+    for (let n = 1; n < lines && from > 0 && p - from < 100000; n++)
+        from = lineStart(t, from - 1);
+    if (python && lines > 1)
+        from = Math.max(0, ...["def ", "class ", "async def "].map(s => t.lastIndexOf("\n" + s, from) + 1));
+    const u = t.slice(from, p), open = [];
+    const scan = codeScanner(u, python || yaml || /\.(?:sh|bash|zsh)$/i.test(name));
+    // After lines of `if (…)` and the like with no brackets: the indent of
+    // the first, where the one after theirs goes.
+    let waiting = null;
+    for (let ls = 0; ; ) {
+        const le = lineEnd(u, ls), indent = indentOf(u, ls, le), first = ls + indent.length;
+        const read = scan(first, le);
+        const code = u.slice(first, Math.max(first, read.codeEnd)).replace(/[ \t]+$/, "");
+        let next = indent, head = null, missed = false;
+        // Not a comment (nor one `=` doesn't know, which starts its line).
+        if (read.inComment === null && code && !/^(?:;|--|%)/.test(code)) {
+            // Where the line after it goes, once what it starts is done: a
+            // line after Python's `return` is out of its block.
+            const back = waiting !== null ? waiting
+                : python && /^(?:return|raise|pass|break|continue)\b/.test(code)
+                ? indent.slice(0, Math.max(0, indent.length - unit().length)) : indent;
+            let kept = open.length, closed = null;
+            waiting = null;
+            if (solos && /^(?:(?:\}\s*)?else|do)$/.test(code)) {
+                head = indent;
+                waiting = back;
+            }
+            // Where the ( of an `if (…)` the line starts with is.
+            const solo = solos ? /^(?:(?:\}\s*)?else\s+)?(?:if|for|while)\b[^(]*/.exec(code) : null;
+            for (const k of read.tokens) {
+                if (!"([{".includes(k.kind))
+                    continue;
+                if (!k.close) {
+                    open.push({ kind: k.kind, indent: indent, back: back, end: k.end,
+                        solo: solo !== null && k.at === first + solo[0].length });
+                    continue;
+                }
+                let i = open.length - 1;
+                while (i >= 0 && open[i].kind !== k.kind)
+                    i--;
+                if (i < 0) {
+                    missed = true;
+                    continue;
+                }
+                if (i < kept) {
+                    kept = i;
+                    closed = open[i];
+                }
+                if (open[i].solo && k.end === first + code.length) {
+                    head = open[i].indent;
+                    waiting = open[i].back;
+                }
+                open.length = i;
+            }
+            // A line that starts by closing is as deep as what it closes,
+            // or as the user has it.
+            const starts = ")]}".includes(code[0]);
+            const after = !closed ? back : starts && closed.back === closed.indent ? indent : closed.back;
+            const at = closed && !starts ? closed.indent : indent;
+            const last = open[open.length - 1];
+            if (open.length > kept) {
+                // As PEP 8 has it, under what follows the bracket, if
+                // anything does.
+                const rest = python ? /^[ \t]*(?=\S)/.exec(u.slice(last.end, first + code.length)) : null;
+                next = rest ? indent + " ".repeat(last.end + rest[0].length - first) : at + unit();
+            } else if (head !== null) {
+                next = head + unit();
+            } else if (yaml) {
+                // A list item's keys are under its first.
+                const item = /^(?:- +)*/.exec(code)[0], key = /^["'\w][^#]*?:(?: |$)/.test(code.slice(item.length));
+                next = at + (key ? " ".repeat(item.length) : "") + (/:(?: *[|>][-+\d]*)?$/.test(code) ? unit() : "");
+            } else {
+                next = python && /:$/.test(code) ? at + unit() : after;
+            }
+        }
+        if (ls + from >= line)
+            return { open: open, next: read.comment ? indent : next, head: head,
+                missed: missed && !")]}".includes(code[0]) };
+        ls = le + 1;
+    }
+}
+
+// The indent of a line Enter starts at p in t (see Auto-indent in
+// docs/vim.md): in prose, the one of p's line, else as readIndents says, or
+// if it starts with `closing`, a closing bracket, as deep as the line the
+// one it closes is on. It reads `lines` lines, or more if the bracket a line
+// closes is further up, but not a very long line (a minified file's).
+function indentAfter(t, p, name, lines, unit, closing) {
+    const ls = lineStart(t, p), indent = indentOf(t, ls, p);
+    if (isProse(name) || p - ls > 10000)
+        return indent;
+    if (closing)
+        return closingIndent(t, p, name, lines, unit, closing) ?? indent;
+    const read = readIndents(t, p, name, lines, unit);
+    return read.missed && lines > 1 ? readIndents(t, p, name, 40 * lines, unit).next : read.next;
+}
+
+// The indent of the line that the bracket `closing` at p would close one
+// on, as indentAfter reads them, or null if it's not that far up.
+function closingIndent(t, p, name, lines, unit, closing) {
+    const opener = openerOf(readIndents(t, p, name, lines, unit).open, closing)
+        || lines > 1 && openerOf(readIndents(t, p, name, 40 * lines, unit).open, closing);
+    return opener ? opener.indent : null;
+}
+
+// The one of `open` (see readIndents) that the bracket `close` closes, or
+// undefined.
+function openerOf(open, close) {
+    const kind = "([{"[")]}".indexOf(close)];
+    return open.slice().reverse().find(b => b.kind === kind);
 }
 
 // The indents `=` gives the lines in `spans` ({ from, to }: the starts of
