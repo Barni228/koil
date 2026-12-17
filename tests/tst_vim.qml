@@ -527,6 +527,51 @@ TestCase {
         }
     }
 
+    // The path field as the app has it (see test_pathFieldSelection), with
+    // a vim of its own, and what it needs of System: Qt's own layout, and no
+    // colors.
+    Component {
+        id: pathFieldComponent
+
+        Editor {
+            id: field
+
+            width: 400
+            height: lineHeight
+            pathField: true
+            vim: Vim {
+                editor: field.textArea
+                flickable: field.flickable
+            }
+            system: QtObject {
+                function setText(editor, text) {
+                    editor.text = text;
+                }
+                function replaceText(editor, start, end, text) {
+                    editor.remove(start, end);
+                    editor.insert(start, text);
+                }
+                function takeTextChange() {
+                    return [];
+                }
+                function keptAsIs() {
+                    return false;
+                }
+                function longestLine() {
+                    return 0;
+                }
+                function layoutWidth() {
+                    return 0;
+                }
+                function redrawText() {}
+                function setLineFormat() {}
+                function setPathColors() {}
+                function followTextLength() {}
+                function watchTextChanges() {}
+            }
+        }
+    }
+
     property int defaultChunkTime
     property real defaultCharWidth
     property real defaultLineHeight
@@ -3841,6 +3886,35 @@ TestCase {
         compare(vim.message, long);
         keys("<Esc>");
         compare(bar.errorRows, 0);
+    }
+
+    // The selection in the path field is under its text, as Qt puts what
+    // an item draws under its children with a negative z if the first of
+    // them is hidden (see Overlays).
+    function test_pathFieldSelection() {
+        needFonts();
+        const field = createTemporaryObject(pathFieldComponent, tc.Window.contentItem, { theme: theme, findBar: findBar });
+        field.setText("MMMMMMMM/MMMM");
+        field.vim.reset([]);
+        waitForRendering(field);
+        field.vim.startCommand(["0", "v", "t", "/"]);
+        compare(field.vim.mode, "visual");
+        // the selection's, and the text's in it, left of the cursor
+        const color = String(theme.highlight), area = field.textArea;
+        const left = Math.ceil(area.positionToRectangle(0).x) + 1, right = Math.floor(area.positionToRectangle(6).x) - 1;
+        const y = Math.floor(field.height / 2);
+        let image = null;
+        const others = () => {
+            let n = 0;
+            for (let x = left; x < right; x++)
+                n += String(image.pixel(x, y)) !== color ? 1 : 0;
+            return n;
+        };
+        tryVerify(() => {
+            image = grabImage(field);
+            return others() < right - left;
+        });
+        verify(others() > 5, others() + " of " + (right - left));
     }
 
     // The parts of the command line that are colored, as "text:kind".

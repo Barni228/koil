@@ -1390,10 +1390,11 @@ Item {
             }
 
             // The lines with a cursor, under the selection. Not while
-            // there's a selection, nor in the path field.
+            // there's a selection, nor in the path field. By its opacity,
+            // as nothing under the text may be hidden (see Overlays).
             Item {
                 z: -0.6
-                visible: !view.pathField && !(view.active && (view.vim.isVisual || view.vim.visualShown))
+                opacity: view.pathField || view.active && (view.vim.isVisual || view.vim.visualShown) ? 0 : 1
 
                 Repeater {
                     model: carets.model

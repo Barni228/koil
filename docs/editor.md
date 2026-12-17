@@ -10,7 +10,13 @@
   model data didn't change, and their rectangles must be recomputed after a
   relayout. Nothing drawn may depend on `editor.text` directly, or it
   recomputes in the middle of an edit. The carets are declared after the
-  search highlights, so they're drawn over them.
+  search highlights, so they're drawn over them. What's under the text (a
+  negative `z`) is never hidden with `visible`, only with its opacity or by
+  having nothing in it: as Qt first draws an item, it puts what the item
+  draws itself after those of its children with a negative `z`, but stops
+  looking at the first that's hidden (`qquickitem_before_paintNode`), so it
+  goes under the others. The shade of the cursor's line, the lowest, was
+  hidden in the path field, where the selection covered the text.
 - **Text layout** (`TextLayout` in native.cpp): Koil lays out the
   editors' text itself, a `QAbstractTextDocumentLayout` that
   `setLineFormat` puts in place of Qt's `QTextDocumentLayout` (which it
