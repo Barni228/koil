@@ -147,6 +147,9 @@
   change its size at every key. Asked again (`place`'s `filter`), it's
   searched for still, unless no line has it. A row's index isn't its
   line's then, also without groups (`rowFrom`, `place`'s `line`).
+  Where only one line can be taken (`z=`'s fixes: `ask`'s `single`,
+  with `current`), there's nothing to pick: no box shows, Space, `v`
+  and `a` do nothing, and Select All isn't there.
   A list can start with its search typed (`ask`'s `search`,
   `searchFirst`: the menus, those that take the current row, the
   recent folders, Open With and the registers, so they all have the same

@@ -161,8 +161,17 @@ ApplicationWindow {
     // Vim.leaveBuffer), contentY }, null until it's first left. Whether vim
     // was in the path field when it opened, to go back there, or the file
     // it opened over, to go back to, as it was left: { path, text, buffer,
-    // contentY, unedited, modified, openedFrom, fileSpot }, or null.
+    // contentY, unedited, modified, openedFrom, fileSpot, zip, under }, or
+    // null (see fileState).
     property bool scratchpad: false
+    // What the file of the user's words was opened over (:spellwords, see
+    // openWords), to go back to as it was: a file (as scratchFromFile has
+    // one), the scratchpad, { scratchpad: true, fromPath, file } (its
+    // scratchFromPath and scratchFromFile), or the listing, { listing:
+    // true, fromPath }. Null otherwise.
+    property var under: null
+    // Set while openWords opens it, for loadFile.
+    property bool openingWords: false
     property var scratchState: null
     property bool scratchFromPath: false
     property var scratchFromFile: null
@@ -266,8 +275,8 @@ ApplicationWindow {
     }
     // The settings vim keeps, which :set changes (see changeSetting).
     readonly property var vimSettings: ["fontSize", "fontFamily", "number", "relativeNumber", "syntax", "wrap",
-        "visualWhitespace", "shell", "dirsFirst", "autoSave", "autoPairs", "autoIndent", "colorScheme",
-        "confirmChanges", "shellEnvironment", "shellTerminal", "previewWidth", "previewer"]
+        "visualWhitespace", "shell", "dirsFirst", "autoSave", "autoPairs", "autoIndent", "spell",
+        "spellCode", "spellNames", "colorScheme", "confirmChanges", "shellEnvironment", "shellTerminal", "previewWidth", "previewer"]
     // The shell :! runs commands in when the shell setting is empty: $SHELL,
     // or cmd.exe on Windows.
     readonly property string systemShell: system.defaultShell()
@@ -401,6 +410,7 @@ ApplicationWindow {
             doc.watchFileOpens();
             doc.watchFinderService();
             system.takeRequests(root);
+            takeWords(); // another app may have changed them
         } else if (!closedByCommand) {
             autoSaveFile();
         }
@@ -470,6 +480,9 @@ ApplicationWindow {
     // shown of it, if it's a zip (see `zip`).
     function load(text, entries, path, inZip) {
         keepScratch();
+        under = null;
+        // Once what's shown is settled, as that may keep some still.
+        Qt.callLater(forgetKept);
         activate(editorView);
         zip = inZip || null;
         filePath = path;
@@ -528,16 +541,108 @@ ApplicationWindow {
                 vim.showMessage(reloading);
             return;
         }
+        const from = openingWords ? shownNow() : null;
         if (listing) {
             if (!updateListing())
                 return;
             fileSpot = listingSpot();
-            usedHere();
+            if (!from)
+                usedHere();
         }
         listing = false;
         problems = [];
         load(text, [], path);
+        under = from;
         updatePathSyntax();
+    }
+
+    // The file shown as it is, for backToFile to show it again: its unsaved
+    // changes, cursor, undo history and view. Vim leaves it.
+    function fileState() {
+        return {
+            path: filePath,
+            text: editorView.textArea.latest.text,
+            buffer: vim.leaveBuffer(),
+            contentY: editorView.flickable.contentY,
+            unedited: unedited,
+            modified: modified,
+            openedFrom: openedFrom,
+            fileSpot: fileSpot,
+            zip: zip,
+            under: under
+        };
+    }
+
+    // What's shown now, as `under` keeps it.
+    function shownNow() {
+        if (listing)
+            return { listing: true, fromPath: activeView === pathView };
+        if (scratchpad)
+            return { scratchpad: true, fromPath: scratchFromPath, file: scratchFromFile };
+        return filePath ? fileState() : null;
+    }
+
+    // The files kept as they were left, under the scratchpad or the words'
+    // file (see scratchFromFile and `under`), the last left first.
+    function keptFiles() {
+        const files = [];
+        for (let s = scratchpad ? scratchFromFile : under; s; s = s.scratchpad ? s.file : s.under) {
+            if (s.path)
+                files.push(s);
+        }
+        return files;
+    }
+
+    // Document forgets the files kept that aren't any more (see openWords).
+    function forgetKept() {
+        doc.keepOnly(keptFiles().map(file => file.path));
+    }
+
+    // :spellwords: opens the file of the user's words over what's shown,
+    // which `-` and `[` go back to as it was (see `under`), so a file's
+    // unsaved changes needn't be asked about, as with the scratchpad.
+    function openWords() {
+        const path = system.wordsFile();
+        if (!path) {
+            vim.showError("There's nowhere to save words");
+            return;
+        }
+        // There already, or under the scratchpad.
+        if (filePath === path)
+            return;
+        if (scratchpad && scratchFromFile && scratchFromFile.path === path) {
+            leaveFile(false);
+            return;
+        }
+        autoSaveFile();
+        // What Document knows of the file, which opening another replaces.
+        const file = scratchpad ? scratchFromFile?.path ?? "" : filePath;
+        if (file)
+            doc.keepFile(file, true);
+        openingWords = true;
+        const error = doc.openFile(path);
+        openingWords = false;
+        if (error)
+            vim.showError(error);
+        if (file && filePath !== path)
+            doc.keepFile(file, false);
+    }
+
+    // `-`, `[` or quitting in the words' file: back to what it was opened
+    // over.
+    function backUnder() {
+        const from = under, file = from.scratchpad ? from.file : from;
+        if (file && file.path)
+            doc.keepFile(file.path, false);
+        if (from.scratchpad) {
+            showScratch(from);
+        } else if (from.listing) {
+            showListing(true, "", fileSpot);
+            if (from.fromPath)
+                activate(pathView);
+        } else {
+            backToFile(from);
+        }
     }
 
     // _ in the listing or a file: the scratchpad, a text of the user's
@@ -553,23 +658,17 @@ ApplicationWindow {
     // The scratchpad, once Koil has the listing's edits (see openScratch;
     // at startup, there are none yet), or over the file, which it keeps as
     // it is, unsaved changes and all (see askToSave and quitCommand, which
-    // ask about them), but for what the autoSave setting saves first.
-    function showScratch() {
-        autoSaveFile();
-        if (listing)
-            fileSpot = listingSpot();
-        scratchFromPath = listing && activeView === pathView;
-        scratchFromFile = filePath ? {
-            path: filePath,
-            text: editorView.textArea.latest.text,
-            buffer: vim.leaveBuffer(),
-            contentY: editorView.flickable.contentY,
-            unedited: unedited,
-            modified: modified,
-            openedFrom: openedFrom,
-            fileSpot: fileSpot,
-            zip: zip
-        } : null;
+    // ask about them), but for what the autoSave setting saves first. With
+    // `back`, it's shown again, from the words' file opened over it, which
+    // is left: what it was opened from (see `under`).
+    function showScratch(back) {
+        if (!back) {
+            autoSaveFile();
+            if (listing)
+                fileSpot = listingSpot();
+        }
+        scratchFromPath = back ? back.fromPath : listing && activeView === pathView;
+        scratchFromFile = back ? back.file : filePath ? fileState() : null;
         listing = false;
         problems = [];
         executableLines = []; // the listing's, until updateScratchLooks
@@ -651,13 +750,14 @@ ApplicationWindow {
         vim.showMessage(n + (n === 1 ? " line" : " lines") + " put in the scratchpad");
     }
 
-    // _ or - in the scratchpad opened over a file: the file `file` (see
-    // scratchFromFile), as it was left: its unsaved changes, cursor, undo
+    // _ or - in the scratchpad (or the words' file) opened over a file: the
+    // file `file` (see fileState), as it was left: its unsaved changes, cursor, undo
     // history and view. What changed on disk meanwhile is then read again,
     // or asked about (see checkFile), as the file wasn't watched.
     function backToFile(file) {
         executableLines = []; // the scratchpad's
         load(file.text, [], file.path, file.zip);
+        under = file.under;
         unedited = file.unedited;
         modified = file.modified;
         openedFrom = file.openedFrom;
@@ -2079,6 +2179,126 @@ ApplicationWindow {
         });
     }
 
+    // Why the editor's text isn't spell-checked, if it isn't, or "".
+    function notSpelled() {
+        if (activeView !== editorView)
+            return "No spell checking here";
+        if (!vim.spell)
+            return "E756: Spell checking is off (:set spell)";
+        return editorView.spelling ? "" : zip ? "No spell checking here"
+            : "The names of files aren't spell-checked (:set spellnames)";
+    }
+
+    // Where zj and zk go (see Vim.nextMisspelled).
+    function nextMisspelled(t, at, back) {
+        const why = notSpelled();
+        if (why)
+            return why;
+        const next = system.nextMisspelled(t, at, back, editorView.spelling, vim.spellNames);
+        return next < 0 ? "No misspelled words" : next;
+    }
+
+    // z=, zg, zw, zug and zuw (see Vim.spellingRequested): z= and zg on the
+    // misspelled word at the cursor, or the next one on its line, as vim's
+    // z= does; the others on the word there, which needn't be misspelled.
+    // zug and zuw both take back whichever was saved, as vim's do.
+    function spell(keys, count) {
+        const t = editorView.textArea.latest.text, at = vim.cursor, ls = Txt.lineStart(t, at);
+        if (keys !== "z=" && keys !== "zg") {
+            const word = activeView === editorView ? system.wordAt(t.slice(ls, Txt.lineEnd(t, at)), at - ls) : [];
+            if (word.length)
+                changeWords([savedAs(t.slice(ls + word[0], ls + word[1]))], keys === "zw" ? "wrong" : "forget");
+            else
+                vim.showError("No word under the cursor");
+            return;
+        }
+        const why = notSpelled();
+        if (why) {
+            vim.showError(why);
+            return;
+        }
+        const word = editorView.misspelledIn(ls, at).find(w => w.end > at);
+        if (!word)
+            vim.showError("No misspelled word here (zj goes to the next one)");
+        else if (keys === "zg")
+            changeWords([savedAs(t.slice(word.start, word.end))], "right");
+        else
+            fixSpelling(word, count);
+    }
+
+    // `word` as it's saved: without its 's, which a saved word can have.
+    function savedAs(word) {
+        return word.replace(/['’]s$/, "");
+    }
+
+    // z=: lists what the misspelled `word` ({ start, end }, in the text)
+    // could be, and puts in the one picked, there (Replace) or wherever
+    // the text has the word it's in whole (Replace All, as a name must
+    // change everywhere). With a count, that one goes in, as vim's 1z=.
+    function fixSpelling(word, count) {
+        if (vim.refusesChange())
+            return;
+        const t = editorView.textArea.latest.text, wrong = t.slice(word.start, word.end);
+        const all = listing ? [word] : Txt.sameWords(t, word.start, word.end);
+        // A part of a name (`recieve` in `recieve_all`), or a word alone.
+        const whole = Txt.wordAround(t, word.start, word.end), name = t.slice(whole.start, whole.end);
+        const isName = whole.start < word.start || whole.end > word.end;
+        const found = system.spellingSuggestions(wrong, isName).slice(0, 10);
+        if (!found.length) {
+            vim.showError("No suggestions for “" + wrong + "” (zg saves it as a word)");
+            return;
+        }
+        const replace = (spans, i) => vim.replaceWords(spans, found[i], word.start);
+        if (count) {
+            if (count > found.length)
+                vim.showError("“" + wrong + "” has only " + found.length + (found.length === 1 ? " suggestion" : " suggestions"));
+            else
+                replace([word], count - 1);
+            return;
+        }
+        confirmDialog.ask("Replace “" + wrong + "”" + (isName ? " in `" + name + "`" : "") + " with…",
+            found.map(text => ({ text: text, picked: false })), picked => replace([word], picked[0]), null, null, {
+                yes: "Replace",
+                cancel: true,
+                showRow: true,
+                current: true,
+                single: true,
+                cut: true,
+                extra: all.length < 2 ? null
+                    : { label: "Replace All (" + all.length + ")", key: Qt.Key_R, action: picked => replace(all, picked[0]) }
+            });
+    }
+
+    // Saves `words` as "right" or always "wrong" (`how`), or takes them back
+    // ("forget"), in every window (zg, zw, zug, :spellgood…): words, or a
+    // regular expression between two /, whose matches aren't checked.
+    function changeWords(words, how) {
+        const saved = [], takenBack = [], not = [];
+        for (const word of words) {
+            const r = JSON.parse(system.changeWords(word, how));
+            if (r.error) {
+                vim.showError(r.error);
+                return;
+            }
+            (r.did === "saved" ? saved : r.did ? takenBack : not).push("“" + word + "”");
+        }
+        takeWords();
+        system.callWindows(root, "takeWords", "");
+        const are = (list, what) => list.length ? [list.join(", ") + (list.length === 1 ? " is " : " are ") + what] : [];
+        const done = are(saved, "saved as " + how + (how === "wrong" && !vim.spell ? " (:set spell underlines it)" : ""))
+            .concat(are(takenBack, how === "forget" ? "no longer saved" : "right again"));
+        if (done.length)
+            vim.showMessage(done.join(", "));
+        else
+            vim.showError(are(not, how === "forget" ? "not saved" : how + " already")[0]);
+    }
+
+    // The words saved may have changed: here, in another window (`unused`
+    // is callWindows' argument), or in their file.
+    function takeWords(unused) {
+        editorView.wordsRevision++;
+    }
+
     // :!command, and with a range (see Vim.shellRequested): runs it in the
     // shell (:set shell), in the dir Koil has open, while vim waits for it
     // (Esc stops it), then shows what it wrote (see shellDone). % is the
@@ -2549,10 +2769,19 @@ ApplicationWindow {
     // From the scratchpad (also _, with no count), back to where the cursor
     // was, in the path field if it was there, or to the file it opened over
     // (see backToFile), which is a level too, so `3-` is `-` twice more
-    // from there.
+    // from there; and from the words' file, back to what it was opened over
+    // (see `under`), likewise.
     function leaveFile(force, count) {
         if (!force && !scratchpad) {
-            askToSave(() => leaveFile(true, count));
+            askToSaveShown(() => leaveFile(true, count));
+            return;
+        }
+        if (under && !scratchpad) {
+            backUnder();
+            if (count > 1 && listing)
+                goUp(count - 1);
+            else if (count > 1)
+                leaveFile(false, count - 1);
             return;
         }
         if (scratchpad && scratchFromFile) {
@@ -3157,7 +3386,8 @@ ApplicationWindow {
         if (!force)
             autoSaveFile();
         if (force || !unsaved()) {
-            quitApp(false);
+            // `confirm` for what's under the words' file.
+            quitApp(confirm && !force);
         } else if (!listing && !modified) {
             // The listing's changes, while a file is open.
             quitApp(confirm);
@@ -3176,8 +3406,16 @@ ApplicationWindow {
     // aren't applied: then it goes back to the listing instead (dropping
     // the file's unsaved changes), so they aren't lost, and with `confirm`
     // (:confirm q, ZZ) asks to apply them before quitting, whatever
-    // confirmChanges says, as they weren't in view.
+    // confirmChanges says, as they weren't in view. From the words' file,
+    // it goes back to what that was opened over first, and quits as :q does
+    // there (:confirm q, with `confirm`), whose unsaved changes a :q! in the
+    // words' file didn't mean.
     function quitApp(confirm) {
+        if (under && !scratchpad) {
+            leaveFile(true);
+            quitCommand(false, confirm, false);
+            return;
+        }
         if (listing || !koil.hasChanges()) {
             closeWindow();
             return;
@@ -3202,8 +3440,8 @@ ApplicationWindow {
     function newWindow(dir) {
         if (web)
             return;
-        // In the scratchpad over a file, it's kept there (see showScratch).
-        const file = filePath || (scratchFromFile ? scratchFromFile.path : "");
+        // In the scratchpad, or the words' file, the one kept under it.
+        const kept = keptFiles(), file = kept.length ? kept[kept.length - 1].path : filePath;
         const options = {};
         for (const o of vim.options)
             options[o.property] = vim[o.property];
@@ -3286,27 +3524,42 @@ ApplicationWindow {
     // Runs `open`, which shows something else in place of the file, once
     // the file's unsaved changes are saved or dropped, as the user says
     // (Cancel keeps the file open), or saved unasked with the autoSave
-    // setting. At once in the listing, whose edits Koil keeps. In the
-    // scratchpad, the file it opened over is asked about (see
-    // showScratch), as it's left too.
+    // setting. At once in the listing, whose edits Koil keeps. The files
+    // kept under the scratchpad or the words' file are asked about after
+    // (see keptFiles), as they're left too.
     function askToSave(open) {
-        const kept = scratchpad ? scratchFromFile : null;
+        askToSaveShown(() => askAboutKept(keptFiles().filter(file => file.modified), open));
+    }
+
+    // Asks about only the file shown, for what keeps those under it.
+    function askToSaveShown(open) {
         // Asked only if it can't be (see autoSaveFile).
         autoSaveFile();
-        if (listing || !(kept ? kept.modified : modified)) {
+        if (listing || scratchpad || !modified)
+            open();
+        else
+            askAbout(filePath, editorView.textArea.latest.text, markUnedited, open);
+    }
+
+    // Asks about each of `files` (see fileState), one after the other.
+    function askAboutKept(files, open) {
+        if (!files.length) {
             open();
             return;
         }
-        const path = kept ? kept.path : filePath;
-        const text = kept ? kept.text : editorView.textArea.latest.text;
+        const file = files[0];
+        askAbout(file.path, file.text, () => {
+            file.unedited = { text: file.text, hidden: null };
+            file.modified = false;
+        }, () => askAboutKept(files.slice(1), open));
+    }
+
+    // Asks whether to save `text`, unsaved changes to the file `path`, then
+    // runs `open`, unless it's cancelled; `saved` first if they were, even
+    // if what's opened next can't be.
+    function askAbout(path, text, saved, open) {
         confirmDialog.ask("Save changes to “" + path.split(/[\\/]/).pop() + "”?", "", () => saveText(path, text, false, () => {
-            // Saved, even if what's opened next can't be.
-            if (kept) {
-                kept.unedited = { text: text, hidden: null };
-                kept.modified = false;
-            } else {
-                markUnedited();
-            }
+            saved();
             open();
         }), open, null, { yes: "Save", no: "Don't Save" });
     }
@@ -3857,6 +4110,12 @@ ApplicationWindow {
         // Whether a new line starts with the indent of the one above it
         // (:set autoindent).
         property bool autoIndent: true
+        // Whether misspelled words are underlined (:set spell), in code
+        // also those of its names and strings (:set spellcode), and in the
+        // listing the names' (:set spellnames).
+        property bool spell: false
+        property bool spellCode: true
+        property bool spellNames: false
         // The dir Koil lists when no path is given (see Document.startDir),
         // read only at startup; empty for the home dir.
         property string startDir: ""
@@ -4134,6 +4393,13 @@ ApplicationWindow {
         defaultAutoPairs: settings.autoPairs
         autoIndent: settings.autoIndent
         defaultAutoIndent: settings.autoIndent
+        spell: settings.spell
+        defaultSpell: settings.spell
+        spellCode: settings.spellCode
+        defaultSpellCode: settings.spellCode
+        spellNames: settings.spellNames
+        defaultSpellNames: settings.spellNames
+        nextMisspelled: (t, at, back) => root.nextMisspelled(t, at, back)
         fontSize: settings.fontSize
         defaultFontSize: settings.fontSize
         minFontSize: root.minFontSize
@@ -4250,6 +4516,11 @@ ApplicationWindow {
         onQuitRequested: (force, confirm, all) => root.quitCommand(force, confirm, all)
         onKeyCommand: (name, count, arg) => root.runKeyCommand(name, count, arg)
         onLinkRequested: (at, text, external) => root.openLink(at, text, external)
+        onSpellingRequested: (keys, count) => root.spell(keys, count)
+        // Words, or one regular expression, which can have spaces.
+        onWordsRequested: (words, how) => root.changeWords(/^\/.*\/$/.test(words.trim()) ? [words.trim()]
+            : words.trim().split(/\s+/), how)
+        onWordsFileRequested: root.openWords()
         onEditRequested: (path, force) => root.edit(path, force)
         onSaveAsRequested: (path, force) => root.saveAsPath(path, force)
         onEmptyTrashRequested: root.emptyTrash()
@@ -4490,6 +4761,14 @@ ApplicationWindow {
         busyInfos: root.listing ? root.busyInfos : ({})
         links: root.listing ? root.links : root.scratchpad ? root.scratchLooks.links : ({})
         infoDots: root.infoDots
+        // Said once, not as a command's error, which would stop a macro.
+        onWordsErrorChanged: {
+            if (wordsError) {
+                vim.showMessage(wordsError);
+                vim.messageIsError = true;
+                vim.messageRead = false;
+            }
+        }
         onActivated: root.activate(editorView)
         onKeyReleased: root.keyReleased()
         onLinkClicked: at => root.clickLink(at)

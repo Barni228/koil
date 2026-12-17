@@ -255,6 +255,11 @@ void redrawText(QObject* textEdit);
 // there's none.
 int longestLine(QObject* textDocument);
 
+// What the line that starts at `position` starts in, as setTextColors read
+// the lines before it: a block comment or not (syntax.rs's State), or -1
+// where nothing's colored (:set nosyntax).
+int lineState(QObject* textDocument, int position);
+
 // Where the character at `position` is, if it's in a hidden line: its row
 // and its column in the row (a UTF-16 index), as "row column", both from 0.
 // Empty if it isn't.

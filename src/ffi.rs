@@ -394,6 +394,10 @@ mod bridge {
         #[cxx_name = "longestLine"]
         unsafe fn longest_line(text_document: *mut QObject) -> i32;
 
+        /// What a line starts in, a comment or not (see native.h).
+        #[cxx_name = "lineState"]
+        unsafe fn line_state(text_document: *mut QObject, position: i32) -> i32;
+
         /// The row and column of a position in a hidden line (see
         /// native.h).
         #[cxx_name = "longLineSpot"]

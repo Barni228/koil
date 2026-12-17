@@ -2453,6 +2453,14 @@ longestLine(QObject* textDocument)
   return layout ? layout->longest() : 0;
 }
 
+int
+lineState(QObject* textDocument, int position)
+{
+  auto* document = documentOf(textDocument);
+  const QTextBlock before = document ? document->findBlock(position).previous() : QTextBlock();
+  return before.isValid() ? before.userState() : -1;
+}
+
 QString
 longLineSpot(QObject* textDocument, int position)
 {
@@ -2825,6 +2833,9 @@ compiledRegex(const QString& pattern, const QString& flags)
 bool
 isUtf16(const QString& text)
 {
+  // A line of it (spell checking asks about many) is checked as quickly.
+  if (text.size() < 10000)
+    return text.isValidUtf16();
   static QString checked;
   static QElapsedTimer asked;
   static QTimer* forget = nullptr;

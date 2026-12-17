@@ -292,7 +292,8 @@ ModalBox {
     // answer's action does, with the picked lines; `current`, to have Yes
     // (its button, y and Enter) take the current line, or the lines v
     // selected, while none is picked, as Y does, so Enter on a line does
-    // it (pasting a register); and `cut`, to show each line to pick from
+    // it (pasting a register); `single`, with that, where only one line can
+    // be taken (z='s fixes), so none can be picked; and `cut`, to show each line to pick from
     // on one line, cut off where the box ends, not wrapped; `search`, to
     // start with the list's search typed, unless it's asked again, as a
     // menu to type in (those that take the current row: the recent
@@ -321,7 +322,7 @@ ModalBox {
         content.focus = true;
         heldHeight = 0;
         picks.load(pick ? details : [], { groups: options.groups, was: was, row: options.row, showRow: options.showRow,
-            search: options.search, match: options.match, rank: options.rank });
+            search: options.search, match: options.match, rank: options.rank, single: options.single });
         dialog.details = pick ? "" : details || "";
         let most = 0, count = 0;
         const counts = [];
@@ -680,7 +681,7 @@ ModalBox {
         readonly property var marks: isMore ? [] : dialog.picks.marksIn(item ?? group)
         // Whether a click at `x` is on the box's column (see clickRow).
         function onBox(x) {
-            return x < boxX + dialog.boxSize + dialog.textGap / 2;
+            return !dialog.picks.single && x < boxX + dialog.boxSize + dialog.textGap / 2;
         }
 
         width: list.width
@@ -741,7 +742,7 @@ ModalBox {
             HoverHandler {
                 id: boxHover
 
-                enabled: listRow.item !== null && !dialog.showsBoxes
+                enabled: listRow.item !== null && !dialog.showsBoxes && !dialog.picks.single
             }
         }
 
@@ -1102,7 +1103,7 @@ ModalBox {
                     }
                 }
                 Choice {
-                    visible: dialog.picks.items.length > 0
+                    visible: dialog.picks.items.length > 0 && !dialog.picks.single
                     modelData: ({ label: dialog.picks.allPicked ? qsTr("Select None") : qsTr("Select All"), keys: "a", answer: "all" })
                 }
                 Choice {

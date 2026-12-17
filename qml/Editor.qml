@@ -78,6 +78,18 @@ Item {
     // the line's note, if it has one, in the links' color (an error's if
     // nothing's there), as `ls -l` shows it after the name.
     property var links: ({})
+    // How the text is spell-checked (:set spell, see spell::Text): as
+    // "prose", "markdown" or "code", only its "comments", or as the
+    // "names" of the listing's entries; "" for not at all, as in the path
+    // field, or a folder in a zip, whose names can't be fixed.
+    readonly property string spelling: !vim.spell || pathField || commandWindow ? ""
+        : listing ? vim.spellNames && !vim.locked ? "names" : ""
+        : /\.(?:md|markdown)$/i.test(filePath) ? "markdown" : Txt.isProse(filePath) ? "prose"
+        : vim.spellCode ? "code" : "comments"
+    // Counted up as the words the user saved as right may have changed.
+    property int wordsRevision: 0
+    // Why a regular expression of theirs is left out, or "".
+    property string wordsError: ""
     // Vim's state for this editor while it edits another one (see
     // Vim.leaveBuffer), kept here for main.qml to give back.
     property var saved: null
@@ -688,6 +700,20 @@ Item {
         for (let i = Txt.partition(0, shown.length, k => shown[k] < v.from); i < shown.length && shown[i] <= to; i++)
             spans.push({ start: shown[i], end: Txt.lineEnd(t, shown[i]), eol: true });
         return spans;
+    }
+
+    // The misspelled words of the lines from the one that starts at `from`
+    // to the one `to` is in, as { start, end }, in order (see spell.rs). Of
+    // a name, only the part that is (`wrok` in `wrok_with`).
+    function misspelledIn(from, to) {
+        const words = [];
+        if (!spelling)
+            return words;
+        const found = system.misspelled(editor.latest.text, from, to, system.lineState(editor.textDocument, from),
+            spelling, vim.spellNames);
+        for (let i = 0; i + 1 < found.length; i += 2)
+            words.push({ start: found[i], end: found[i + 1] });
+        return words;
     }
 
     // The warning or error with the character at pos, or null.
@@ -1808,6 +1834,59 @@ Item {
                 }
             }
 
+            // The misspelled words in view (see misspelledIn), each over a
+            // wave, as the warnings and errors below, which are drawn over
+            // them. A page of code can have a hundred, and they're found
+            // again at every edit and as it scrolls, so they're one path of
+            // one Shape (one each took half as long again), from the top of
+            // the view, as a path's numbers are too coarse for a wave far
+            // down a long text. Not the word being typed, which is wrong
+            // until it's whole.
+            Layer {
+                id: misspelled
+
+                objectName: "misspelled"
+
+                readonly property int typedAt: view.active && view.vim.inserting ? view.cursorPos : -1
+
+                inputs: [view.spelling, view.vim.spellNames, view.wordsRevision, view.layout, view.viewport, view.wrapping, typedAt]
+                compute: () => {
+                    if (!view.spelling)
+                        return [];
+                    const v = view.visibleRange(), step = waves.step, below = view.textBaseline + metrics.descent - step / 2;
+                    waves.y = view.cellAt(v.from).y;
+                    const list = [];
+                    for (const w of view.misspelledIn(v.from, v.to)) {
+                        if (w.start < typedAt && typedAt <= w.end)
+                            continue;
+                        for (const r of view.rowSpans(w.start, w.end))
+                            list.push(diagnostics.wave(r.rect.width, step, r.rect.x, r.rect.y + below - waves.y));
+                    }
+                    view.wordsError = view.system.wordsError();
+                    return list;
+                }
+
+                Shape {
+                    id: waves
+
+                    readonly property real step: 3 * view.theme.zoom
+
+                    visible: misspelled.model.length > 0
+                    preferredRendererType: Shape.CurveRenderer
+
+                    ShapePath {
+                        strokeColor: view.theme.spelling
+                        strokeWidth: view.theme.zoom
+                        fillColor: "transparent"
+                        joinStyle: ShapePath.RoundJoin
+
+                        PathSvg {
+                            path: misspelled.model.join(" ")
+                        }
+                    }
+                }
+            }
+
             // Koil's warnings and errors, as in VS Code: a wavy underline,
             // orange or red, and a message after the end of the line (an
             // error's, if the line has both). The pointer resting on either
@@ -1870,12 +1949,13 @@ Item {
                 }
 
                 // A zigzag `width` long, `step` high, with a peak every
-                // other step. The last step ends partway at `width`.
-                function wave(width, step) {
-                    let path = "M0 " + step;
+                // other step, its top left corner at x0, y0. The last step
+                // ends partway at `width`.
+                function wave(width, step, x0 = 0, y0 = 0) {
+                    let path = "M" + x0 + " " + (y0 + step);
                     for (let x = step, up = true; x - step < width; x += step, up = !up) {
                         const end = Math.min(x, width), part = (end - x + step) / step;
-                        path += " L" + end + " " + (up ? step * (1 - part) : step * part);
+                        path += " L" + (x0 + end) + " " + (y0 + (up ? step * (1 - part) : step * part));
                     }
                     return path;
                 }

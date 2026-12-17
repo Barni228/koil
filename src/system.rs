@@ -1,9 +1,11 @@
 use std::io;
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::process::{Command, Stdio};
+use std::sync::MutexGuard;
 #[cfg(windows)]
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::{Mutex, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -11,14 +13,17 @@ use cxx_qt::Threading;
 #[cfg(target_os = "emscripten")]
 use cxx_qt::casting::Upcast;
 use cxx_qt_lib::{QByteArray, QList, QString, QStringList};
+use koil_core::with_slashes;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
-use crate::convert::{paths, to_json};
+use crate::convert::{path_string, paths, to_json};
 use crate::ffi;
 use crate::link;
 use crate::listing;
 use crate::shell;
+use crate::spell::{self, Change};
+use crate::syntax::State;
 
 #[cfg(test)]
 mod tests;
@@ -352,6 +357,68 @@ pub mod qobject {
         /// first; empty for one without a name.
         #[qinvokable]
         fn regex_group_names(self: &System, pattern: &QString, flags: &QString) -> QStringList;
+
+        /// Where the lines of `text` from the one that starts at `from` to
+        /// the one `to` is in have misspelled words (see spell.rs), a
+        /// start and an end each. `state` is what the first of them starts
+        /// in (see `line_state`), `how` what the text is (a `spell::Text`:
+        /// "prose", "markdown", "code", "comments" or "names"), and
+        /// `names` whether file names are checked.
+        #[qinvokable]
+        fn misspelled(
+            self: &System,
+            text: &QString,
+            from: i32,
+            to: i32,
+            state: i32,
+            how: &QString,
+            names: bool,
+        ) -> QList_i32;
+
+        /// Where the first misspelled word after `at` starts, or with
+        /// `back` the last before it, going on from the text's other end,
+        /// or -1 for none.
+        #[qinvokable]
+        fn next_misspelled(
+            self: &System,
+            text: &QString,
+            at: i32,
+            back: bool,
+            how: &QString,
+            names: bool,
+        ) -> i32;
+
+        /// What a QTextDocument's line that starts at `position` starts
+        /// in, a comment or not (see native.h).
+        #[qinvokable]
+        unsafe fn line_state(self: &System, text_document: *mut QObject, position: i32) -> i32;
+
+        /// What the misspelled `word` could be, the likeliest first (see
+        /// `spell::suggestions`); `name` if it's a part of a name.
+        #[qinvokable]
+        fn spelling_suggestions(self: &System, word: &QString, name: bool) -> QStringList;
+
+        /// The word, or the part of a name, with the character at `column`
+        /// in `line`, as a start and an end, or nothing.
+        #[qinvokable]
+        fn word_at(self: &System, line: &QString, column: i32) -> QList_i32;
+
+        /// Saves `word` (or a `/regular expression/`) among the user's
+        /// words, as "right" or "wrong" (`how`), or takes it away
+        /// ("forget"): `{ did, error }`, where `did` is "saved", "takenBack"
+        /// (also of one right without it) or "" if it was so already.
+        #[qinvokable]
+        fn change_words(self: &System, word: &QString, how: &QString) -> QString;
+
+        /// The file of the user's words, made if it isn't there yet, or
+        /// empty if there's nowhere for it.
+        #[qinvokable]
+        fn words_file(self: &System) -> QString;
+
+        /// Why a regular expression of the user's words is left out, or
+        /// empty.
+        #[qinvokable]
+        fn words_error(self: &System) -> QString;
 
         /// The length of the longest hidden line, or 0 for none.
         #[qinvokable]
@@ -875,6 +942,108 @@ impl qobject::System {
         ffi::regex_group_names(pattern, flags)
     }
 
+    fn misspelled(
+        &self,
+        text: &QString,
+        from: i32,
+        to: i32,
+        state: i32,
+        how: &QString,
+        names: bool,
+    ) -> QList<i32> {
+        let mut found = QList::default();
+        let Some(how) = spelled(how, names) else {
+            return found;
+        };
+        let text = text.as_slice();
+        let from = usize::try_from(from).unwrap_or(0).min(text.len());
+        let to = usize::try_from(to).unwrap_or(0);
+        let state = State::from_number(state);
+        let words = spell_words();
+        for word in spell::misspelled(text, from, to, state, how, &words, &pattern_matches) {
+            found.append(word.start as i32);
+            found.append(word.end as i32);
+        }
+        found
+    }
+
+    fn next_misspelled(
+        &self,
+        text: &QString,
+        at: i32,
+        back: bool,
+        how: &QString,
+        names: bool,
+    ) -> i32 {
+        let at = usize::try_from(at).unwrap_or(0);
+        spelled(how, names)
+            .and_then(|how| {
+                let words = spell_words();
+                spell::next_misspelled(text.as_slice(), at, back, how, &words, &pattern_matches)
+            })
+            .map_or(-1, |word| word.start as i32)
+    }
+
+    fn spelling_suggestions(&self, word: &QString, name: bool) -> QStringList {
+        let found = spell::suggestions(&word.to_string(), name, &spell_words());
+        let mut list = QStringList::default();
+        for word in found {
+            list.append(QString::from(word.as_str()));
+        }
+        list
+    }
+
+    fn word_at(&self, line: &QString, column: i32) -> QList<i32> {
+        let mut found = QList::default();
+        let at = usize::try_from(column).ok();
+        if let Some(word) = at.and_then(|at| spell::word_at(line.as_slice(), at, &spell_words())) {
+            found.append(word.start as i32);
+            found.append(word.end as i32);
+        }
+        found
+    }
+
+    fn change_words(&self, word: &QString, how: &QString) -> QString {
+        let (word, how) = (word.to_string(), how.to_string());
+        let word = word.strip_suffix(spell::WRONG).unwrap_or(&word);
+        let why = match (spell::pattern(word), how.as_str()) {
+            (Some(_), "wrong") => Some("can't be wrong: only words can".to_string()),
+            (Some(pattern), "right") => why_no_pattern(pattern),
+            _ => None,
+        };
+        if let Some(why) = why {
+            return to_json(&json!({ "did": "", "error": format!("{word} {why}") }));
+        }
+        let mut words = spell_words();
+        let done = match how.as_str() {
+            "forget" => words.remove(word),
+            "wrong" => words.add(&format!("{word}{}", spell::WRONG)),
+            _ => words.add(word),
+        };
+        words.check_patterns(why_no_pattern);
+        let did = match done {
+            Ok(Change::Saved) => "saved",
+            Ok(Change::TakenBack) => "takenBack",
+            Ok(Change::Nothing) => "",
+            Err(why) => {
+                let error = format!("Can't save your words: {why}");
+                return to_json(&json!({ "did": "", "error": error }));
+            }
+        };
+        to_json(&json!({ "did": did, "error": "" }))
+    }
+
+    fn words_file(&self) -> QString {
+        let file = spell_words().file();
+        // As QML has the file shown, to tell it's this one.
+        file.map(|path| path_string(&with_slashes(&path)))
+            .unwrap_or_default()
+    }
+
+    fn words_error(&self) -> QString {
+        QString::from(spell_words().error())
+    }
+
     fn kept_as_is(&self, text: &QString) -> bool {
         // \r, a no-break space, the line and paragraph separators (U+2028
         // and U+2029) and the frame's start and end (U+FDD0 and U+FDD1). A
@@ -902,6 +1071,7 @@ impl qobject::System {
         follow_text_length(text_edit);
         redraw_text(text_edit);
         replace_text(text_edit, start: i32, end: i32, text: &QString);
+        line_state(text_document, position: i32) -> i32;
         longest_line(text_document) -> i32;
         long_line_spot(text_document, position: i32) -> QString;
         long_line_position(text_document, row: i32, column: f64) -> i32;
@@ -945,6 +1115,59 @@ impl qobject::System {
     fn answer_request(&self, id: i32, reply: &QString) {
         ffi::answer_request(id, reply);
     }
+}
+
+/// How QML's `how` and `names` have a text checked (see
+/// `System::misspelled`), or None for not at all.
+fn spelled(how: &QString, names: bool) -> Option<spell::How> {
+    let text = spell::Text::named(&how.to_string())?;
+    Some(spell::How { text, names })
+}
+
+/// The user's words, as their file has them now, without the regular
+/// expressions there's something wrong with.
+fn spell_words() -> MutexGuard<'static, spell::Words> {
+    let mut words = spell::words();
+    words.check_patterns(why_no_pattern);
+    words
+}
+
+/// Where `pattern` matches `line`, for spell.rs, which has no Qt. A match
+/// of nothing is none.
+fn pattern_matches(pattern: &str, line: &[u16]) -> Vec<Range<usize>> {
+    // Half a surrogate pair becomes one unit too, so the places stay.
+    let line = QString::from(&String::from_utf16_lossy(line));
+    let pattern = QString::from(pattern);
+    let found = ffi::regex_matches(&line, &pattern, &QString::default(), 0, i32::MAX, i32::MAX);
+    let numbers: Vec<i32> = (found.as_slice().chunks_exact(4))
+        .map(|n| i32::from_ne_bytes([n[0], n[1], n[2], n[3]]))
+        .collect();
+    // How many numbers each match takes, then its start, its end and its
+    // groups'.
+    let Some((&width, matches)) = numbers.split_first() else {
+        return Vec::new();
+    };
+    (matches.chunks_exact(width.max(2) as usize))
+        .map(|m| m[0] as usize..m[1] as usize)
+        .filter(|range| !range.is_empty())
+        .collect()
+}
+
+/// What's wrong with `pattern`, a regular expression for words Koil
+/// shouldn't check: it isn't one, or it matches all there is, which would
+/// quietly turn the checking off.
+fn why_no_pattern(pattern: &str) -> Option<String> {
+    let error = ffi::regex_error(&QString::from(pattern), &QString::default()).to_string();
+    if !error.is_empty() {
+        return Some(format!("isn't a regular expression: {error}"));
+    }
+    let plain: Vec<u16> = "Every word here is an ordinary one"
+        .encode_utf16()
+        .collect();
+    let found = pattern_matches(pattern, &plain);
+    let all = (plain.iter().enumerate())
+        .all(|(i, &u)| u == u16::from(b' ') || found.iter().any(|r| r.contains(&i)));
+    all.then(|| "matches every word (:set nospell turns the checking off)".to_string())
 }
 
 /// Why `path` can't be shown or opened, if it's gone from disk.

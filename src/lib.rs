@@ -24,6 +24,7 @@ mod remote;
 mod save;
 mod shell;
 mod sizes;
+mod spell;
 mod syntax;
 mod system;
 mod temp;

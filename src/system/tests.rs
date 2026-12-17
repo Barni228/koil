@@ -378,3 +378,31 @@ fn file_version_read() {
     let version = file_version(&qt);
     assert!(version.is_some_and(|(major, _)| major == 6), "{version:?}");
 }
+
+/// What spell.rs is given for the user's regular expressions.
+#[test]
+fn test_pattern_matches() {
+    let line: Vec<u16> = "a👻 KOIL-12, AB-3".encode_utf16().collect();
+    // In UTF-16, without the groups, nor a match of nothing.
+    assert_eq!(
+        vec![4..11, 13..17],
+        pattern_matches(r"([A-Z]+)-(\d+)", &line)
+    );
+    assert!(pattern_matches("x*", &line).is_empty());
+    assert!(pattern_matches("(", &line).is_empty());
+    // Half a surrogate pair doesn't move what's after it.
+    assert_eq!(vec![1..2], pattern_matches("b", &[0xd83d, 0x62]).to_vec());
+}
+
+#[test]
+fn test_why_no_pattern() {
+    assert_eq!(None, why_no_pattern(r"[A-Z]+-\d+"));
+    assert_eq!(None, why_no_pattern("word"));
+    let why = why_no_pattern("(").unwrap();
+    assert!(why.starts_with("isn't a regular expression: "), "{why}");
+    // What would turn all the checking off.
+    for all in [".*", r"\w+", "[a-zA-Z]"] {
+        let why = why_no_pattern(all).unwrap();
+        assert!(why.starts_with("matches every word"), "{why}");
+    }
+}

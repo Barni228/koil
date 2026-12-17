@@ -207,6 +207,10 @@ QtObject {
             "#8b949e", "#ca1243", "#3d8b37", "#986801", "#4078f2", "#c74ded", "#0e9aa7", "#a5a5a5"];
     }
 
+    // The color of a misspelled word's squiggle, quieter than those of the
+    // warnings and errors, which matter more.
+    readonly property color spelling: dark ? "#5f9ea8" : "#4a9aa8"
+
     // The color of a warning's or an error's squiggle, message and icon.
     function severityColor(severity) {
         return severity === "error" ? changeColor("delete") : pick(["#ff9d3b", "#e07000"]);

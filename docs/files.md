@@ -338,6 +338,96 @@
   isn't colored as the old text first. What colors cost is Qt's layout,
   which splits lines where the colors change: a 105,000-line file opened
   in 4.4 s rather than 3.5 (the Rust took 60 ms of that).
+- **Spelling** (spell.rs, `misspelled` in Editor.qml, `spell` in main.qml;
+  `:h spelling`): `:set spell` (off by default, as a file full of names
+  Koil doesn't know yet is all waves) underlines the misspelled words of
+  the lines in view, which takes no edit nor layout: they're a `Layer`
+  over the text (see Overlays), not formats, which split a line where they
+  change (see Syntax).
+  - What's checked is `Editor.spelling`, a `spell::Text` by the text's name
+    (`Txt.isProse`): all of prose; of code its names, strings and comments,
+    or with `nospellcode` only its comments; and with `spellnames` the
+    listing's names (and those of the entries pasted in the scratchpad),
+    which aren't by default: most aren't the user's, nor words, the
+    listing's own waves are for problems, and a fix there is a rename. In
+    Markdown, what's between two lines of ``` is code, counted from the
+    text's start. Never the path field, the command-line window, nor a
+    folder in a zip, whose names can't be fixed.
+  - A token (letters, digits, `_`, an apostrophe between letters) is
+    checked whole if it's a word, else split into a name's parts
+    (`Line::split`): at `_`, digits and capitals (`HTTPServer` is `HTTP`
+    and `Server`). Most of code's false alarms are what's cut short, so a
+    name's parts and code's words need 4 letters (`SHORTEST_IN_CODE`), and
+    only words alone in prose and comments 3, so `teh` is found. Left out
+    too: what's all in capitals, links and paths (syntax.rs's spans), what
+    has a dot in it in prose (`main.rs`, `e.g.`), code between backquotes
+    in prose and comments, what's after a `\` or an `@`, hashes, colors,
+    base64 (`is_data`), and any word with a letter that isn't Latin, which
+    an English dictionary can't tell. Of a line, only what's colored (its
+    first 3000 characters), and with `nosyntax` a line in the middle of a
+    `/* */` isn't known for a comment (`lineState`, the block's state).
+  - The dictionary is Hunspell's `en_US`, read by the crate `spellbook`
+    (Rust alone, so it's the same on every system and the web, which the
+    systems' own checkers aren't), with `programming.dic` added: what
+    programs are full of, in the same format. Its words come from sweeping
+    the code of crates, Python's library, npm's packages and Qt's QML with
+    spell.rs for what was flagged in the most of them, less what could be
+    a typo of a common word. With it and the rules above, Rust's crates
+    went from 360,000 waves to 75,000 in 1.25 million lines, and Koil's
+    own code has few but "koil". It's read as it's first asked for (20
+    ms), and a view takes far less than a millisecond; a word's
+    suggestions take 10 to 30, so only `z=` asks for them.
+  - The user's words are `words.txt` where Koil keeps its data
+    (`data_dir`), a word or a `/regex/` a line, made to be edited by hand
+    (`:spellwords`), so `zg` and `zug` change only their own lines. Every
+    ask looks whether the file changed (`Words::read`), so another Koil's
+    words, or an editor's, count at once; a window looks again as it's
+    given the keys, and all of them after `zg` (`takeWords`). A word is
+    right in any capitals, with or without an `'s`: saved once, it's done.
+    `zg` saves only the part underlined (`koil` of `koil_thing`), but a
+    name written whole in the file isn't split (`Line::is_whole`). One
+    that's right without it isn't saved (`is_known`: in the dictionary as
+    it's written, so `english` is), which the status line says, rather
+    than marked in the file: a wave there would read as a misspelling, and
+    a line too many does no harm. Until there's a file, the words are
+    `DEFAULT`, what it starts with: how it's written, and `koil`, for an
+    example that counts, as Koil's name isn't in the dictionary.
+  - `:spellwords` opens that file over what's shown (`openWords`), and `-`,
+    `[` and quitting go back to it as it was (`under`, `backUnder`): the
+    listing (or the path field), a file with its unsaved changes, cursor
+    and undo history (`fileState`, as the scratchpad keeps one), or the
+    scratchpad, with the file under that. It's a command's file, not one
+    gone to, so its dir (Koil's data) is seldom what `-` is for; Space r
+    shows it. Document keeps what it knows of the file under it apart
+    (`keep_file`: how it's stored, and how it was on disk, `Kept`), or a
+    save would write a UTF-16 file as UTF-8, or over what something else
+    wrote meanwhile. What shows something else from there asks about the
+    words' changes, then the kept file's (`askToSave`, `keptFiles`).
+  - `zw` saves one as always wrong, `word/!` as in vim's spellfile, in
+    place of its other line (`Entry`). It goes before all that would leave
+    the word out (`Line::split`: the dictionary, how short it is, capitals,
+    a dot beside it, another script), but for where nothing's checked
+    (links, code in prose, data) and the user's regexes. Only that word,
+    not `forms` for `form`, and `z=` doesn't offer it. `zug` and `zuw` both
+    take back whichever was saved, as vim's do; those and `zw` are on the
+    word under the cursor (`word_at`), which needn't be underlined.
+  - A regex is PCRE2's, as the user's others, so spell.rs, which has no Qt,
+    is given what finds its matches (`Matches`). It's matched against each
+    line with a word that's wrong, and a word any match touches isn't. One
+    that isn't valid is left out and said why (`wordsError`), and so is one
+    that matches every word of a plain sentence (`/.*/`), which would turn
+    all of it off without a sign (`why_no_pattern`).
+  - `z=` is a list to pick one from (`single`, see Questions), with Replace
+    All where the text has the word, or the name it's in, more than once
+    (`Txt.sameWords`): a name changed in one place breaks the code. It
+    isn't a rename: another scope's or file's name is the user's to see.
+    Vim's `]s` and `[s` are `zj` and `zk` (its folds', which Koil hasn't),
+    as `[` leaves a file. The word being typed isn't underlined until the
+    cursor leaves it.
+  - The waves are one `Shape`'s path: with one each, as the warnings have,
+    150 took 6 ms a change rather than 4, and they're made again at each
+    scroll. It starts at the view's top, as a path's numbers are floats,
+    too coarse for a 3-pixel wave a million pixels down.
 - **Zips** (archive.rs, `showZip` in main.qml; `:h zips`): opening a zip
   (Enter, `:e`, File > Open, a drop, the command line: `readFile` and
   `openFileOrZip`), which was an error, as it isn't text, shows what it

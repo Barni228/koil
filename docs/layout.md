@@ -99,6 +99,11 @@
   (`spans`, see Syntax), which native.cpp's `TextColors` asks for a line
   at a time through ffi.rs, and the URL or path at a place (`link_at`). Its
   tests (`src/syntax/tests.rs`) take lines.
+- `src/spell.rs`: spell checking, without Qt (see Spelling): the
+  misspelled words of some lines (`misspelled`, `next_misspelled`), what
+  one could be (`suggestions`), and the user's own words and regular
+  expressions, kept in a file (`Words`). Its tests (`src/spell/tests.rs`)
+  take lines and use a temp dir.
 - `src/link.rs`: what gf, gx and Cmd+click open (see Links): the link at a
   place in a line (`link_at`), or a line's first (`first_link`, for
   `<cfile>`), and what its text stands for (`target`). Its tests
@@ -117,7 +122,8 @@
   `forgetFolders`; see Recent folders).
 - `src/document.rs`: `Document` (QML element): reading and writing files,
   watching the one shown (`watchFile`, see Files changed on disk) and
-  telling what else changed it (`Known`), the
+  telling what else changed it (`Known`), also one kept under the words'
+  file (`Kept`, see Spelling), the
   scratchpad's file (`writeScratchpad`, see Shell commands), the files
   of shortcuts exported and imported (`writeText`, `readText`, apart from
   the file shown), the command line, and installing the `koil` command
@@ -129,7 +135,8 @@
   that can (`appsToOpen`, `openWith`, with `sorted_apps` and `named`,
   see Keys; tests in `src/system/tests.rs`), links
   (`linkAt`, `linkTarget`), the search's regular expressions
-  (`regexMatches`, see Regular expressions), running shell commands
+  (`regexMatches`, see Regular expressions), spell checking
+  (`misspelled`, `changeWords`, see Spelling), running shell commands
   (`runShell`, `stopShell`, `shellDone`), and Koil's other windows
   (`openWindow`, `callWindows`, `deleteWhenClosed`, see New windows).
   Its methods that only hand a QML item to native.cpp are made by
@@ -182,7 +189,8 @@
   lines (see Marked lines), the
   find bar's scope and what was just yanked (each a `SpanShade`), the
   selection's whitespace (`whitespace`, see Whitespace in the
-  selection), search highlights, the
+  selection), search highlights, the misspelled words' waves
+  (`misspelled`, see Spelling), the
   bracket matching the cursor's (`brackets`), the notes after lines (`infos`, see Sorting),
   warnings and errors, line numbers, the link under the pointer with Cmd
   held (`link`, see Links), the long lines Qt doesn't draw (`longText`,
@@ -294,3 +302,6 @@
   (see App icon); `macos/Info.plist` (with a `@VERSION@` placeholder) and
   `windows/installer.iss`.
 - `fonts/`: the Nerd Font Koil ships (see Icon font) and its license.
+- `dictionaries/`: Hunspell's English (`en_US.aff`, `en_US.dic`) and its
+  license, and the words of programming it hasn't (`programming.dic`),
+  which spell.rs has in the program (see Spelling).

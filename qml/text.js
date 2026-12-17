@@ -343,6 +343,34 @@ function charClass(ch, big) {
     return 1;
 }
 
+// Whether ch is a letter of a word that's spell-checked, a digit or a `_`:
+// not charClass's, whose words have curly quotes and icons in them.
+function inSpelledWord(ch) {
+    const c = ch === undefined ? 0 : ch.charCodeAt(0);
+    return charClass(ch) === 2 && (c < 0x370 || c >= 0x1E00 && c < 0x1F00);
+}
+
+// The word of t the part [start, end) is in (`recieve_all`, for its
+// `recieve`), as { start, end }.
+function wordAround(t, start, end) {
+    while (start > 0 && inSpelledWord(t[start - 1]))
+        start--;
+    while (end < t.length && inSpelledWord(t[end]))
+        end++;
+    return { start: start, end: end };
+}
+
+// Where t has that word, whole, as the part [start, end) of each, { start,
+// end }, in order: what z='s Replace All changes.
+function sameWords(t, start, end) {
+    const around = wordAround(t, start, end), word = t.slice(around.start, around.end), found = [];
+    for (let i = t.indexOf(word); i >= 0; i = t.indexOf(word, i + word.length)) {
+        if (!inSpelledWord(t[i - 1]) && !inSpelledWord(t[i + word.length]))
+            found.push({ start: i + start - around.start, end: i + end - around.start });
+    }
+    return found;
+}
+
 // The words of t (runs of charClass's word characters) that start with
 // `part`, ignoring case with `ignoreCase`, in order, as { at, word }:
 // what Ctrl-N completes (see Word completion in Vim.qml). Without a

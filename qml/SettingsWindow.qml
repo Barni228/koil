@@ -6,7 +6,7 @@ import QtQuick.Layouts
 
 // The Settings window (Cmd+,): font, font size, line numbers, syntax
 // colors, word wrap, whitespace in the selection, whether brackets close
-// themselves, whether new lines are indented, theme, whether folders
+// themselves, whether new lines are indented, spell checking, theme, whether folders
 // come first, the preview pane's width, whether files save themselves,
 // when applying asks first, the dir Koil starts in, and the shell :! runs
 // commands in; and on
@@ -31,8 +31,9 @@ Window {
     required property var app
     // The saved settings: fontSize, fontFamily, number, relativeNumber,
     // syntax, wrap, visualWhitespace, colorScheme, dirsFirst, previewWidth,
-    // autoSave, autoPairs, autoIndent, confirmChanges, startDir, shell, shellEnvironment,
-    // shellTerminal, previewer.
+    // autoSave, autoPairs, autoIndent, spell, spellCode, spellNames,
+    // confirmChanges, startDir, shell, shellEnvironment, shellTerminal,
+    // previewer.
     required property var settings
     required property Theme theme
     // main.qml's Document, for the folder picked (a var, so this file needs
@@ -179,6 +180,9 @@ Window {
             autoSave: false,
             autoPairs: true,
             autoIndent: true,
+            spell: false,
+            spellCode: true,
+            spellNames: false,
             confirmChanges: "always",
             startDir: "",
             shell: "",
@@ -777,6 +781,37 @@ Window {
                 }
                 Reset {
                     key: "autoIndent"
+                }
+
+                SettingLabel {
+                    text: qsTr("Check spelling")
+                    about: qsTr("Underlines the misspelled words of text and of code's comments, in English. Code has its names and strings checked too, a name by its parts (`work_with`, `workWith`), and Files the names in the listing. `z=` lists what a word could be, `zg` saves it as right, and `zj` goes to the next one. `:set spell`, `spellcode` and `spellnames` change them until Koil quits.")
+                }
+                Row {
+                    spacing: 16 * win.zoom
+
+                    OnOff {
+                        key: "spell"
+                        Accessible.name: qsTr("Check spelling")
+                    }
+                    SettingCheck {
+                        key: "spellCode"
+                        enabled: win.settings.spell
+                        opacity: enabled ? 1 : 0.5
+                        text: qsTr("Code")
+                        Accessible.name: qsTr("Check the spelling of code")
+                    }
+                    SettingCheck {
+                        key: "spellNames"
+                        enabled: win.settings.spell
+                        opacity: enabled ? 1 : 0.5
+                        text: qsTr("Files")
+                        Accessible.name: qsTr("Check the spelling of file names")
+                    }
+                }
+                ResetButton {
+                    enabled: ["spell", "spellCode", "spellNames"].some(key => win.custom(key))
+                    onClicked: ["spell", "spellCode", "spellNames"].forEach(key => win.reset(key))
                 }
 
                 SettingLabel {

@@ -5,11 +5,11 @@ use std::time::SystemTime;
 
 use cxx_qt::casting::{Downcast, Upcast};
 use cxx_qt::{CxxQtThread, CxxQtType, Threading};
-use cxx_qt_lib::{QString, QUrl};
+use cxx_qt_lib::{QString, QStringList, QUrl};
 use notify::{EventKind, RecommendedWatcher, RecursiveMode, Watcher};
 use serde_json::json;
 
-use crate::convert::{Coalesced, path_string, to_json};
+use crate::convert::{Coalesced, path_string, paths, to_json};
 #[cfg(target_os = "macos")]
 use crate::install;
 use crate::temp::TempDir;
@@ -21,6 +21,8 @@ pub mod qobject {
     unsafe extern "C++" {
         include!("cxx-qt-lib/qstring.h");
         type QString = cxx_qt_lib::QString;
+        include!("cxx-qt-lib/qstringlist.h");
+        type QStringList = cxx_qt_lib::QStringList;
         include!("cxx-qt-lib/qurl.h");
         type QUrl = cxx_qt_lib::QUrl;
     }
@@ -219,6 +221,18 @@ pub mod qobject {
             force: bool,
         ) -> QString;
 
+        /// With `keep`, what Koil knows of the file shown, `path` (how it's
+        /// stored, and how it was on disk), is kept while another one is
+        /// shown over it, to go back to; else it's the file shown again.
+        /// Meanwhile `save_file`, `file_change` and `change_told` still take
+        /// it.
+        #[qinvokable]
+        fn keep_file(self: Pin<&mut Document>, path: &QString, keep: bool);
+
+        /// Forgets the files kept (see `keep_file`) but for `files`.
+        #[qinvokable]
+        fn keep_only(self: Pin<&mut Document>, files: &QStringList);
+
         /// Writes `text`, which wasn't read from a file (the scratchpad's),
         /// to the file `path` as UTF-8; or else emits `failed`.
         #[qinvokable]
@@ -314,6 +328,8 @@ pub struct DocumentRust {
     /// of, and the scratchpad's file.
     known: Known,
     scratch_known: Known,
+    /// The files kept under the one shown, to go back to (see `keep_file`).
+    kept: Vec<Kept>,
     /// Watches the file shown, for `file_changed`.
     watcher: Option<FileWatcher>,
     /// For the scratchpad's file.
@@ -322,6 +338,13 @@ pub struct DocumentRust {
     scratch_break: bool,
     /// What the browser's picker is open for, while it is.
     picking: Option<Picking>,
+}
+
+/// A file kept under another one shown: what `DocumentRust` has of it.
+struct Kept {
+    path: PathBuf,
+    encoding: Encoding,
+    known: Known,
 }
 
 /// What the browser's picker was opened for.
@@ -334,6 +357,35 @@ enum Picking {
 }
 
 impl DocumentRust {
+    /// Keeps what's known of the file shown, `path`, while another is.
+    fn keep(&mut self, path: PathBuf) {
+        let (encoding, known) = (self.encoding, std::mem::take(&mut self.known));
+        self.kept.retain(|kept| kept.path != path);
+        self.kept.push(Kept {
+            path,
+            encoding,
+            known,
+        });
+    }
+
+    /// The file `path`, if it was kept, is the one shown again.
+    fn take_back(&mut self, path: &Path) {
+        if let Some(at) = self.kept.iter().position(|kept| kept.path == path) {
+            let kept = self.kept.remove(at);
+            (self.encoding, self.known) = (kept.encoding, kept.known);
+        }
+    }
+
+    /// How the file `path` is stored, and what Koil knows of it: the one
+    /// shown, or one that's kept.
+    fn of(&mut self, path: &Path) -> (Encoding, &mut Known) {
+        let shown = (self.known.file.as_ref()).is_some_and(|(file, _)| file == path);
+        match self.kept.iter_mut().find(|kept| kept.path == path) {
+            Some(kept) if !shown => (kept.encoding, &mut kept.known),
+            _ => (self.encoding, &mut self.known),
+        }
+    }
+
     /// The scratchpad's file (see `Document::write_scratchpad`).
     fn scratchpad_file(&mut self) -> io::Result<PathBuf> {
         Ok(self.temp_dir.path()?.join(SCRATCHPAD))
@@ -636,8 +688,10 @@ impl qobject::Document {
 
     fn file_change(&self, path: &QString) -> QString {
         let path = PathBuf::from(path.to_string());
+        let kept = self.kept.iter().map(|kept| &kept.known);
         let news = [&self.scratch_known, &self.known]
             .into_iter()
+            .chain(kept)
             .find_map(|known| known.news(&path));
         QString::from(match news {
             Some(Some(_)) => "changed",
@@ -649,7 +703,7 @@ impl qobject::Document {
     fn change_told(self: Pin<&mut Self>, path: &QString, kept: bool) {
         let path = PathBuf::from(path.to_string());
         let mut rust = self.rust_mut();
-        rust.known.tell(&path, kept);
+        rust.of(&path).1.tell(&path, kept);
         rust.scratch_known.tell(&path, kept);
     }
 
@@ -680,8 +734,22 @@ impl qobject::Document {
         });
     }
 
-    fn save_file(self: Pin<&mut Self>, path: &QString, text: &QString, force: bool) -> QString {
-        let encoding = self.encoding;
+    fn keep_file(self: Pin<&mut Self>, path: &QString, keep: bool) {
+        let (mut rust, path) = (self.rust_mut(), PathBuf::from(path.to_string()));
+        match keep {
+            true => rust.keep(path),
+            false => rust.take_back(&path),
+        }
+    }
+
+    fn keep_only(self: Pin<&mut Self>, files: &QStringList) {
+        let files = paths(files);
+        (self.rust_mut().kept).retain(|kept| files.contains(&kept.path));
+    }
+
+    fn save_file(mut self: Pin<&mut Self>, path: &QString, text: &QString, force: bool) -> QString {
+        let file = PathBuf::from(path.to_string());
+        let encoding = self.as_mut().rust_mut().of(&file).0;
         QString::from(match self.write(path, &text.to_string(), encoding, force) {
             Some(true) => "saved",
             Some(false) => "changed",
@@ -755,7 +823,8 @@ impl qobject::Document {
     ) -> Option<bool> {
         let path = path.to_string();
         let bytes = encode(text, encoding);
-        let saved = (self.as_mut().rust_mut().known).save(Path::new(&path), &bytes, force);
+        let file = Path::new(&path);
+        let saved = (self.as_mut().rust_mut().of(file).1).save(file, &bytes, force);
         match saved {
             Ok(saved) => {
                 if saved {
@@ -1136,6 +1205,39 @@ mod tests {
             read_small(path),
             Err("Can't open `shortcuts.json`: it's over 1 MB".to_string())
         );
+    }
+
+    /// A file kept under another is saved as it's stored, and what changed
+    /// it on disk meanwhile is told, as if it was shown all along.
+    #[test]
+    fn test_kept_file() {
+        let temp = tempfile::tempdir().unwrap();
+        let (path, over) = (temp.path().join("a"), temp.path().join("b"));
+        std::fs::write(&path, "read").unwrap();
+        let mut rust = DocumentRust {
+            encoding: Encoding::Utf16Le,
+            ..Default::default()
+        };
+        rust.known.set(path.clone(), Stamp::of(&path));
+        rust.keep(path.clone());
+        // Another is opened over it.
+        std::fs::write(&over, "over").unwrap();
+        rust.encoding = Encoding::Utf8;
+        rust.known.set(over.clone(), Stamp::of(&over));
+        assert!(matches!(rust.of(&over).0, Encoding::Utf8));
+        assert!(matches!(rust.of(&path).0, Encoding::Utf16Le));
+        std::fs::write(&path, "theirs").unwrap();
+        assert!(rust.of(&path).1.news(&path).is_some());
+        assert!(!rust.of(&path).1.save(&path, b"mine", false).unwrap());
+        assert!(rust.of(&over).1.save(&over, b"mine", false).unwrap());
+        // Back to it.
+        rust.take_back(&path);
+        assert!(rust.kept.is_empty());
+        assert!(matches!(rust.encoding, Encoding::Utf16Le));
+        assert!(rust.known.news(&path).is_some());
+        // One that isn't kept changes nothing.
+        rust.take_back(&over);
+        assert!(matches!(rust.encoding, Encoding::Utf16Le));
     }
 
     /// A save never loses what something else wrote, unless it's forced, or

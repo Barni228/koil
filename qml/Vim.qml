@@ -153,6 +153,22 @@ QtObject {
     property bool autoIndent: true
     property bool defaultAutoIndent: true
     readonly property bool autoIndents: autoIndent && !linePrefixes && !singleLine && commandWindow === ""
+    // :set spell: misspelled words are underlined (the view does it, see
+    // Editor's spelling), with its default, the saved one. Koil's spellcode
+    // checks code's names and strings too, not only its comments, and
+    // spellnames the names of the listing's entries. See Spelling in
+    // docs/files.md.
+    property bool spell: false
+    property bool defaultSpell: false
+    property bool spellCode: true
+    property bool defaultSpellCode: true
+    property bool spellNames: false
+    property bool defaultSpellNames: false
+    // Where zj (or zk, `back`) goes from `at` in the text `t`: a function
+    // (t, at, back) that gives where the next misspelled word starts, or
+    // why there's none, as a string (main.qml's, see nextMisspelled). Null
+    // for none.
+    property var nextMisspelled: null
     // Koil's :set theme, confirm and shellenv, the settings saved for the
     // look ("system", "light" or "dark"), when applying asks first
     // ("always", "deleting" or "never", see main.qml's asksFirst) and
@@ -316,6 +332,18 @@ QtObject {
     // gf (or gx, `external`): open the link at `at` in Koil (or in its
     // default app), or in visual mode `text`, what was selected.
     signal linkRequested(int at, string text, bool external)
+    // z=, zg, zw, zug or zuw (`keys`), with the count before it (0 if
+    // none): what the misspelled word at the cursor could be, to pick from
+    // (or with a count, the one of that number put in: see replaceWords),
+    // or the word there saved as one that's right, or always wrong (zw),
+    // or not any more.
+    signal spellingRequested(string keys, int count)
+    // :spellgood, :spellwrong and :spellundo (`how`: "right", "wrong" or
+    // "forget"), with the words (or a /regular expression/) to save so,
+    // or not any more.
+    signal wordsRequested(string words, string how)
+    // :spellwords: Koil opens the file of the words saved.
+    signal wordsFileRequested()
     // Esc in normal mode, or :noh: search highlights should go.
     signal highlightsCleared()
     // :help, or :help topic.
@@ -381,7 +409,8 @@ QtObject {
         "<C-d>", "<C-u>", "<C-f>", "<C-b>", "<PageDown>", "<PageUp>"]
     readonly property var normalActions: ["i", "a", "I", "A", "gI", "o", "O", "v", "V", "x", "<Del>", "X",
         "s", "S", "C", "D", "Y", "p", "P", "J", "gJ", "u", "<C-r>", ".", "~", "r", "R", ":", "/", "?",
-        "ZZ", "ZQ", "<S-Esc>", "zz", "zt", "zb", "<C-e>", "<C-y>", "zh", "zl", "zH", "zL", "zs", "ze", "gv", "gh", "<C-a>",
+        "ZZ", "ZQ", "<S-Esc>", "zz", "zt", "zb", "<C-e>", "<C-y>", "zh", "zl", "zH", "zL", "zs", "ze", "z=", "zg", "zw", "zu", "zj", "zk",
+        "gv", "gh", "<C-a>",
         "<C-x>", "q", "@", "Q", "<C-v>", "<Esc>", "&", "g&", "gf", "gx", "m", "gn", "gN", "ga", "gA"]
     // Ctrl-C leaves visual mode, as Esc does (vim's v_CTRL-C).
     readonly property var visualActions: ["<Esc>", "<C-c>", "v", "V", "<C-v>", "o", "O", "x", "<Del>", "X", "D",
@@ -2102,6 +2131,13 @@ QtObject {
             if (!names.test(keys[w.next]))
                 return bad;
             cmd.ch = keys[w.next];
+        } else if (w.name === "zu") {
+            // zug and zuw, those of vim's that start with zu Koil has.
+            if (w.next >= keys.length)
+                return more;
+            if (!["g", "w"].includes(keys[w.next]))
+                return bad;
+            cmd.action = "zu" + keys[w.next];
         }
         return { status: "ok", cmd };
     }
@@ -2708,6 +2744,17 @@ QtObject {
         case "ze":
             scrollSideways(cmd.action, count);
             break;
+        case "z=":
+        case "zg":
+        case "zw":
+        case "zug":
+        case "zuw":
+            outside(() => spellingRequested(cmd.action, cmd.count));
+            break;
+        case "zj":
+        case "zk":
+            goToMisspelled(count, cmd.action === "zk");
+            break;
         case "<Esc>":
             // The marked lines too, which gv marks again.
             if (marked.length) {
@@ -2772,6 +2819,43 @@ QtObject {
             substituteEverywhere();
             break;
         }
+    }
+
+    // zj (zk, `back`): goes to the start of the next misspelled word (or
+    // the one before), `count` times, going on from the text's other end,
+    // as vim's ]s and [s, whose brackets are Koil's keys.
+    function goToMisspelled(count, back) {
+        const t = bufferText();
+        let p = cursor;
+        for (let i = 0; i < count; i++) {
+            const next = nextMisspelled ? nextMisspelled(t, p, back) : "No spell checking here";
+            if (typeof next === "string") {
+                showError(next);
+                return;
+            }
+            if (next === p)
+                break;
+            p = next;
+        }
+        setCursor(clampNormal(t, p));
+        wantCol = Txt.column(t, cursor);
+    }
+
+    // Puts `text` in place of each of `spans` ({ start, end }, in order), as
+    // one change, the cursor on the one that starts at `at` (z='s fix, at
+    // the cursor or everywhere the word is).
+    function replaceWords(spans, text, at) {
+        if (refusesChange())
+            return;
+        batched(() => {
+            toNormal();
+            beginChange();
+            const ends = replaceRanges(spans.map(s => ({ start: s.start, end: s.end, text: text })));
+            commitChange();
+            const i = Math.max(0, spans.findIndex(s => s.start === at));
+            setCursor(clampNormal(bufferText(), ends[i] - text.length));
+            wantCol = Txt.column(bufferText(), cursor);
+        });
     }
 
     // A visual-mode command. With extra selections (see Multiple
@@ -7871,6 +7955,16 @@ QtObject {
                 run: arg => arg ? runEx(arg, true) : showError("E471: Argument required") },
             { names: /^set?$/, full: ["set"], takesArg: true, run: arg => setOptions(arg) },
             { names: /^sy(?:n|nt|nta|ntax)?$/, full: ["syntax"], takesArg: true, run: arg => syntaxCommand(arg) },
+            // vim's :spellgood, :spellwrong and :spellundo, which take regular
+            // expressions too (/[A-Z]+-\d+/), and the file they're kept in.
+            { names: /^spe(?:l|ll|llg|llgo|llgoo|llgood)?$/, full: ["spellgood"], takesArg: true,
+                run: arg => arg ? outside(() => wordsRequested(arg, "right")) : showError("E471: Argument required") },
+            { names: /^spellu(?:n|nd|ndo)?$/, full: ["spellundo"], takesArg: true,
+                run: arg => arg ? outside(() => wordsRequested(arg, "forget")) : showError("E471: Argument required") },
+            { names: /^spellw(?:r|ro|ron|rong)?$/, full: ["spellwrong"], takesArg: true,
+                run: arg => arg ? outside(() => wordsRequested(arg, "wrong")) : showError("E471: Argument required") },
+            { names: /^spellwo(?:r|rd|rds)?$/, full: ["spellwords"], leaves: true,
+                run: () => outside(() => wordsFileRequested()) },
             { names: /^h(?:elp)?$/, full: ["help"], takesArg: true, run: arg => outside(() => helpRequested(arg)) },
             { names: /^e(?:d|di|dit)?!?$/, full: ["edit"], takesArg: true, leaves: true,
                 run: (arg, name) => outside(() => editRequested(arg, name.endsWith("!"))) },
@@ -9244,6 +9338,7 @@ QtObject {
     // Menlo:h14), and shell only the program (vim's can have arguments).
     // hidden, gitignore, regex, sort, sortreverse, dirsfirst, autosave,
     // autopairs (as the plugins for vim are called), visualwhitespace,
+    // spellcode, spellnames,
     // theme, confirm, shellenv, previewer and previewwidth (as vim's previewheight is its preview window's) are Koil's (vim's hidden
     // is about buffers; its sr, shiftround, Koil hasn't; autosave saves as
     // vim's autowrite and autowriteall do, and after edits; vim's confirm
@@ -9273,6 +9368,9 @@ QtObject {
         { name: "autosave", short: "as", property: "autoSave", default: defaultAutoSave },
         { name: "autopairs", short: "ap", property: "autoPairs", default: defaultAutoPairs },
         { name: "autoindent", short: "ai", property: "autoIndent", default: defaultAutoIndent },
+        { name: "spell", property: "spell", default: defaultSpell },
+        { name: "spellcode", property: "spellCode", default: defaultSpellCode },
+        { name: "spellnames", property: "spellNames", default: defaultSpellNames },
         { name: "theme", property: "colorScheme", default: defaultColorScheme, values: ["system", "light", "dark"] },
         { name: "confirm", property: "confirmChanges", default: defaultConfirmChanges,
             values: ["always", "deleting", "never"] }

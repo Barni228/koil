@@ -302,7 +302,10 @@
   so a shortcut can take it. With keys before it (`d`), and in the other
   modes, where Shift may still be down from typing, it's Esc.
 - **Quitting**: `:q` with unsaved changes fails (E37), unless autosave
-  saves them first (see Autosave); `:confirm q` asks
+  saves them first (see Autosave); in the file of the user's words
+  (`:spellwords`, see Spelling) it goes back to what that was opened over,
+  and quits as `:q` does there, after `:q!` too, as its `!` wasn't for the
+  changes there (`quitApp`); `:confirm q` asks
   instead, in a `ConfirmDialog` rather than a `MessageDialog` (which is native
   on macOS, can't use the editor's font or vim's keys). `ConfirmDialog.ask`
   takes what Yes and No do; without a No action it offers only Yes and No.

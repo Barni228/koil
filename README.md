@@ -118,6 +118,14 @@ until you apply, and your edits stay while you go through other dirs.
   language: strings, numbers, comments, paths and URLs, and the bracket
   that matches the one at the cursor. `:syntax off` (or Settings) turns
   them off.
+- **Spell checking** (`:set spell`, or Settings) underlines misspelled
+  words in text and in code, where a name is checked by its parts
+  (`work_with_this`, `AndThisCase`), and knows programming's own words.
+  `z=` lists what a word could be, and replaces it there or everywhere,
+  `zj` goes to the next one, `zg` saves it as right, and `zw` a word as
+  always wrong (`form`, where you mean `from`). A regex can be
+  left unchecked: `:spellgood /[A-Z]+-\d+/`. `:set nospellcode` checks
+  only code's comments, and `:set spellnames` file names too.
 - **Links**: in a file, `gf` opens the file or dir under the cursor in Koil
   (a relative path is looked for next to the file, then in the open dir),
   or a URL in the browser, and `gx` opens it in its default app. Hold
@@ -257,4 +265,6 @@ Emscripten (the script says which).
 
 ## License
 
-[MIT](LICENSE)
+[MIT](LICENSE). The English dictionary is SCOWL's, under
+[its own license](dictionaries/en_US.license.txt), as is the
+[font](fonts/OFL.txt).

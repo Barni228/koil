@@ -490,6 +490,27 @@ TestCase {
     }
 
     SignalSpy {
+        id: spellingKeys
+
+        target: vim
+        signalName: "spellingRequested"
+    }
+
+    SignalSpy {
+        id: wordCommands
+
+        target: vim
+        signalName: "wordsRequested"
+    }
+
+    SignalSpy {
+        id: wordsFileCommands
+
+        target: vim
+        signalName: "wordsFileRequested"
+    }
+
+    SignalSpy {
         id: clipboardWants
 
         target: vim
@@ -572,6 +593,72 @@ TestCase {
         }
     }
 
+    // An editor of a file or the listing, spell-checked by a System that
+    // takes every "bad" for misspelled (spell/tests.rs has what is), with a
+    // vim of its own.
+    Component {
+        id: spelledComponent
+
+        Editor {
+            id: spelled
+
+            // What it was asked to check last, as [from, to, state, how, names].
+            property var asked: []
+            property string error: ""
+
+            width: 400
+            height: 10 * lineHeight
+            vim: Vim {
+                editor: spelled.textArea
+                flickable: spelled.flickable
+                spell: true
+            }
+            system: QtObject {
+                function setText(editor, text) {
+                    editor.text = text;
+                }
+                function replaceText(editor, start, end, text) {
+                    editor.remove(start, end);
+                    editor.insert(start, text);
+                }
+                function takeTextChange() {
+                    return [];
+                }
+                function keptAsIs() {
+                    return false;
+                }
+                function longestLine() {
+                    return 0;
+                }
+                function layoutWidth() {
+                    return 0;
+                }
+                function lineState() {
+                    return 1;
+                }
+                function misspelled(text, from, to, state, how, names) {
+                    spelled.asked = [from, to, state, how, names];
+                    const found = [], end = Txt.lineEnd(text, to);
+                    for (let i = text.indexOf("bad", from); i >= 0 && i < end; i = text.indexOf("bad", i + 3))
+                        found.push(i, i + 3);
+                    return found;
+                }
+                function wordsError() {
+                    return spelled.error;
+                }
+                function redrawText() {}
+                function setLineFormat() {}
+                function setListingColors() {}
+                function setTextColors() {}
+                function setEntryLines() {}
+                function setTextEntryLines() {}
+                function followTextLength() {}
+                function watchTextChanges() {}
+                function scrollToCursorInQml() {}
+            }
+        }
+    }
+
     property int defaultChunkTime
     property real defaultCharWidth
     property real defaultLineHeight
@@ -613,6 +700,7 @@ TestCase {
         vim.fileName = "";
         vim.autoPairs = true;
         vim.autoIndent = true;
+        vim.nextMisspelled = null;
         vim.commandKeys = {};
         vim.visualCommandKeys = {};
         vim.ownKeys = [];
@@ -2198,8 +2286,8 @@ TestCase {
         keys("<Esc>:set fs=<Tab>");
         compare(vim.commandLine, ":set fs=" + vim.fontSize);
         // Koil's commands only where they're keys.
-        keys("<Esc>:undo<Tab>");
-        compare(vim.commandLine, ":undo");
+        keys("<Esc>:undol<Tab>");
+        compare(vim.commandLine, ":undol");
         vim.commandKeys = { " u": "undoList" };
         keys("<Tab>");
         compare(vim.commandLine, ":undolist");
@@ -10502,5 +10590,187 @@ TestCase {
         load("def a():\n    \"\"\"\n" + "    b\n".repeat(20) + "    \"\"\"\n" + "    c\n".repeat(20) + "    if d:");
         keys("GA<CR>e");
         compare(editor.text.split("\n").slice(-2), ["    if d:", "        e"]);
+    }
+
+    // ---- Spelling ------------------------------------------------------------
+
+    function test_spellingKeys() {
+        const typed = k => {
+            spellingKeys.clear();
+            keys(k);
+            return spellingKeys.count ? Array.from(spellingKeys.signalArguments[0]) : null;
+        };
+        load("one two");
+        compare(typed("z="), ["z=", 0]);
+        compare(typed("2z="), ["z=", 2]);
+        compare(typed("zg"), ["zg", 0]);
+        compare(typed("zw"), ["zw", 0]);
+        compare(typed("zug"), ["zug", 0]);
+        compare(typed("zuw"), ["zuw", 0]);
+        compare(typed("zux"), null);
+        compare(vim.message, "zux isn't a command");
+        compare(typed("vz="), null);
+        compare(vim.message, "z= works only in normal mode");
+        keys("<Esc>");
+    }
+
+    function test_nextMisspelled() {
+        load("a bad b\nbad c");
+        const places = [2, 8];
+        vim.nextMisspelled = (t, at, back) => {
+            compare(t, editor.text);
+            const i = back ? places.filter(p => p < at).pop() : places.find(p => p > at);
+            return i ?? places[back ? places.length - 1 : 0];
+        };
+        keys("zj");
+        compare(vim.cursor, 2);
+        keys("zj");
+        compare(vim.cursor, 8);
+        keys("zj");
+        compare(vim.cursor, 2);
+        keys("zk");
+        compare(vim.cursor, 8);
+        keys("2zk");
+        compare(vim.cursor, 8);
+        keys("x");
+        compare(editor.text, "a bad b\nad c");
+        // Why there's none, which stops a macro.
+        vim.nextMisspelled = () => "None";
+        vim.registers = { q: { text: "zjx", linewise: false, hidden: [] } };
+        keys("@q");
+        compare(vim.message, "None");
+        compare(editor.text, "a bad b\nad c");
+    }
+
+    function test_spellingCommands() {
+        load("");
+        wordCommands.clear();
+        wordsFileCommands.clear();
+        keys(":spellgood koil<CR>");
+        compare(Array.from(wordCommands.signalArguments[0]), ["koil", "right"]);
+        keys(":spe /a b+/<CR>");
+        compare(Array.from(wordCommands.signalArguments[1]), ["/a b+/", "right"]);
+        keys(":spellundo koil<CR>");
+        compare(Array.from(wordCommands.signalArguments[2]), ["koil", "forget"]);
+        keys(":spellwrong form<CR>");
+        compare(Array.from(wordCommands.signalArguments[3]), ["form", "wrong"]);
+        keys(":spellw form<CR>");
+        compare(Array.from(wordCommands.signalArguments[4]), ["form", "wrong"]);
+        keys(":spellu form<CR>");
+        compare(Array.from(wordCommands.signalArguments[5]), ["form", "forget"]);
+        keys(":spellgood<CR>");
+        compare(vim.message, "E471: Argument required");
+        keys(":spellwrong<CR>");
+        compare(vim.message, "E471: Argument required");
+        compare(wordCommands.count, 6);
+        keys(":spellwords<CR>:spellwo<CR>");
+        compare(wordsFileCommands.count, 2);
+        compare(vim.spell, false);
+        keys(":set spell spellnames nospellcode<CR>");
+        compare([vim.spell, vim.spellNames, vim.spellCode], [true, true, false]);
+        keys(":set spell& spellnames& spellcode&<CR>");
+        compare([vim.spell, vim.spellNames, vim.spellCode], [false, false, true]);
+    }
+
+    function test_replaceWords() {
+        // As one change, with the hidden text kept, the cursor on its own.
+        load("Mbad_a M bad_a\nbad bad_a");
+        const text = editor.text, all = Txt.sameWords(text, text.indexOf("bad_a\n"), text.indexOf("bad_a\n") + 3);
+        compare(all.length, 3);
+        vim.replaceWords(all, "good", all[1].start);
+        compare(render(), "<M:h1>good_a <M:h2> good_a\nbad good_a");
+        compare(vim.cursor, editor.text.indexOf("good_a\n"));
+        keys("u");
+        compare(render(), "<M:h1>bad_a <M:h2> bad_a\nbad bad_a");
+        vim.locked = "no";
+        vim.replaceWords(all, "good", all[1].start);
+        vim.locked = "";
+        compare(editor.text, text);
+    }
+
+    function test_sameWords() {
+        const t = "bad_a, a.bad_a bad_ab xbad_a bad_a";
+        compare(Txt.wordAround(t, 0, 3), { start: 0, end: 5 });
+        compare(Txt.sameWords(t, 0, 3), [{ start: 0, end: 3 }, { start: 9, end: 12 }, { start: 29, end: 32 }]);
+        compare(Txt.sameWords("a_bad", 2, 5), [{ start: 2, end: 5 }]);
+        // Quotes aren't a word's.
+        compare(Txt.wordAround("“bad”", 1, 4), { start: 1, end: 4 });
+        compare(Txt.sameWords("“bad” bad badé", 1, 4), [{ start: 1, end: 4 }, { start: 6, end: 9 }]);
+    }
+
+    // z='s list: only one of its lines can be taken, so none is picked.
+    function test_pickOnlyOne() {
+        let taken = null;
+        const ask = () => confirm.ask("Which?", ["a", "b", "c"].map(text => ({ text: text, picked: false })),
+            picked => taken = picked, null, null, { cancel: true, showRow: true, current: true, single: true, cut: true,
+                extra: { label: "All", key: Qt.Key_R, action: picked => taken = ["all"].concat(picked) } });
+        ask();
+        tryVerify(() => confirm.opened);
+        keyClick(Qt.Key_Space);
+        keyClick(Qt.Key_A);
+        keyClick(Qt.Key_V);
+        compare(confirm.picks.pickedCount, 0);
+        keyClick(Qt.Key_J);
+        keyClick(Qt.Key_Return);
+        compare(taken, [1]);
+        tryVerify(() => !confirm.visible);
+        ask();
+        tryVerify(() => confirm.opened);
+        keyClick(Qt.Key_J);
+        keyClick(Qt.Key_J);
+        keyClick(Qt.Key_R);
+        compare(taken, ["all", 2]);
+        tryVerify(() => !confirm.visible);
+    }
+
+    // What of a text is checked, by what it is and the options.
+    function test_spelledAs() {
+        const view = createTemporaryObject(spelledComponent, tc.Window.contentItem, { theme: theme, findBar: findBar });
+        const as = path => {
+            view.filePath = path;
+            return view.spelling;
+        };
+        compare(["", "a.md", "a.txt", "a.rs"].map(as), ["prose", "markdown", "prose", "code"]);
+        view.vim.spellCode = false;
+        compare(["a.md", "a.rs"].map(as), ["markdown", "comments"]);
+        view.listing = true;
+        compare(view.spelling, "");
+        view.vim.spellNames = true;
+        compare(view.spelling, "names");
+        view.vim.locked = "it's in a zip";
+        compare(view.spelling, "");
+        view.vim.locked = "";
+        view.vim.spell = false;
+        compare(view.spelling, "");
+        compare(view.misspelledIn(0, 0), []);
+    }
+
+    // The words underlined: those in view, but not the one being typed.
+    function test_misspelledWaves() {
+        const view = createTemporaryObject(spelledComponent, tc.Window.contentItem, { theme: theme, findBar: findBar });
+        const shown = findChild(view, "misspelled");
+        view.setText("a bad\nfine bad bad\n" + "x\n".repeat(100) + "bad");
+        view.vim.reset([]);
+        tryVerify(() => shown.model.length === 3);
+        compare(view.asked.slice(2), [1, "prose", false]);
+        compare(view.misspelledIn(6, 6), [{ start: 11, end: 14 }, { start: 15, end: 18 }]);
+        view.textArea.forceActiveFocus();
+        view.vim.startCommand(["$", "a"]);
+        compare(view.vim.mode, "insert");
+        tryVerify(() => shown.model.length === 2);
+        view.vim.runKey("<Esc>", null);
+        tryVerify(() => shown.model.length === 3);
+        // Scrolled past them (by the grid's lines, as Qt's own layout is
+        // another here).
+        view.flickable.contentY = view.textTop + 5 * view.lineHeight;
+        tryVerify(() => shown.model.length === 0);
+        compare(view.asked[0], view.visibleRange().from);
+        verify(view.asked[0] > 18);
+        // The user's words again, as they change, and what's wrong in them.
+        view.error = "Left out";
+        view.wordsRevision++;
+        tryCompare(view, "wordsError", "Left out");
+        view.vim.spell = false;
+        tryVerify(() => shown.model.length === 0);
     }
 }

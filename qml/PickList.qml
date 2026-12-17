@@ -87,6 +87,9 @@ QtObject {
     // Esc (`dismissed`), which closes it, as there's nothing to go back
     // to. In the list, i types more of it.
     property bool searchFirst: false
+    // Whether only one of the lines can be taken (z='s fixes), the
+    // cursor's: Space, v and Select All pick none.
+    property bool single: false
     // What finds the lines that have the search's words, if not the
     // words themselves (load's `match`): a function of the words, as
     // typed, that gives whether each line has them (the recent folders',
@@ -229,6 +232,7 @@ QtObject {
         // What was searched for, unless no line has it now.
         filtering = false;
         searchFirst = !!options.search;
+        single = !!options.single;
         matcher = options.match || null;
         ranker = options.rank || null;
         filter = items.length && was?.filter || "";
@@ -315,7 +319,7 @@ QtObject {
             toggleSelected();
         } else if (k === Qt.Key_V) {
             rowShown = true;
-            anchor = anchor < 0 ? row : -1;
+            anchor = anchor < 0 && !single ? row : -1;
         } else if (k === Qt.Key_A) {
             rowShown = true;
             clickAll();
@@ -854,6 +858,8 @@ QtObject {
     // Picks `lines`, with the lines they need, or leaves them out (`on`
     // false), with the lines that need them.
     function setPicked(lines, on) {
+        if (single)
+            return;
         const p = picked.slice(), todo = lines.slice();
         while (todo.length) {
             const j = todo.pop();
@@ -870,6 +876,8 @@ QtObject {
     // Those that can be done, or none if they all are; searching, of the
     // lines that show, with what they need, or what needs them.
     function pickAll() {
+        if (single)
+            return;
         const all = items.some((item, i) => !item.blocked && !picked[i] && isShown(i));
         if (!shown) {
             picked = items.map(item => all && !item.blocked);

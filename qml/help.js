@@ -230,6 +230,9 @@ function sections(help) {
                     + "Default: the one in Settings (on)."],
                 ["`autoindent`  `ai`", "A new line starts with the indent of the one above it, or a level more "
                     + "or less (see `:h indenting`). Default: the one in Settings (on)."],
+                ["`spell`  `spellcode`  `spellnames`", "Underline misspelled words: in text and code's comments, "
+                    + "in code's names and strings too, and in the listing's names (see `:h spelling`). Default: "
+                    + "those in Settings (off, on and off)."],
                 ["`theme`", "`system` (the system's), `light` or `dark`, in every window, as it's Koil's, until Koil "
                     + "quits or it's set again. Default: the one in Settings (`system`)."],
                 ["`confirm`", "When applying asks first: `always`, `deleting` (when it would delete something) "
@@ -805,6 +808,8 @@ function sections(help) {
                     + "after the lines."],
                 ["`zL`  `zH`", "Scroll sideways half the view."],
                 ["`zs`  `ze`", "Scroll sideways to put the cursor at the left or right edge."],
+                ["`z=`  `zg`  `zw`  `zj`  `zk`", "Fix a misspelled word, save one as right or as wrong, or go to the next "
+                    + "or the one before (see `:h spelling`)."],
                 ["`ZZ`", "Save and quit (in the listing: apply, as `Space Space`, and quit)."],
                 ["`ZQ`", "Quit without saving."],
                 ["`za`  `zo`  `zc`", "In the help: fold or unfold the section the cursor is on (`za`), "
@@ -942,6 +947,37 @@ function sections(help) {
                 ["`cc`  `S`", "Keep the line's indent (`0D` deletes it too)."]
             ],
             note: "`=` and `g=` indent lines already there (see `:h =`)."
+        },
+        {
+            title: "Spelling",
+            tags: ["spelling", "spell", "spellcheck", "spellchecker", "spellcode", "spellnames", "z=", "zg", "zw", "zug", "zuw",
+                "zj", "zk", ":spellgood", "spellgood", "spe", ":spellwrong", "spellwrong", "spellw",
+                ":spellundo", "spellundo", "spellu", ":spellwords",
+                "spellwords", "spellwo", "dictionary", "]s", "[s"],
+            intro: "`:set spell` (or Settings) underlines misspelled words, in English. Programming's "
+                + "own (`async`, `stdout`) are right too. A name is checked by its parts: in `work_with` and "
+                + "`workWith`, `work` and `with`, but not those under 4 letters. Links, paths and names "
+                + "in capitals aren't checked, nor in text and comments what's between backquotes. `:set nospellcode` checks "
+                + "only code's comments, and `:set spellnames` the names in the listing too.",
+            rows: [
+                ["`z=`", "List what the word under the cursor (or the next one on the line) could be: `Enter` "
+                    + "puts one in, and `r` (Replace All) everywhere the text has that word, or the name it's in. "
+                    + "`1z=` puts the first in at once."],
+                ["`zj`  `zk`", "Go to the next misspelled word, or the one before (`3zj`: three on). Vim's `]s` and "
+                    + "`[s`, whose `[` and `]` are Koil's."],
+                ["`zg`  `:spellgood word`", "Save the word as right, in any capitals, in every window and from "
+                    + "then on, unless it's right already. Of a name, only the part underlined."],
+                ["`zw`  `:spellwrong word`", "Save the word under the cursor as always wrong, though it is one (`form`, "
+                    + "where you mean `from`), however short. `zg` and `zw` take each other's place."],
+                ["`zug`  `zuw`  `:spellundo word`", "Take either back."],
+                ["`:spellgood /regex/`", "Leave what a regex matches unchecked: `:spellgood /[A-Z]+-\\d+/`. It sees "
+                    + "a line at a time, and a word it matches any part of isn't checked."],
+                ["`:spellwords`", "Open the file of the words and regexes saved, one a line, to edit. "
+                    + "One that's always wrong has `/!` after it. `-` or `[` goes back to where you were, a file's "
+                    + "unsaved changes and all."]
+            ],
+            note: "The commands can be short, as vim's: `:spe` (right), `:spellw` (wrong), `:spellu` (undo) and "
+                + "`:spellwo` (the words). A fix in the listing renames the entry, once applied, as any other edit."
         },
         {
             title: "Other keys",

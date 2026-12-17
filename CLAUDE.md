@@ -21,7 +21,7 @@ the only record of why things are as they are. A section named elsewhere
 | `docs/listing.md` | The listing, Prefixes, Problems, Messages, Long errors, The path field, Path history, Back and forward, Recent folders, Completion, Drives, Shares, Keys, Preview, Update, Colors, Clipboard, Big dirs, Paths that aren't Unicode |
 | `docs/apply.md` | Apply and undo, Undo history, Deleting for good, Waiting, Changes on disk, Quitting (both) |
 | `docs/sizes.md` | Info, Sorting, Dir sizes, Kept sizes, Stale sizes |
-| `docs/files.md` | Files, Saving, `:e`, Files changed on disk, Saving over a change, Autosave, Scratchpad, Zips, Syntax, Links, Matching brackets |
+| `docs/files.md` | Files, Saving, `:e`, Files changed on disk, Saving over a change, Autosave, Scratchpad, Zips, Syntax, Spelling, Links, Matching brackets |
 | `docs/shell.md` | Shell commands, Terminal, Output box, Output register |
 | `docs/launch.md` | Command line, Running Koil, The koil command, Open in Koil, Open With, New windows |
 | `docs/vim.md` | Buffers, Vim, Macros, Unknown keys, Batches and runs, Word completion, Auto pairs, Auto-indent, Edits from outside, Locked text, Hidden text |
@@ -46,7 +46,8 @@ A line a file; `docs/layout.md` says what each has, by function.
 - `src/history.rs` (undo history's file), `recent.rs` (the recent
   folders' file), `info.rs` (`K`), `shell.rs`,
   `sizes.rs` (dirs' sizes, on threads), `cloud.rs` (what isn't
-  downloaded, which mustn't be read), `syntax.rs`, `link.rs`,
+  downloaded, which mustn't be read), `syntax.rs`, `spell.rs`
+  (spell checking), `link.rs`,
   `install.rs` (the `koil` command), `instance.rs` (one Koil at a time:
   the command line's requests), `convert.rs` (JSON and paths for QML),
   `remote.rs` (shares), `work.rs` (what takes long, on a thread),
@@ -67,7 +68,8 @@ A line a file; `docs/layout.md` says what each has, by function.
   that share its look.
 - `tests/tst_vim.qml`, `tests/tst_shortcuts.qml`; Rust tests in
   `src/*/tests.rs`.
-- `scripts/`, `packaging/`, `fonts/`: bundling, icons, the Nerd Font.
+- `scripts/`, `packaging/`, `fonts/`, `dictionaries/`: bundling, icons,
+  the Nerd Font, what spell checking knows.
 - `web/`: the web version's build (`CMakeLists.txt`, the `koil_web` crate,
   `main.cpp`, the page `index.html`); `cpp/web.{h,cpp}`: what only the
   browser's JavaScript can do. `scripts/build-web.sh` builds it into
