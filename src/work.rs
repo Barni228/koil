@@ -1,7 +1,8 @@
 //! What may take long, run on a thread of its own while the window keeps
-//! drawing: what the user waits for (see `run`), an apply, and reading a
-//! share's folder (see remote.rs), which can take minutes once its server is
-//! gone; and what they don't (see `Newest`), the preview pane's and a
+//! drawing: what the user waits for (see `run`), an apply, and reading the
+//! listing (a pattern's walk, or a share's folder, see remote.rs, which can
+//! take minutes once its server is gone); and what they don't (see
+//! `Newest`), reading it again as it changes, the preview pane's and a
 //! share's problems.
 
 use std::collections::HashMap;
@@ -40,15 +41,22 @@ impl Drop for Done {
 /// meanwhile (see `run`).
 pub const BLOCKS_FOR: Duration = Duration::from_millis(50);
 
+/// `BLOCKS_FOR` for reading this computer's disks, which a server that's
+/// gone can't hold up: longer, as what's typed before the event loop runs
+/// comes in after it's read, where the loop drops it, and a pattern's walk
+/// of a home dir takes most of it.
+pub const READS_FOR: Duration = Duration::from_millis(500);
+
 /// Runs `job` on a thread of its own, and gives what it returns. It first
-/// waits for it a moment (`BLOCKS_FOR`), and then in an event loop of its
-/// own (`ffi::wait_for_work`): the window draws, and Qt's timers and
+/// waits for it for `moment` (like `BLOCKS_FOR`), and then in an event loop
+/// of its own (`ffi::wait_for_work`): the window draws, and Qt's timers and
 /// signals run (which mustn't change what the job is changing: see
 /// `Koil::waiting`), but the user's input is dropped, unless `stoppable`,
 /// where Esc stops waiting, and then it gives None: the job runs on, and
 /// what it gives is dropped. None too if the job panicked. On the web,
 /// which has no threads, it runs `job` itself.
 pub fn run<T: Send + 'static>(
+    moment: Duration,
     stoppable: bool,
     job: impl FnOnce() -> T + Send + 'static,
 ) -> Option<T> {
@@ -62,7 +70,7 @@ pub fn run<T: Send + 'static>(
         let _done = done;
         let _ = send.send(job());
     });
-    match result.recv_timeout(BLOCKS_FOR) {
+    match result.recv_timeout(moment) {
         Ok(result) => return Some(result),
         Err(mpsc::RecvTimeoutError::Disconnected) => return None,
         Err(mpsc::RecvTimeoutError::Timeout) => {}

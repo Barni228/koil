@@ -73,8 +73,8 @@
   URLs and use a temp dir, and `KOIL_TEST_SHARE`, if set.
 - `src/work.rs`: what may take long, on a thread of its own while the
   window draws (`run`, see Waiting), and what nobody waits for, of which
-  only the newest matters (`Newest`: the previews, and what's asked of a
-  share as the user types).
+  only the newest matters (`Newest`: the previews, what's asked of a
+  share as the user types, and the listing's syncs).
 - `src/archive.rs`: what a zip has, from its index (`Archive`), and what
   Koil shows at a place in it (`view`, see Zips), for `Document`'s
   `openZip` and the preview pane; and unpacking what's in it, for a
@@ -116,8 +116,9 @@
   `sort` and `sortReverse` are properties, bound to vim's `:set` options.
   It also watches the disk (`watch`, `changedOnDisk`; see Changes on disk),
   counts dirs' sizes (`sizes`, `dirSizes`; see Sorting), applies and
-  reads a share's folder on a thread of its own (`waiting`, `with_koil`,
-  `ask_koil`; see Waiting), mounts a share (`mount`, see Shares), and keeps the
+  reads the disk on a thread of its own (`waiting`, `with_koil`,
+  `reading`, `ask_koil`; see Waiting), or while the user goes on (`sync`,
+  `synced`, `takeSync`; see Changes on disk), mounts a share (`mount`, see Shares), and keeps the
   recent folders (`visited`, `recentFolders`, `recentMatches`,
   `forgetFolders`; see Recent folders).
 - `src/document.rs`: `Document` (QML element): reading and writing files,

@@ -143,9 +143,11 @@
   dirs, `~/Library`, and the dirs a regex rules out with a `(?!…)` at
   its start, which is how to leave some out:
   `~/(?!(.*/)?(node_modules|target)/).*\.rs`), where apps write all the
-  time: each sync reads all of it again. A walk of a home dir of 369,000
+  time: each sync reads all of it again, on a thread, while the user goes
+  on (see Changes on disk). A walk of a home dir of 369,000
   paths took 0.4 s (1.3 the first time), or 0.1 without what git ignores
-  (70,000).
+  (70,000). One that takes over half a second says "Reading…", and Esc
+  stops it (see Waiting).
 - **Path history** (`pathHistory` in main.qml, `vim.lineHistory`): every
   location the listing shows goes last in the history (`onLocationChanged`,
   so from the field, Enter, `-`, Open Folder, or the open dir renamed on

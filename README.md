@@ -143,9 +143,11 @@ until you apply, and your edits stay while you go through other dirs.
   it, at a word's start in a file, and anywhere in the listing, where a
   long name goes on under itself. `gj` and `gk` go a row down or up.
 - **Changes on disk** show in the listing as they happen, keeping your
-  edits. If one goes against them (a file you deleted was renamed), Koil
-  asks. A file that changes is read again, as a change `u` takes back (if
-  you changed it too, Koil asks first).
+  edits. While you type, select or are halfway through a command, nothing
+  moves: they show once you're done. If one goes against your edits (a
+  file you deleted was renamed), Koil asks. A file that changes is read
+  again, as a change `u` takes back (if you changed it too, Koil asks
+  first).
 - **Problems**, like a name written twice or one Windows can't use, are
   underlined as you type. Errors block applying.
 - **Sizes**: sorted by size, each line shows its entry's, and dirs' are

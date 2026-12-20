@@ -208,6 +208,23 @@ ApplicationWindow {
     // being asked about.
     property bool diskChanged: false
     property bool askingConflicts: false
+    // The listing Koil reads the disk again for (see syncListing), as {
+    // text, hidden, started }, until what it read is shown, or null;
+    // whether it has read it; and from when on it may read it again.
+    property var syncing: null
+    property bool syncRead: false
+    property double syncAfter: 0
+    // Whether the user is halfway through something, under which the
+    // listing mustn't change: typing a name (it could become another
+    // entry's, and a question would take the next key, like `y`, for its
+    // answer), a selection (an entry that came in it would be deleted with
+    // it), a command, or a box that's open; or Koil waits (see
+    // Koil.waiting).
+    readonly property bool midway: boxOpen || askingConflicts || vim.running || vim.mode !== "normal"
+        || vim.pendingKeys !== "" || vim.commandLine !== "" || vim.confirming !== null || koil.waiting !== ""
+    // Whether what changed on disk can be shown now, in the listing (under
+    // the command-line window, it would switch from it).
+    readonly property bool canSync: listing && !midway && activeView !== commandView
     // The shell command running (see runShell), which vim waits for: {
     // line, filter, scratch }, or null.
     property var shellRun: null
@@ -499,6 +516,9 @@ ApplicationWindow {
         doc.watchFile(filePath);
         Qt.callLater(followCursor);
     }
+    onDiskChangedChanged: scheduleSync()
+    onCanSyncChanged: scheduleSync()
+    onSyncingChanged: scheduleSync()
     // K's box and the preview pane show what's shown now (see
     // followCursor).
     onActiveViewChanged: Qt.callLater(followCursor)
@@ -538,10 +558,15 @@ ApplicationWindow {
     // only if they're as long, and by System (V4's `===` hashes all of
     // both), and the hidden text only if they're the same.
     function isEdited() {
-        const u = unedited, users = usersText(), t = users.text;
-        if (!u || t.length !== u.text.length || !system.sameText(t, u.text))
+        return !unedited || editedSince(unedited);
+    }
+
+    // Whether the editor's text isn't what it was: `then`, as `unedited`.
+    function editedSince(then) {
+        const users = usersText(), t = users.text;
+        if (t.length !== then.text.length || !system.sameText(t, then.text))
             return true;
-        const h = users.hidden, was = u.hidden;
+        const h = users.hidden, was = then.hidden;
         return !!was && h !== was && (h.length !== was.length
             || h.some((e, i) => e.at !== was[i].at || e.icon !== was[i].icon || e.text !== was[i].text));
     }
@@ -985,6 +1010,11 @@ ApplicationWindow {
         // Vim's :set options, as one typed in a file left them: nothing of
         // the listing shown before is read now.
         const warning = moved ? koil.takeSettings() : "";
+        // Koil changed since what it reads for the listing shown before,
+        // which mustn't hold up this one's (a share whose server is gone).
+        stopSync();
+        if (moved)
+            syncAfter = 0;
         const r = JSON.parse(koil.render());
         if (listing && !keep && (!moved || r.path === location))
             keep = listingSpot();
@@ -1272,21 +1302,71 @@ ApplicationWindow {
     // Shows what changed on disk in the listing (see Koil.sync), keeping the
     // user's edits, as edits undo doesn't take back. Not while a file is
     // open (showListing comes back to it), nor while the listing can't
-    // change under the user: a dialog, a macro, typing in the path field,
-    // the command-line window, or Koil waiting for an apply, or for a
-    // share (see Koil.waiting).
+    // change under the user (see `canSync`): then once it can (see
+    // scheduleSync). Koil reads the disk while they go on, and an edit
+    // stops it (see stopSync).
     function syncListing() {
-        if (!diskChanged || !listing)
+        if (!diskChanged || !canSync)
             return;
-        // Not under :help either, as merging can switch to the listing.
-        if (boxOpen || askingConflicts || vim.running || activeView === pathView && vim.inserting
-                || activeView === commandView || koil.waiting) {
-            syncTimer.start();
+        diskChanged = false;
+        syncRead = false;
+        syncing = { text: editorView.textArea.latest.text, hidden: editorView.hidden, started: Date.now() };
+        if (koil.sync(syncing.text, JSON.stringify(syncing.hidden)))
+            syncDone();
+    }
+
+    // Has the listing sync (or show what was read for that) once it can,
+    // not in the middle of a key's command. Not while the disk is read
+    // already, and a pattern's walk takes a while, so it's read no more
+    // than a fifth of the time.
+    function scheduleSync() {
+        if (canSync && (syncRead || diskChanged && !syncing)) {
+            syncTimer.interval = syncRead ? 0 : Math.max(100, syncAfter - Date.now());
+            syncTimer.restart();
+        } else {
+            syncTimer.stop();
+        }
+    }
+
+    // Koil has read the disk (see syncListing).
+    function syncDone() {
+        if (!syncing || syncRead)
+            return;
+        const now = Date.now();
+        syncAfter = now + 4 * (now - syncing.started);
+        syncRead = true;
+        showSynced();
+    }
+
+    // The listing was edited (or is shown anew): what Koil reads (or read)
+    // for it is of no use, as it's how that one changes. It's read again
+    // once the edits stop for a moment.
+    function stopSync() {
+        if (syncing) {
+            koil.stopSync();
+            if (!syncRead)
+                syncAfter = Date.now() + 4 * (Date.now() - syncing.started);
+            syncing = null;
+            syncRead = false;
+            diskChanged = true;
+        }
+        scheduleSync();
+    }
+
+    // Shows what Koil read for syncListing, unless the listing or Koil
+    // changed since: then it's read again.
+    function showSynced() {
+        if (!syncRead || !canSync)
+            return;
+        const was = syncing;
+        syncing = null;
+        syncRead = false;
+        const synced = editedSince(was) ? "" : koil.takeSync();
+        if (!synced) {
+            diskChanged = true;
             return;
         }
-        diskChanged = false;
-        const started = Date.now();
-        const r = JSON.parse(koil.sync(editorView.textArea.text, JSON.stringify(editorView.hidden)));
+        const r = JSON.parse(synced);
         if (r.moved) {
             showListing(true, "");
         } else {
@@ -1312,8 +1392,6 @@ ApplicationWindow {
             vim.showError(r.message);
         else if (r.message)
             vim.showMessage(r.message);
-        // A pattern's can take a while: not more than a fifth of the time.
-        syncTimer.interval = Math.max(100, 4 * (Date.now() - started));
         askConflicts(r.questions);
     }
 
@@ -1369,14 +1447,12 @@ ApplicationWindow {
 
     // Sorts the listing again once every dir's size is counted (an update,
     // like gs), as it was sorted before they were (see sortedCounting),
-    // keeping the cursor on its line. Not while the listing can't change
-    // under the user (as syncListing), or they're halfway through
-    // something: typing, a selection, a command (it waits for those). Not
-    // if the update would do more than sort it, opening a path typed in the
-    // path field, or fail on the listing's errors: the next one sorts it.
+    // keeping the cursor on its line. Not while the user is halfway through
+    // something (it waits for that). Not if the update would do more than
+    // sort it, opening a path typed in the path field, or fail on the
+    // listing's errors: the next one sorts it.
     function sortCounted() {
-        if (boxOpen || askingConflicts || vim.running || vim.mode !== "normal" || vim.pendingKeys || vim.commandLine
-            || koil.waiting)
+        if (midway)
             return;
         // Those of the text as it is now.
         if (checkTimer.running)
@@ -4318,11 +4394,8 @@ ApplicationWindow {
         sortReverse: vim.sortReverse
         dirsFirst: vim.dirsFirst
 
-        onChangedOnDisk: {
-            root.diskChanged = true;
-            if (!syncTimer.running)
-                syncTimer.start();
-        }
+        onChangedOnDisk: root.diskChanged = true
+        onSynced: root.syncDone()
         onPreviewRead: (path, preview) => root.previewRead(path, preview)
         onChecked: problems => root.listingChecked(problems)
         onPathColored: (line, syntax) => {
@@ -4331,8 +4404,6 @@ ApplicationWindow {
         }
     }
 
-    // Syncs the listing a moment after something changed on disk (once for
-    // a burst of changes), and then not again for a while if it took long.
     // Shows what a command writes as it comes, once it ran a while (see
     // showLive).
     Timer {
@@ -4342,11 +4413,12 @@ ApplicationWindow {
         onTriggered: root.showLive()
     }
 
+    // Syncs the listing a moment after something changed on disk (once for
+    // a burst of changes; see scheduleSync).
     Timer {
         id: syncTimer
 
-        interval: 100
-        onTriggered: root.syncListing()
+        onTriggered: root.syncRead ? root.showSynced() : root.syncListing()
     }
 
     // Checks the file shown a moment after it changed on disk (once for a
@@ -4881,6 +4953,7 @@ ApplicationWindow {
         copyElsewhere: root.copySelected
         onEdited: {
             if (root.listing) {
+                root.stopSync();
                 checkTimer.restart();
                 Qt.callLater(root.updatePendingLines);
                 Qt.callLater(root.followCursor); // another entry can be on the line

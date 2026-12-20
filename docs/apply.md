@@ -198,35 +198,43 @@
   list, would be slow on a share, and the question after says.
 - **Waiting** (work.rs; `waitForWork` in native.cpp): an apply, an
   undo and a create (Enter on a copy, and the copies made before a
-  command or a file opens: a big folder's froze the window), always,
-  what's unpacked of a zip (see Zips), and what reads a share's folder
-  (`reads_remote`: `remote::is_network` of the open dir, the location
-  asked for, or a dir changed in another listing, `on_share`: `update`,
-  `open`, `sync`, `take_settings`, `render`, `complete`, `file_at`,
-  `target_on_line`, `create_steps`, `copies_of`; mounting, see Shares)
+  command or a file opens: a big folder's froze the window), what's
+  unpacked of a zip (see Zips), what reads the listing from disk (`open`,
+  `update`, `take_settings`, `discard`: `reading`), and what else asks a
+  share's folder (`reads_remote`: `remote::is_network` of the open dir,
+  the location asked for, or a dir changed in another listing,
+  `on_share`: `render`, `complete`, `file_at`, `target_on_line`,
+  `create_steps`, `copies_of`; mounting, see Shares)
   run on a thread of their own (`with_koil`: on a clone of koil-core's
   Koil, which then takes its place; `ask_koil`, what changes nothing of
   it; `in_work`), as a share whose server is gone has
   `readdir` wait 2 minutes, and a big apply (a move across volumes, a
-  copy) took long anywhere, Koil frozen meanwhile. Qt's thread first
+  copy) or a pattern's walk (a slow disk's, a million files') took long
+  anywhere, Koil frozen meanwhile. (A sync runs on one too, but nothing
+  waits for it: see Changes on disk.) Qt's thread first
   waits 50 ms (`BLOCKS_FOR`), as it would have anyway: most work is done
-  by then, and nothing else runs meanwhile. Then it waits in a nested
+  by then, and nothing else runs meanwhile. Reading this computer's disks,
+  it waits half a second (`READS_FOR`): the walk of a home dir takes
+  0.3 to 0.4 s, and what's typed right after Enter would be dropped
+  by what comes next, where now it comes in once the listing is there.
+  Then it waits in a nested
   `QEventLoop`, so the window draws: `Koil.waiting` ("Applying",
   "Reading", "Undoing", "Copying", "Creating", "Unpacking", "Connecting")
   shows in the status line, where
   the position is ("Reading… (Esc to stop)" if `stoppable`), and a
   `WaitFilter` on the app drops the user's input (keys, clicks, the
   wheel, drops; a window's Close is refused, so quitting is too), but
-  Esc, which stops waiting for a read: `work::run` gives None, the read
-  goes on, what it gives is dropped, and Koil is as it was ("Stopped
-  waiting"); but `render` then shows the listing without what it asks the
+  Esc, which stops waiting for a read: `work::run` gives None, what the
+  read gives is dropped, and Koil is as it was ("Stopped waiting"); a walk
+  ends there too (koil-core's `Koil::until`), but what waits for a server
+  goes on; and `render` then shows the listing without what it asks the
   disk for (`listing::render_read`: where links point, which files can be
   run), as koil has read it by then. An apply, an undo or a create can't be
   stopped: it changes the disk, and
   its history must be kept (if the app quits meanwhile, it still waits).
   The work's thread can't reach the loop, which polls it every 10 ms.
-  Qt's timers and signals do run in the loop: `syncListing`,
-  `sortCounted`, `checkFile` and `checkTimer` hold back while
+  Qt's timers and signals do run in the loop: `syncListing` and
+  `sortCounted` (`midway`), `checkFile` and `checkTimer` hold back while
   `koil.waiting`, and the
   calls that would change koil-core's Koil (which the work's clone will
   replace) do nothing then, but say "Still applying" (`busy`): what's
@@ -260,12 +268,41 @@
   what its name shows syncs. Then it
   queues `changedOnDisk` once per burst (`queued`). `syncTimer` then syncs
   (`syncListing`) 100 ms later, and not again for four times as long as
-  the last sync took (a pattern's walk can be slow); not while a file is
-  open (`showListing` syncs when the listing is back), nor while a dialog
-  is open or questions are being asked, a macro runs, the user types
-  in the path field or the command-line window is open, or Koil waits
-  (see Waiting; it polls until then). A
-  share's dirs are watched another way on macOS (see Shares). `listing::sync` parses the
+  the last sync took (a pattern's walk can be slow; `scheduleSync`); not
+  while a file is open (`showListing` syncs when the listing is back), nor
+  the command-line window, nor while the user is halfway through something
+  (`midway`, as `canSync` says; it goes on once they aren't). A
+  share's dirs are watched another way on macOS (see Shares).
+  - *In the background*: `Koil.sync` reads on a thread, in a clone of
+    koil-core's Koil (`Current::copy_to_read`), and Qt's waits for it for
+    10 ms only (`SYNC_BLOCKS_FOR`: most dirs are read by then); else
+    `synced` says it's done. The user goes on meanwhile, where waiting as
+    for an Enter (see Waiting) would drop what they type, and nobody
+    asked for it. With a pattern over 300,000 files open, a window with
+    files coming and going in it froze for 0.15 s of every 0.75 s; now it
+    misses a frame. `showSynced` then takes it (`Koil.takeSync`: the clone
+    takes Koil's place) and merges it, if neither the listing nor Koil
+    changed since: an edit stops the reading (`stopSync`,
+    `Koil::until`), as it's how the listing it was given changes, and so
+    does any change of Koil (`Current`'s `DerefMut`, so none can be
+    missed). Then it's read again, once the edits stop for a moment:
+    someone who keeps editing sees what changed when they pause. One
+    that's read while the user is halfway through something is kept until
+    they aren't, unless they edit.
+  - *While the user is halfway through something* (`midway`), the listing
+    stays as it is: while they type (insert and replace mode, also in the
+    path field), select, or are in the middle of a command (`d`, `:`, a
+    `:s` that asks), a macro runs, a box is open or questions are asked,
+    or Koil waits. It synced while they typed before, around the cursor,
+    but a name half typed could be a new file's (a line `no` on its way to
+    `notes` became the entry of a `no` that came, which applying would
+    then rename), and a question that came up (the file being renamed is
+    gone) took the next key for its answer, `y` to delete among them. In a
+    selection, an entry that came was deleted with it by `d`. A command's
+    second key (`yy`) could answer too. The line typed is then merged as
+    any edit, right after Esc: kept, or asked about.
+
+  `listing::sync` parses the
   buffer as the user has it (errors and all), gives it to `Koil::sync`,
   and turns its entry edits into text edits (`merge`): a line changes or
   goes for its entry, and a new one goes where `render` would put it among

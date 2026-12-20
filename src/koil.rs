@@ -1,9 +1,10 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::ops::{Deref, DerefMut};
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 
 use cxx_qt::{CxxQtThread, CxxQtType, Threading};
 use cxx_qt_lib::{QString, QStringList};
@@ -27,7 +28,7 @@ use crate::pasted::Pasted;
 use crate::preview;
 use crate::recent::{self, Recent};
 use crate::sizes::{Measure, SizeOf, Sizes};
-use crate::work::{self, Newest};
+use crate::work::{self, BLOCKS_FOR, Newest};
 use crate::{cloud, remote, shell, web};
 
 /// Koil itself (koil-core): the dir or pattern that's open, the changes
@@ -67,6 +68,11 @@ pub mod qobject {
         #[qsignal]
         fn changed_on_disk(self: Pin<&mut Koil>);
 
+        /// Emitted when the last `sync` is done, if it wasn't at once, on
+        /// the GUI thread.
+        #[qsignal]
+        fn synced(self: Pin<&mut Koil>);
+
         /// The problems of the listing given to `check` last, which that
         /// couldn't give at once, as it gives them, on the GUI thread.
         #[qsignal]
@@ -90,11 +96,26 @@ pub mod qobject {
         #[qinvokable]
         fn watch(self: Pin<&mut Koil>);
 
-        /// Reads what's open from disk again, to follow what changed there,
-        /// and returns how the listing `text` (with `hidden`), as the user
-        /// has it now, changes to show it, as `listing::Synced`.
+        /// Reads what's open from disk again, to follow what changed there
+        /// in the listing `text` (with `hidden`), as the user has it now,
+        /// while they go on (on a thread; `work::run` would drop what they
+        /// type). True if that's done at once, else `synced` is emitted
+        /// once it is: then `take_sync` gives it. The last one, if it isn't
+        /// done yet, is stopped.
         #[qinvokable]
-        fn sync(self: Pin<&mut Koil>, text: &QString, hidden: &QString) -> QString;
+        fn sync(self: Pin<&mut Koil>, text: &QString, hidden: &QString) -> bool;
+
+        /// Takes what the last `sync` read as what Koil shows, and returns
+        /// how the listing it was given changes to show it, as
+        /// `listing::Synced`: only if that's still what the listing is. ""
+        /// if Koil changed since `sync`, which must then read it again.
+        #[qinvokable]
+        fn take_sync(self: Pin<&mut Koil>) -> QString;
+
+        /// Stops what the last `sync` reads, as the listing it was given
+        /// changed: it's read for nothing.
+        #[qinvokable]
+        fn stop_sync(self: Pin<&mut Koil>);
 
         /// Takes the other way in `conflicts` (a `listing::Question`'s, as
         /// JSON), and returns how the listing `text` (with `hidden`) changes
@@ -469,7 +490,14 @@ pub struct KoilRust {
     dirs_first: bool,
     waiting: QString,
     stoppable: bool,
-    koil: koil_core::Koil,
+    koil: Current,
+    /// Runs the syncs (see `sync`), one at a time, those of a share apart
+    /// (by where it's mounted), as its server may not answer. How many were
+    /// asked for, as only the last one counts, and what it gave, until it's
+    /// taken: Koil as it read it, and how the listing changes.
+    syncs: Newest<Option<PathBuf>, 1>,
+    sync_count: u64,
+    sync: Option<(koil_core::Koil, listing::Synced)>,
     /// What `actions` showed, which `apply` picks from: what the user saw,
     /// so a change they didn't see is never applied.
     shown: Vec<Action>,
@@ -514,12 +542,63 @@ pub struct KoilRust {
     pasted: Pasted,
 }
 
+/// koil-core's Koil as it is now, while a copy of it may be reading the disk
+/// again, to take its place (see `sync`). Changing it stops that, as the
+/// copy hasn't the change.
+#[derive(Default)]
+struct Current {
+    koil: koil_core::Koil,
+    /// What stops the copy's reading, while there's one that can take its
+    /// place.
+    reading: Option<Arc<AtomicBool>>,
+}
+
+impl Current {
+    /// A copy to read again, and what stops that, in place of the last one.
+    fn copy_to_read(&mut self) -> (koil_core::Koil, Arc<AtomicBool>) {
+        self.stop_reading();
+        let stop = self.reading.insert(Arc::default());
+        (self.koil.clone(), Arc::clone(stop))
+    }
+
+    fn stop_reading(&mut self) {
+        if let Some(stop) = self.reading.take() {
+            stop.store(true, Ordering::Relaxed);
+        }
+    }
+
+    /// Whether the last copy can take its place: nothing changed since.
+    fn is_as_copied(&self) -> bool {
+        self.reading.is_some()
+    }
+}
+
+impl Deref for Current {
+    type Target = koil_core::Koil;
+
+    fn deref(&self) -> &koil_core::Koil {
+        &self.koil
+    }
+}
+
+impl DerefMut for Current {
+    fn deref_mut(&mut self) -> &mut koil_core::Koil {
+        self.stop_reading();
+        &mut self.koil
+    }
+}
+
 /// What's asked of the disk as the user types (see `KoilRust::typed`).
 #[derive(Clone, PartialEq, Eq, Hash)]
 enum Typed {
     Problems,
     Path,
 }
+
+/// How long `sync` waits for what it reads, as Qt's thread does, without
+/// drawing: most dirs are read by then, so the listing is right at once, and
+/// for the others the window misses no more than a frame.
+const SYNC_BLOCKS_FOR: Duration = Duration::from_millis(10);
 
 /// How many previews are read at once, at most, on this computer's disks,
 /// and on each share: more than one, as a read that's stopped can still take
@@ -903,14 +982,14 @@ fn picked_steps(
 const STOPPED: &str = "Stopped waiting";
 
 impl qobject::Koil {
-    /// Runs `job` on a thread of its own (see `work::run`), while `waiting`
-    /// says what for, and Esc stops waiting if `stoppable`; then it's None.
-    /// None too if the job panicked. Called while it waits already (a
-    /// signal's), it runs `job` itself.
+    /// Runs `job` on a thread of its own (see `work::run`, also for
+    /// `moment`), while `waiting` says what for, and Esc stops waiting if
+    /// `stoppable`; then it's None. None too if the job panicked. Called
+    /// while it waits already (a signal's), it runs `job` itself.
     fn in_work<T: Send + 'static>(
         mut self: Pin<&mut Self>,
         waiting: &str,
-        stoppable: bool,
+        (moment, stoppable): (Duration, bool),
         job: impl FnOnce() -> T + Send + 'static,
     ) -> Option<T> {
         if !self.waiting.is_empty() {
@@ -918,32 +997,55 @@ impl qobject::Koil {
         }
         self.as_mut().set_stoppable(stoppable);
         self.as_mut().set_waiting(QString::from(waiting));
-        let done = work::run(stoppable, job);
+        let done = work::run(moment, stoppable, job);
         self.as_mut().set_waiting(QString::default());
         done
     }
 
-    /// Runs `job` with Koil (and the sizes kept): on a clone of it, on a
-    /// thread of its own, if `slow` (see `in_work`), after which Koil is
-    /// what the job left; None if it didn't end, and Koil is as it was.
+    /// Runs `job` with a copy of Koil (and the sizes kept), on a thread of
+    /// its own (see `in_work`), which then takes Koil's place, as the job
+    /// left it; None if it didn't end, and Koil is as it was.
     fn with_koil<T: Send + 'static>(
         mut self: Pin<&mut Self>,
         waiting: &str,
-        (slow, stoppable): (bool, bool),
+        (moment, stoppable): (Duration, bool),
         job: impl FnOnce(&mut koil_core::Koil, &Sizes) -> T + Send + 'static,
     ) -> Option<T> {
-        if !slow {
-            let mut rust = self.rust_mut();
-            let rust = &mut *rust;
-            return Some(job(&mut rust.koil, &rust.sizes));
-        }
+        // A sync would only be in its way.
+        self.as_mut().rust_mut().koil.stop_reading();
         let (mut koil, sizes) = (self.koil.clone(), self.sizes.clone());
-        let (koil, result) = self.as_mut().in_work(waiting, stoppable, move || {
-            let result = job(&mut koil, &sizes);
-            (koil, result)
-        })?;
-        self.rust_mut().koil = koil;
+        let (koil, result) = self
+            .as_mut()
+            .in_work(waiting, (moment, stoppable), move || {
+                let result = job(&mut koil, &sizes);
+                (koil, result)
+            })?;
+        *self.rust_mut().koil = koil;
         Some(result)
+    }
+
+    /// Runs `job`, which has Koil read the disk, as `with_koil` does, until
+    /// Esc, which stops the reading too (a pattern's walk can take long on
+    /// any disk). It waits for a share (`remote`, see `reads_remote`)
+    /// without drawing only as long as for anything.
+    fn reading<T: Send + 'static>(
+        self: Pin<&mut Self>,
+        remote: bool,
+        job: impl FnOnce(&mut koil_core::Koil) -> T + Send + 'static,
+    ) -> Option<T> {
+        let moment = match remote {
+            true => BLOCKS_FOR,
+            false => work::READS_FOR,
+        };
+        let stop = Arc::new(AtomicBool::new(false));
+        let stopped = Arc::clone(&stop);
+        let read = self.with_koil("Reading", (moment, true), move |koil, _| {
+            koil.until(stopped, job)
+        });
+        if read.is_none() {
+            stop.store(true, Ordering::Relaxed);
+        }
+        read
     }
 
     /// Runs `job` with Koil (and the sizes kept), which it changes nothing
@@ -958,7 +1060,7 @@ impl qobject::Koil {
             return Some(job(&self.koil, &self.sizes));
         }
         let (koil, sizes) = (self.koil.clone(), self.sizes.clone());
-        self.in_work("Reading", true, move || job(&koil, &sizes))
+        self.in_work("Reading", (BLOCKS_FOR, true), move || job(&koil, &sizes))
     }
 
     fn watch(self: Pin<&mut Self>) {
@@ -986,22 +1088,54 @@ impl qobject::Koil {
         }
     }
 
-    fn sync(mut self: Pin<&mut Self>, text: &QString, hidden: &QString) -> QString {
-        if let Some(busy) = self.busy() {
-            return to_json(&listing::sync_failed(&self.koil, busy));
-        }
+    fn sync(mut self: Pin<&mut Self>, text: &QString, hidden: &QString) -> bool {
         let (text, hidden) = (text.to_string(), read_hidden(hidden));
-        let (measure, slow) = (self.measure(), self.reads_remote(&[]));
-        let synced = self
-            .as_mut()
-            .with_koil("Reading", (slow, true), move |koil, sizes| {
-                listing::sync(koil, &sizes.known(measure), &text, &hidden)
-            });
-        let mut rust = self.rust_mut();
+        let (measure, thread) = (self.measure(), self.qt_thread());
+        let share = remote::share_of(self.koil.current_dir());
+        let mut rust = self.as_mut().rust_mut();
         let rust = &mut *rust;
-        let Some(mut synced) = synced else {
-            return to_json(&listing::sync_failed(&rust.koil, STOPPED.to_string()));
+        rust.sync_count += 1;
+        rust.sync = None;
+        let this = rust.sync_count;
+        let ((mut koil, stop), sizes) = (rust.koil.copy_to_read(), rust.sizes.clone());
+        let job = move || {
+            let sizes = sizes.known(measure);
+            let synced = koil.until(stop, |koil| listing::sync(koil, &sizes, &text, &hidden));
+            (koil, synced)
         };
+        // Without threads, on the web.
+        if cfg!(target_os = "emscripten") {
+            rust.sync = Some(job());
+            return true;
+        }
+        let give = move |synced| {
+            let _ = thread.queue(move |mut koil| {
+                if koil.sync_count == this {
+                    koil.as_mut().rust_mut().sync = Some(synced);
+                    koil.synced();
+                }
+            });
+        };
+        rust.sync = (rust.syncs).run_for(SYNC_BLOCKS_FOR, share, job, give);
+        rust.sync.is_some()
+    }
+
+    fn stop_sync(mut self: Pin<&mut Self>) {
+        let mut rust = self.as_mut().rust_mut();
+        rust.koil.stop_reading();
+        rust.sync = None;
+    }
+
+    fn take_sync(mut self: Pin<&mut Self>) -> QString {
+        let mut rust = self.as_mut().rust_mut();
+        let rust = &mut *rust;
+        let Some((koil, mut synced)) = rust.sync.take() else {
+            return QString::default();
+        };
+        if !rust.koil.is_as_copied() || !rust.waiting.is_empty() {
+            return QString::default();
+        }
+        *rust.koil = koil;
         // Moved, the listing is rendered again.
         if !synced.failed && !synced.moved {
             rust.count_sizes(&mut synced.notes);
@@ -1042,14 +1176,12 @@ impl qobject::Koil {
             return outcome(Err(busy));
         }
         let (settings, location) = (self.settings(), location.to_string());
-        let slow = self.reads_remote(&[&location]);
-        let opened = self
-            .as_mut()
-            .with_koil("Reading", (slow, true), move |koil, _| {
-                (koil.open_with(location, settings))
-                    .map(|()| listing::not_searched(koil))
-                    .map_err(|e| listing::describe_open(&e))
-            });
+        let remote = self.reads_remote(&[&location]);
+        let opened = self.as_mut().reading(remote, move |koil| {
+            (koil.open_with(location, settings))
+                .map(|()| listing::not_searched(koil))
+                .map_err(|e| listing::describe_open(&e))
+        });
         outcome(opened.unwrap_or_else(|| Err(STOPPED.to_string())))
     }
 
@@ -1061,12 +1193,8 @@ impl qobject::Koil {
         if &settings == self.koil.settings() {
             return QString::default();
         }
-        let slow = self.reads_remote(&[]);
-        let message = self
-            .as_mut()
-            .with_koil("Reading", (slow, true), move |koil, _| {
-                take_settings(koil, settings)
-            });
+        let remote = self.reads_remote(&[]);
+        let message = (self.as_mut()).reading(remote, move |koil| take_settings(koil, settings));
         QString::from(message.unwrap_or_else(|| STOPPED.to_string()).as_str())
     }
 
@@ -1112,7 +1240,7 @@ impl qobject::Koil {
         let give = move |spans| {
             let _ = thread.queue(move |koil| koil.path_colored(line, to_json(&spans)));
         };
-        let spans = (self.typed).run_for(work::BLOCKS_FOR, Typed::Path, job, give);
+        let spans = (self.typed).run_for(BLOCKS_FOR, Typed::Path, job, give);
         spans.map_or(QString::default(), |spans| to_json(&spans))
     }
 
@@ -1167,7 +1295,7 @@ impl qobject::Koil {
                 }
             });
         };
-        let problems = (self.typed).run_for(work::BLOCKS_FOR, Typed::Problems, job, give);
+        let problems = (self.typed).run_for(BLOCKS_FOR, Typed::Problems, job, give);
         problems.map_or(QString::default(), |problems| to_json(&problems))
     }
 
@@ -1188,17 +1316,13 @@ impl qobject::Koil {
         let settings = self.settings();
         let (path, text, open) = (path.to_string(), text.to_string(), open.to_string());
         let mut hidden = read_hidden(hidden);
-        let slow = self.reads_remote(&[path.trim(), &open]);
+        let remote = self.reads_remote(&[path.trim(), &open]);
         let update = move |koil: &mut _, text: &str, hidden: &[Hidden]| {
             let open = (!open.is_empty()).then_some(open.as_str());
             listing::update(koil, &path, text, hidden, &settings, open)
         };
         if !hidden.iter().any(|h| h.text.starts_with(listing::IN_ZIP)) {
-            let updated = self
-                .as_mut()
-                .with_koil("Reading", (slow, true), move |koil, _| {
-                    update(koil, &text, &hidden)
-                });
+            let updated = (self.as_mut()).reading(remote, move |koil| update(koil, &text, &hidden));
             return to_json(&updated.unwrap_or_else(|| failed(STOPPED.to_string())));
         }
         // Entries pasted from a zip are unpacked first, however big.
@@ -1209,7 +1333,7 @@ impl qobject::Koil {
         let stop = unpacking.stop.clone();
         let updated = self
             .as_mut()
-            .with_koil("Unpacking", (true, true), move |koil, _| {
+            .with_koil("Unpacking", (BLOCKS_FOR, true), move |koil, _| {
                 let updated = match unpacking.give_ids(koil, &text, &mut hidden) {
                     Ok(()) => update(koil, &text, &hidden),
                     Err(problem) => listing::Updated {
@@ -1305,9 +1429,11 @@ impl qobject::Koil {
         let places: Vec<String> = places.iter().map(ToString::to_string).collect();
         let stop = Arc::new(AtomicBool::new(false));
         let stopped = Arc::clone(&stop);
-        let paths = self.as_mut().in_work("Unpacking", true, move || {
-            archive::unpack(&path, &places, &into, &stopped)
-        });
+        let paths = self
+            .as_mut()
+            .in_work("Unpacking", (BLOCKS_FOR, true), move || {
+                archive::unpack(&path, &places, &into, &stopped)
+            });
         unpacked(paths.unwrap_or_else(|| {
             // Not only the wait: it would go on filling the disk.
             stop.store(true, Ordering::Relaxed);
@@ -1467,7 +1593,7 @@ impl qobject::Koil {
         let picked = actions.clone();
         let applied = self
             .as_mut()
-            .with_koil("Applying", (true, false), move |koil, _| {
+            .with_koil("Applying", (BLOCKS_FOR, false), move |koil, _| {
                 let lost: Vec<Option<PathBuf>> = (picked.iter())
                     .map(|action| Some(action.deletes_for_good()?.to_path_buf()))
                     .collect();
@@ -1526,13 +1652,14 @@ impl qobject::Koil {
         if let Some(busy) = self.busy() {
             return outcome(Err(busy));
         }
-        let mut this = self.rust_mut();
-        let actions: Vec<Action> = pick(&this.shown, picked);
-        let discarded = this.koil.discard_only(&actions);
-        outcome(
-            (discarded.map(|report| report_message(report, "discarded")))
-                .map_err(|e| format!("Can't read the listing again: {e}")),
-        )
+        let actions: Vec<Action> = pick(&self.shown, picked);
+        let remote = self.reads_remote(&[]);
+        let discarded = self.reading(remote, move |koil| {
+            (koil.discard_only(&actions))
+                .map(|report| report_message(report, "discarded"))
+                .map_err(|e| format!("Can't read the listing again: {e}"))
+        });
+        outcome(discarded.unwrap_or_else(|| Err(STOPPED.to_string())))
     }
 
     fn create_steps(self: Pin<&mut Self>, paths: &QString) -> QString {
@@ -1552,7 +1679,7 @@ impl qobject::Koil {
         let making = paths.clone();
         let created = self
             .as_mut()
-            .with_koil(waiting, (true, false), move |koil, _| {
+            .with_koil(waiting, (BLOCKS_FOR, false), move |koil, _| {
                 listing::create_now(koil, &making)
             });
         let created = created.unwrap_or_else(|| Err(format!("{waiting} failed")));
@@ -1618,7 +1745,7 @@ impl qobject::Koil {
         let picked = steps.clone();
         let undone = self
             .as_mut()
-            .with_koil("Undoing", (true, false), move |koil, _| {
+            .with_koil("Undoing", (BLOCKS_FOR, false), move |koil, _| {
                 let steps = picked.iter().flat_map(|(applied, steps)| {
                     steps.iter().filter_map(|&k| applied.steps.get(k))
                 });
@@ -1673,7 +1800,7 @@ impl qobject::Koil {
         let picked = applied.clone();
         let undone = self
             .as_mut()
-            .with_koil("Undoing", (true, false), move |koil, _| {
+            .with_koil("Undoing", (BLOCKS_FOR, false), move |koil, _| {
                 let Some(applied) = picked else {
                     return Ok(Err(KoilError::NothingToUndo));
                 };
@@ -1768,7 +1895,9 @@ impl qobject::Koil {
         }
         let path = self
             .as_mut()
-            .in_work("Connecting", true, move || remote::share_path(&location));
+            .in_work("Connecting", (BLOCKS_FOR, true), move || {
+                remote::share_path(&location)
+            });
         match path.flatten() {
             Some(Ok(path)) => found(
                 &koil_core::with_slashes(&path).to_string_lossy(),
@@ -1866,6 +1995,34 @@ mod tests {
     use notify::event::{DataChange, MetadataKind};
 
     use super::*;
+
+    /// What's read in a copy takes Koil's place only if it didn't change
+    /// since: any change stops it, and so does another copy.
+    #[test]
+    fn changes_stop_the_copy() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut current = Current::default();
+        let stopped = |stop: &Arc<AtomicBool>| stop.load(Ordering::Relaxed);
+        assert!(!current.is_as_copied());
+        let (mut copy, stop) = current.copy_to_read();
+        copy.open(dir.path()).unwrap();
+        // looking at it changes nothing
+        assert!(!current.has_changes());
+        assert!(current.is_as_copied() && !stopped(&stop));
+        *current = copy;
+        assert!(!current.is_as_copied());
+
+        let (_, stop) = current.copy_to_read();
+        current.refresh().unwrap();
+        assert!(!current.is_as_copied() && stopped(&stop));
+
+        let (_, first) = current.copy_to_read();
+        let (_, second) = current.copy_to_read();
+        assert!(stopped(&first) && !stopped(&second));
+        assert!(current.is_as_copied());
+        current.stop_reading();
+        assert!(!current.is_as_copied() && stopped(&second));
+    }
 
     /// A chmod that makes a file listed one that can be run, or one that
     /// can't any more, matters, though it comes as a change of metadata, as

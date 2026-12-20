@@ -1144,17 +1144,6 @@ pub fn sync(koil: &mut Koil, sizes: &dyn SizeOf, text: &str, hidden: &[Hidden]) 
     }
 }
 
-/// A [`sync`] that read nothing, as `message` says why: Koil was busy, or
-/// the user stopped waiting for it.
-pub fn sync_failed(koil: &Koil, message: String) -> Synced {
-    Synced {
-        path: show_location(koil),
-        message,
-        failed: true,
-        ..Synced::default()
-    }
-}
-
 /// Takes the other way in `conflicts` (a [`Question`]'s, which the user
 /// said yes to), and returns how the listing `text` (with `hidden`) changes
 /// for it.
