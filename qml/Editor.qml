@@ -73,6 +73,11 @@ Item {
     property var infos: ({})
     property var busyInfos: ({})
     property int infoDots: 3
+    // In a listing of what words found (Koil's find), what's highlighted of
+    // the names in view, as a search's matches are: a function of their
+    // names (each line's, without its prefix) that gives a list of [start,
+    // end] in each, or null for none.
+    property var markFound: null
     // Where the entries that are symlinks point, by the text their icons
     // hide, as { target, broken } (see listing::LinkTarget): shown after
     // the line's note, if it has one, in the links' color (an error's if
@@ -1588,6 +1593,58 @@ Item {
                         text: modelData.text
                         font: modelData.underline ? longText.underlined : editor.font
                         color: modelData.color || editor.color
+                        textFormat: Text.PlainText
+                    }
+                }
+            }
+
+            // What words found (see markFound) are in each name in view,
+            // underlined in a color of their own, as a list's search shows
+            // what it matched (see ConfirmDialog), under the search's
+            // matches.
+            Layer {
+                id: foundMarks
+
+                readonly property font underlined: Qt.font({
+                    family: editor.font.family,
+                    pixelSize: editor.font.pixelSize,
+                    underline: true
+                })
+
+                inputs: [view.markFound, view.layout, view.viewport]
+                compute: () => {
+                    if (!view.markFound)
+                        return [];
+                    const t = editor.latest.text, v = view.visibleLines(), starts = [], names = [];
+                    for (let ls = Txt.lineToPos(t, v.top + 1), n = v.top; ls < t.length && n <= v.bottom; n++) {
+                        const le = Txt.lineEnd(t, ls), name = ls + view.vim.prefixLength(t, ls, () => false);
+                        starts.push(name);
+                        names.push(t.slice(name, le));
+                        ls = le + 1;
+                    }
+                    const marks = names.length ? view.markFound(names) : [];
+                    const list = [];
+                    marks.forEach((spans, i) => {
+                        for (const [start, end] of spans) {
+                            for (const r of view.rowSpans(starts[i] + start, starts[i] + end))
+                                list.push(r);
+                        }
+                    });
+                    return list;
+                }
+
+                // The text again, over the text's own, in the mark's color.
+                Repeater {
+                    model: foundMarks.model
+
+                    Text {
+                        required property var modelData
+
+                        x: modelData.rect.x
+                        y: modelData.rect.y + view.textBaseline - baselineOffset
+                        text: editor.getText(modelData.start, modelData.end)
+                        font: foundMarks.underlined
+                        color: view.theme.matchMark
                         textFormat: Text.PlainText
                     }
                 }

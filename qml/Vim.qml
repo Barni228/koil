@@ -132,6 +132,17 @@ QtObject {
     // of `sorts`, see SortBy in koil-core), and whether the other way round.
     property string sort: "name"
     property bool sortReverse: false
+    // Whether the listing is what words find (Koil's find), which is sorted
+    // apart, the best first unless :set sort and sortreverse say otherwise
+    // there: these are then theirs.
+    property bool finds: false
+    property string findSort: "match"
+    property bool findSortReverse: false
+    // :set findskip: the names find leaves out, with what's in them,
+    // between commas (Settings::find_skip in koil-core). Saved in Settings,
+    // which defaultFindSkip is.
+    property string findSkip: ""
+    property string defaultFindSkip: ""
     // :set dirsfirst: the listing's dirs before its files, else sorted with
     // them (Sort::dirs_first in koil-core). Saved in Settings, which
     // defaultDirsFirst is.
@@ -221,6 +232,9 @@ QtObject {
     // becomes a space, and Enter while typing leaves insert mode, then does
     // what it does in normal mode.
     property bool singleLine: false
+    // So does Tab there (while Koil's path field has words to find), where
+    // it would type or complete.
+    property bool tabIsKey: false
     // The kind (":", "/" or "?") of the command-line window while vim edits
     // it (Koil's, see Command-line window), else "": each line of it a
     // command line of that kind, where Enter runs the one the cursor is
@@ -936,7 +950,8 @@ QtObject {
     function runKey(tok, event) {
         // Shift+Enter is Enter, except as a motion: then it's vim's Enter
         // where Koil's does something else (see commandKeys). In one line,
-        // Enter and Shift+Enter while typing are normal mode's (Koil's).
+        // Enter and Shift+Enter while typing are normal mode's (Koil's),
+        // and so can Tab be (tabIsKey).
         if (tok === "<S-CR>" && (commandLine !== "" || inserting && !singleLine))
             tok = "<CR>";
         tok = unshifted(tok);
@@ -954,7 +969,7 @@ QtObject {
             return true;
         if (commandWindow && commandWindowKey(tok))
             return true;
-        if (singleLine && inserting && (tok === "<CR>" || tok === "<S-CR>")) {
+        if (singleLine && inserting && (tok === "<CR>" || tok === "<S-CR>" || tabIsKey && tok === "<Tab>")) {
             leaveInsert();
             // After the insert's repeat, if it goes on (see Runs).
             if (task)
@@ -1251,6 +1266,17 @@ QtObject {
             toNormal();
             for (const t of tokens)
                 feed(t);
+        });
+    }
+
+    // Types at the text's end, as A on its last line: for a command of
+    // Koil's that gives vim something to type in (Space f), whose own keys
+    // may be a macro's, which goes on typing there. `.` doesn't repeat it.
+    function typeAtEnd() {
+        batched(() => {
+            startInsert(1, bufferText().length, null);
+            if (insertSession)
+                insertSession.dot = null;
         });
     }
 
@@ -7987,6 +8013,10 @@ QtObject {
             // best that has them, as zoxide's z (see main.qml's
             // recentFolders).
             { names: /^z$/, full: ["z"], keys: " j", takesArg: true, run: (arg, name) => commandKey(" j", name, arg) },
+            // :find is Space f, and :find words lists what they find at
+            // once (see main.qml's startFind).
+            { names: /^fin(?:d)?$/, full: ["find"], keys: " f", takesArg: true,
+                run: (arg, name) => commandKey(" f", name, arg) },
             // And K, :info.
             { names: /^inf(?:o)?$/, full: ["info"], keys: "K", run: (arg, name) => commandKey("K", name) },
             // And Space p, :preview, the preview pane.
@@ -9328,7 +9358,8 @@ QtObject {
     // (gvim has guifont); its short name is vim's for fsync, which Koil
     // hasn't. guifont is only the family (gvim's also takes a size, like
     // Menlo:h14), and shell only the program (vim's can have arguments).
-    // hidden, gitignore, regex, sort, sortreverse, dirsfirst, autosave,
+    // hidden, gitignore, regex, sort, sortreverse, dirsfirst, findskip
+    // (names between commas, as vim's wildignore), autosave,
     // autopairs (as the plugins for vim are called), visualwhitespace,
     // spellcode, spellnames,
     // theme, confirm, shellenv, previewer and previewwidth (as vim's previewheight is its preview window's) are Koil's (vim's hidden
@@ -9354,9 +9385,11 @@ QtObject {
         { name: "hidden", short: "hid", property: "showHidden", default: false },
         { name: "gitignore", short: "ignore", property: "gitignore", default: false },
         { name: "regex", short: "re", property: "regex", default: false },
-        { name: "sort", property: "sort", default: "name", values: sorts },
-        { name: "sortreverse", short: "sr", property: "sortReverse", default: false },
+        { name: "sort", property: finds ? "findSort" : "sort", default: finds ? "match" : "name",
+            values: finds ? ["match"].concat(sorts) : sorts },
+        { name: "sortreverse", short: "sr", property: finds ? "findSortReverse" : "sortReverse", default: false },
         { name: "dirsfirst", short: "df", property: "dirsFirst", default: defaultDirsFirst },
+        { name: "findskip", property: "findSkip", default: defaultFindSkip },
         { name: "autosave", short: "as", property: "autoSave", default: defaultAutoSave },
         { name: "autopairs", short: "ap", property: "autoPairs", default: defaultAutoPairs },
         { name: "autoindent", short: "ai", property: "autoIndent", default: defaultAutoIndent },
@@ -9445,7 +9478,7 @@ QtObject {
                 }
                 change(o, value);
             } else if (isString && o.property !== "fontFamily") {
-                // The shell, or the dir Koil starts in.
+                // The shell, the names find skips, or the dir Koil starts in.
                 change(o, m[5].replace(/\\([\\ ])/g, "$1") || defaultOf(o));
             } else if (isString) {
                 const value = m[5].replace(/\\([\\ ])/g, "$1");

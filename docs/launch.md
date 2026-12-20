@@ -56,7 +56,10 @@
   in the run, and what `_` shows is shown before its key is done
   (`keyCommand` goes through `outside`), so `-c 'norm _ihi'` types in the
   scratchpad, however long the listing took to show. They
-  run after the file can't be read too, over its dir's listing. clap has no `+` options and fills
+  run after the file can't be read too, over its dir's listing. `-f`
+  (`--find`, `Args::find`) is `:find` with its words, first of them
+  (`Args::start`), as words to find aren't part of a path (see Finding),
+  so not with `-r`, `-s` nor `-p`, which list no dir to find them in. clap has no `+` options and fills
   positionals in order, so `[PATH]`, `[+N]` and a hidden `more` only
   collect them, and `parse` tells `-`, `+N` and the path apart by what
   they are; after `--` they're all paths (`escaped`, a `last`

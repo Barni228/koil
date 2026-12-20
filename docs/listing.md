@@ -148,6 +148,78 @@
   paths took 0.4 s (1.3 the first time), or 0.1 without what git ignores
   (70,000). One that takes over half a second says "Reading…", and Esc
   stops it (see Waiting).
+- **Finding** (`startFind` in main.qml; `:h find`): `Space f` (`:find`,
+  File > Find Files…, the first of the field's buttons) has the path field
+  take words in place of a path, in the open dir, or with `Space F` in
+  `~`, and lists what they find, the best first, as `bob` in a pattern's
+  listing came after `awordwithbobinside`, and typing a regex with what to
+  leave out was more than anyone types. koil-core does the finding
+  (`Koil::find`, `Pattern::Find`; see Finding in its CLAUDE.md, which says
+  what the words mean and what's best). Words are no part of a path (they
+  were, as `~/src/find:koil`, which made a path mean something else than
+  it says, and had words typed in the path field rather than as words), so
+  `Koil.update` takes them apart (`words`, found in `open`, or the field's
+  path), and the field shows them apart (`findIn`, the dir, in a label
+  before the words, which alone are its text; `fieldTarget` gives both), so
+  editing a search is editing its words. With none typed, the field asks
+  for what's listed, so an update then opens nothing. Koil's location is
+  then the dir (`listedPath`, as `listing::Finds` has it), so the window's
+  `location`, which the visits and the title go by, is the dir and the
+  words with a NUL between them (`findKey`), which no path has: a visit
+  keeps its `finds` to find them again (`stepVisits`), and a new window
+  gets a `find` command. The words found by before are a history of their
+  own (`findHistory`), apart from the path history, which has only paths.
+  `koil --find words` runs `:find` with them once the path is shown
+  (`Args::find`, `Args::start`), and `-c 'find words'` does the same.
+  - **As they're typed** (`previewFind`), what they find shows over the
+    listing in an Editor of its own (`foundView`), which vim never edits:
+    the first 300 (`MOST_FOUND`), as the listing will have them, with how
+    many there are in the status line. Putting them in the listing would
+    take its edits, undo history and view with each key, and give every
+    path an ID. So Esc only has to drop them, and the listing under them
+    is read (its edits kept by Koil, or its errors said) once Enter opens
+    the words, as any location. `Koil.find` looks for them on a thread,
+    from a copy of koil made once until it changes (`Current::shared`), as
+    it can have a lot of IDs, and each key stops what the one before looks
+    for; what that found stays until the next comes, rather than flicker.
+    One that takes over 300 ms says "Finding" in the status line, its dots
+    coming and going as a dir's size being counted does (`sayFinding`,
+    `dotsTimer`), until something else is said.
+    A home dir of 70,000 paths takes about 100 ms a key, one of 370,000 a
+    third of a second. They aren't limited to 10,000, as the first letters
+    find more, but opening them is, as a pattern is.
+  - **Highlights**: what the words are in each name in view is underlined,
+    in a color of its own (`theme.matchMark`), as a list's search shows
+    what it matched (`Editor.markFound`, its `foundMarks` layer: the text
+    drawn again over its own; a search's yellow over every match took the
+    names over), and a search's matches show over it, in what's shown as they're
+    typed and in the listing of what they found, as the names there are
+    long paths, and why one is found isn't always plain. The editor gives
+    the names of the lines in view, and koil-core says where the words are
+    in each (`Koil.foundMarks`, `Pattern::marks`), so the highlights follow
+    the names as they're edited, as a search's do. The field shows no
+    placeholder: it was in the way more than it told.
+  - **Keys**: Enter opens them and goes to the listing, on the best, and so
+    does Tab (`switchView`, `vim.tabIsKey` while typing: there's no dir to
+    complete), as going to a listing that isn't one would be of no use;
+    once they're open, Tab goes between the words and the listing as
+    ever. Shift+Enter stays in the field, and a click on one goes to it. Up
+    and Down are the words found by before (`findHistory`). Esc is vim's,
+    to edit the words, and in normal mode cancels (`cancelFind`), and so
+    does the first if there are no words (`dropEmptyFind`), as in a list's
+    search. `-` goes to where they look (`goUp`), also before they're
+    opened. `Space f` with words there goes on with them, and `Space F`
+    looks for them in `~`. From a file or the scratchpad it goes to the
+    listing first (`toListing`), asking about unsaved changes as `Space j`.
+  - **As a regex**: `gr` (or its button) puts the regex that finds the
+    same in the field (`findAsRegex`, `Koil.findRegex`), for what words
+    can't say. `:set regex` is of no matter to words (`rereads`).
+  - **Sort**: what words find has a sort of its own (`vim.findSort`,
+    `:set sort` there), the best match, which is in the menu only there,
+    until something else is listed: a folder sorted by date would give the
+    best match last, and one sorted by the best match means nothing.
+  - **Skipping**: `:set findskip` (Settings' Find skips) has the names never
+    looked in, between commas, as vim's wildignore.
 - **Path history** (`pathHistory` in main.qml, `vim.lineHistory`): every
   location the listing shows goes last in the history (`onLocationChanged`,
   so from the field, Enter, `-`, Open Folder, or the open dir renamed on

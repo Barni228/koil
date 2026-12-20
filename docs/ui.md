@@ -19,7 +19,7 @@
 - **Settings**: `settings` (a QtCore `Settings` in main.qml) holds the saved
   values. The ones in use are vim's (`fontSize`, `fontFamily`, `number`,
   `relativeNumber`, `syntax`, `wrap`, `visualWhitespace`, `shell`,
-  `dirsFirst`, `autoSave`, `autoPairs` (see Auto pairs), `autoIndent` (see
+  `dirsFirst`, `findSkip` (see Finding), `autoSave`, `autoPairs` (see Auto pairs), `autoIndent` (see
   Auto-indent), `spell`, `spellCode` and `spellNames` (see Spelling),
   `colorScheme`, `confirmChanges`, `shellEnvironment`, `shellTerminal`, `previewer` (which app Space P tries first, only on Windows: `vim.hasPreviewer`, see Preview) and
   `previewWidth`, which `:set`

@@ -45,7 +45,11 @@ impl Args {
             line: self
                 .line
                 .map_or(-1, |line| i32::try_from(line).unwrap_or(i32::MAX)),
-            commands: self.commands.clone(),
+            // `:find`, before the rest, so they run in what it lists.
+            commands: (self.find.iter())
+                .map(|words| format!("find {words}"))
+                .chain(self.commands.iter().cloned())
+                .collect(),
             text: self.text.clone(),
             print: self.print,
             wait: self.wait || self.print,
@@ -64,6 +68,7 @@ pub static ARGS: Mutex<Args> = Mutex::new(Args {
     reveal: false,
     line: None,
     commands: Vec::new(),
+    find: None,
     text: None,
     existing: false,
     wait: false,
@@ -328,6 +333,24 @@ mod tests {
         // `+N` and `-` aren't paths
         for args in [&["-r"][..], &["-r", "+3"], &["-r", "-"]] {
             assert_eq!(error(args), ErrorKind::MissingRequiredArgument, "{args:?}");
+        }
+    }
+
+    #[test]
+    fn test_parse_find() {
+        for flag in ["-f", "--find"] {
+            let args = run(&[flag, "koil *.rs", "src", "-c", "norm G"]);
+            assert_eq!(args.find.as_deref(), Some("koil *.rs"));
+            assert_eq!(args.path.as_deref(), Some("src"));
+            assert_eq!(args.start().commands, ["find koil *.rs", "norm G"]);
+        }
+        assert_eq!(run(&["src"]).start().commands, Vec::<String>::new());
+        assert_eq!(error(&["--find"]), ErrorKind::InvalidValue);
+        for flag in ["-r", "-s", "-p"] {
+            assert_eq!(
+                error(&["--find", "x", flag, "src"]),
+                ErrorKind::ArgumentConflict
+            );
         }
     }
 

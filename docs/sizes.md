@@ -80,7 +80,8 @@
   on disk (koil-core's `SortBy::Disk`; a dir's counted too), `gsm`
   modified, `gsc` created (not on the web, which keeps no creation
   times: Rust's std reads none there), `gsa` accessed (newest first), shifted the
-  other way round (`gsS`). They're `commandKeys` of three keys
+  other way round (`gsS`). What words find has `gsb` too, the best match,
+  and a sort of its own (`sortedBy`, see Finding). They're `commandKeys` of three keys
   (`root.sorts`, `sortKeys`: `"gss": "sort:size"`), so a key it doesn't
   know after `gs` is a bad command, and macros and counts work as for the
   others. The button and a click in the menu go through vim too

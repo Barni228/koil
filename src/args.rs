@@ -29,6 +29,9 @@ pub struct Args {
     pub line: Option<u32>,
     /// The Ex commands to run once what's shown is (`-c`), in order.
     pub commands: Vec<String>,
+    /// Words to find in the path, as Space f finds them (`--find`), which
+    /// `:find` lists before `-c`'s commands run.
+    pub find: Option<String>,
     /// The scratchpad's text, from stdin (see `read_stdin`).
     pub text: Option<String>,
     /// Whether a Koil running already opens the path in the window used
@@ -75,6 +78,10 @@ pub fn command() -> Command {
             arg!(-c --command <COMMAND> "Run an Ex command once PATH is shown, like 'set sort=size'")
                 .action(ArgAction::Append),
         )
+        .arg(
+            arg!(-f --find <WORDS> "List what WORDS find in PATH, as Space f does, like 'main *.rs -target'")
+                .conflicts_with_all(["reveal", "scratchpad", "print"]),
+        )
         .arg(arg!([PATH] "A directory, or a glob or regex of files, to list, or a file to edit"))
         .arg(arg!([line] "Put the cursor on line N (+ alone: the last line)").value_name("+N"))
         .arg(Arg::new("more").num_args(0..).hide(true))
@@ -96,7 +103,11 @@ pub fn command() -> Command {
              Each `-c` runs a command as if typed after `:` (after `+N`), for example:\n\
              \x20 koil ~/src -c 'set sort=size wrap' -c 'norm G'\n\
              opens ~/src, sorting by size, wrap enabled, cursor on last line.\n\
-             If one command fails, the rest don't run.",
+             If one command fails, the rest don't run.\n\
+             \n\
+             `--find` lists what words find in PATH (or the `Start in` folder), as Space f does:\n\
+             \x20 koil ~/src --find 'api test -target'\n\
+             lists what has `test` in its name, after `api` in its path, without `target`.",
         )
 }
 
@@ -120,6 +131,7 @@ pub fn parse(args: impl IntoIterator<Item = impl Into<OsString>>) -> Result<Args
         print,
         reveal: matches.get_flag("reveal"),
         commands: values(&matches, "command"),
+        find: matches.get_one::<String>("find").cloned(),
         existing: matches.get_flag("existing"),
         wait: matches.get_flag("wait"),
         foreground: matches.get_flag("foreground"),

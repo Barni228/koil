@@ -11,6 +11,8 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::error::Error;
 use std::fs;
 use std::path::{Component, Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::SystemTime;
 
 use devicons::Theme;
@@ -79,6 +81,8 @@ pub struct Problem {
 pub struct Rendered {
     /// What's open, for the path field.
     pub path: String,
+    /// Where it's found by words, and those, if it is.
+    pub finds: Option<Finds>,
     pub text: String,
     /// The IDs, behind the icons.
     pub hidden: Vec<Hidden>,
@@ -113,6 +117,7 @@ pub fn render_read(koil: &Koil, sizes: &dyn SizeOf) -> Rendered {
 fn render_entries(koil: &Koil, sizes: &dyn SizeOf, entries: &[Entry]) -> Rendered {
     let mut rendered = Rendered {
         path: show_location(koil),
+        finds: finds(koil),
         pending_color: PENDING_COLOR,
         notes: notes(koil, sizes, entries.iter().filter_map(|e| e.id)),
         ..Rendered::default()
@@ -488,7 +493,7 @@ fn hidden_attribute(_path: &Path) -> bool {
 /// [`notes`]), to count before it's rendered: none unless it's sorted by
 /// size or size on disk.
 pub fn size_dirs(koil: &Koil) -> Vec<PathBuf> {
-    if measure(koil.settings().sort.by).is_none() {
+    if measure(koil.sort().by).is_none() {
         return Vec::new();
     }
     let ids = koil.listing().into_iter().filter_map(|e| e.id);
@@ -502,7 +507,7 @@ pub fn size_dirs(koil: &Koil) -> Vec<PathBuf> {
 /// when it was modified, created or accessed. None when it's sorted by name.
 pub fn notes(koil: &Koil, sizes: &dyn SizeOf, ids: impl IntoIterator<Item = Id>) -> Notes {
     let mut notes = Notes::default();
-    let by = koil.settings().sort.by;
+    let by = koil.sort().by;
     if !by.reads_metadata() {
         return notes;
     }
@@ -924,6 +929,8 @@ pub struct Updated {
     pub message: String,
 }
 
+/// With `words`, it finds those in `open`, or else in `path` (see `Koil::find`),
+/// if they aren't what's open.
 /// Reads the edited listing into `koil`, then uses `settings`, and then opens
 /// `open` (a dir, relative to the open one) if given, else `path` (the path
 /// field, as written) if it changed, or if the pattern open must be read
@@ -939,6 +946,7 @@ pub fn update(
     hidden: &[Hidden],
     settings: &Settings,
     open: Option<&str>,
+    words: Option<&str>,
 ) -> Updated {
     let mut parsed = read(koil, text, hidden);
     for i in 0..parsed.zipped.len() {
@@ -961,10 +969,20 @@ pub fn update(
         return failed(Vec::new(), vec![path_problem(path, &message)], message);
     }
     let before_dir = koil.current_dir().to_path_buf();
-    let changed = location != show_location(koil) || rereads(koil, settings);
+    let words = words.filter(|words| !words.trim().is_empty());
+    let found = finds(koil).map(|finds| finds.words);
+    let changed = location != show_location(koil)
+        || rereads(koil, settings)
+        || open.is_none() && words.map(str::to_string) != found;
     let target = open.or(changed.then_some(location));
     let entries = &parsed.entries;
-    let updated = match koil.update_and_open(entries, settings.clone(), target.map(Path::new)) {
+    let updated = match (target, words) {
+        (Some(target), Some(words)) => {
+            koil.update_and_find(entries, settings.clone(), Path::new(target), words)
+        }
+        (target, _) => koil.update_and_open(entries, settings.clone(), target.map(Path::new)),
+    };
+    let updated = match updated {
         Ok(updated) => updated,
         Err(UpdateOpenError::Update(error)) => {
             let problems = update_problems(koil, &parsed, &error);
@@ -1022,8 +1040,106 @@ pub fn not_searched(koil: &Koil) -> String {
 /// it's a glob and they read patterns as regexes, or the other way round.
 /// Koil keeps a pattern as it was read when only the settings change, so
 /// `:set regex` would leave the field's pattern read as it wasn't anymore.
+/// Words to find are the same either way.
 pub fn rereads(koil: &Koil, settings: &Settings) -> bool {
-    (koil.pattern()).is_some_and(|p| matches!(p, Pattern::Regex(_)) != settings.regex)
+    match koil.pattern() {
+        Some(Pattern::Glob(_)) => settings.regex,
+        Some(Pattern::Regex(_)) => !settings.regex,
+        Some(Pattern::Find(_)) | None => false,
+    }
+}
+
+/// Words to find files and dirs by, and where, which the path field shows
+/// apart (see `Pattern::Find`): the dir as shown, which is then what's open
+/// (see `Koil::find`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Finds {
+    pub dir: String,
+    pub words: String,
+}
+
+/// What `koil` has open, if it's found by words.
+pub fn finds(koil: &Koil) -> Option<Finds> {
+    let Some(Pattern::Find(words)) = koil.pattern() else {
+        return None;
+    };
+    Some(Finds {
+        dir: show_path(koil.current_dir()),
+        words: words.clone(),
+    })
+}
+
+/// The names in `names`, as :set findskip has them (`backups, my files`).
+pub fn names_between_commas(names: &str) -> Vec<String> {
+    (names.split(',').map(str::trim))
+        .filter(|name| !name.is_empty())
+        .map(str::to_string)
+        .collect()
+}
+
+/// The parts of each of `names` (a line's name, as the listing has it) that
+/// `words` are (see `Pattern::marks`), to highlight, as `[start, end]`
+/// UTF-16 indexes into the name.
+pub fn found_marks(words: &str, names: &[String]) -> Vec<Vec<[usize; 2]>> {
+    let words = Pattern::Find(words.to_string());
+    (names.iter())
+        .map(|name| {
+            (words.marks(name).into_iter())
+                .map(|mark| [utf16_len(&name[..mark.start]), utf16_len(&name[..mark.end])])
+                .collect()
+        })
+        .collect()
+}
+
+/// How many of what words find are shown while they're typed: more than a
+/// window has room for, and few enough to show at each key.
+const MOST_FOUND: usize = 300;
+
+/// What words being typed find, to show over the listing until they're
+/// opened.
+#[derive(Debug, Default, PartialEq, Eq, Serialize)]
+pub struct Found {
+    /// The first `MOST_FOUND`, a line each, as the listing will have them.
+    pub text: String,
+    /// The color of each icon, as [`Rendered`] has them.
+    pub colors: HashMap<String, [String; 2]>,
+    /// How many there are.
+    pub count: usize,
+    /// Why they can't be looked for.
+    pub message: String,
+}
+
+/// What `words` would find in `dir` (as the path field has it, see [`Finds`])
+/// with `settings` (see `Koil::preview_find`), until `stop` is set: then
+/// it's None.
+pub fn find(
+    koil: &Koil,
+    dir: &str,
+    words: &str,
+    settings: Settings,
+    stop: Arc<AtomicBool>,
+) -> Option<Found> {
+    let preview = koil.preview_find(dir, words, settings, MOST_FOUND, Arc::clone(&stop));
+    let found = match preview {
+        _ if stop.load(Ordering::Relaxed) => return None,
+        Ok(found) => found,
+        Err(error) => {
+            return Some(Found {
+                message: describe_open(&error),
+                ..Found::default()
+            });
+        }
+    };
+    let mut colors = HashMap::new();
+    let lines: Vec<String> = (found.entries.iter())
+        .map(|entry| entry_line(entry, &mut colors).text)
+        .collect();
+    Some(Found {
+        text: lines.join("\n"),
+        colors,
+        count: found.count,
+        message: String::new(),
+    })
 }
 
 /// An error about the path field (`path`, as written), underlined from
@@ -1069,6 +1185,7 @@ pub struct Synced {
     pub moved: bool,
     /// What's open, for the path field: the open dir may have been renamed.
     pub path: String,
+    pub finds: Option<Finds>,
     /// Why something else is open, or why it couldn't be read.
     pub message: String,
     /// Whether `message` is an error: nothing changed.
@@ -1111,6 +1228,7 @@ pub fn sync(koil: &mut Koil, sizes: &dyn SizeOf, text: &str, hidden: &[Hidden]) 
             let dir = show_path(koil.current_dir());
             return Synced {
                 path: show_location(koil),
+                finds: finds(koil),
                 message: format!("Can't read `{dir}`: {}", describe(&error)),
                 failed: true,
                 ..Synced::default()
@@ -1137,6 +1255,7 @@ pub fn sync(koil: &mut Koil, sizes: &dyn SizeOf, text: &str, hidden: &[Hidden]) 
         questions: questions(koil, &synced.conflicts),
         moved: synced.moved,
         path: show_location(koil),
+        finds: finds(koil),
         message: (synced.warning.as_ref())
             .map(|warning| warning.message(show_path))
             .unwrap_or_default(),
@@ -2419,6 +2538,58 @@ pub fn path_syntax(koil: &Koil, line: &str, regex: bool) -> Vec<Span> {
 fn pattern_start(koil: &Koil, path: &str, regex: bool) -> Option<usize> {
     let start = koil.read_location(path, regex).pattern_start?;
     path.is_char_boundary(start).then_some(start)
+}
+
+/// The parts of the words to find in the path field (see [`Finds`]) to
+/// color, as [`Span`]s: all of them as a `pattern`, not in the dirs' color
+/// as a path, then a word left out (`-target`) as a `class`, and in the
+/// others, a `*` as an `anchor`, and what's in quotes as a `quantifier`.
+pub fn find_syntax(words: &str) -> Vec<Span> {
+    let span = |(start, end, kind): (usize, usize, &'static str)| Span {
+        start: utf16_len(&words[..start]),
+        length: utf16_len(&words[start..end]),
+        kind,
+    };
+    let all = (!words.is_empty()).then_some((0, words.len(), "pattern"));
+    (all.into_iter().chain(find_parts(words)))
+        .map(span)
+        .collect()
+}
+
+/// The parts of `words` for [`find_syntax`], as byte ranges and their kinds.
+fn find_parts(find: &str) -> Vec<(usize, usize, &'static str)> {
+    let mut parts = Vec::new();
+    // Where the word, its quote and what's left out start.
+    let (mut in_word, mut quote, mut without) = (false, None, None);
+    for (at, c) in find.char_indices() {
+        if c.is_whitespace() && quote.is_none() {
+            parts.extend(without.take().map(|start| (start, at, "class")));
+            in_word = false;
+            continue;
+        }
+        if !in_word && c == '-' {
+            without = Some(at);
+        }
+        in_word = true;
+        match (c, quote) {
+            ('"', None) => quote = Some(at),
+            ('"', Some(start)) => {
+                quote = None;
+                if without.is_none() {
+                    parts.push((start, at + 1, "quantifier"));
+                }
+            }
+            ('*', None) if without.is_none() => parts.push((at, at + 1, "anchor")),
+            _ => {}
+        }
+    }
+    // Not closed yet, or the last word.
+    match (without, quote) {
+        (Some(start), _) => parts.push((start, find.len(), "class")),
+        (None, Some(start)) => parts.push((start, find.len(), "quantifier")),
+        _ => {}
+    }
+    parts
 }
 
 /// The parts of `glob` to color, as byte ranges and their kinds (see

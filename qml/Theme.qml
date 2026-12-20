@@ -75,6 +75,10 @@ QtObject {
     // A search match, and the current one, under dark text.
     readonly property color searchMatch: "#f5d547"
     readonly property color currentMatch: "#ff9f1a"
+    // What a list's search matched, underlined in it (see ConfirmDialog),
+    // and what words found are in the names they found (see Editor's
+    // markFound).
+    readonly property color matchMark: dark ? searchMatch : accent
     // Behind what was just yanked, for a moment (see Editor's yankFlash),
     // under the text's own colors: VS Code's blue, and in a light theme a
     // tint of it, under dark text.

@@ -695,6 +695,8 @@ TestCase {
         (narrow.contentItem as Flickable).rightMargin = 0;
         vim.regexEngine = null;
         vim.singleLine = false;
+        vim.tabIsKey = false;
+        vim.finds = false;
         vim.linePrefixes = false;
         vim.bangEntries = "";
         vim.fileName = "";
@@ -2108,8 +2110,23 @@ TestCase {
         keys(":set sort=big<CR>");
         verify(vim.messageIsError);
         compare(vim.sort, "size");
+        // What words find is sorted apart, the best first.
+        verify(!vim.options.some(o => o.values?.includes("match")));
+        vim.finds = true;
+        keys(":set sort?<CR>");
+        compare(vim.message, "  sort=match");
+        keys(":set sort=modified sr<CR>");
+        compare([vim.findSort, vim.findSortReverse, vim.sort], ["modified", true, "size"]);
+        keys(":set sort& nosr<CR>");
+        compare([vim.findSort, vim.findSortReverse, vim.sortReverse], ["match", false, true]);
+        vim.finds = false;
         keys(":set sort= nosortreverse<CR>");
         compare([vim.sort, vim.sortReverse], ["name", false]);
+        // findskip, names between commas, whose default is the saved one.
+        keys(":set findskip=qt,my\\ files<CR>:set findskip?<CR>");
+        compare([vim.findSkip, vim.message], ["qt,my files", "  findskip=qt,my files"]);
+        keys(":set findskip&<CR>");
+        compare(vim.findSkip, "");
         // autosave, whose default is the saved one.
         keys(":set autosave<CR>:set as?<CR>");
         verify(vim.autoSave);
@@ -6025,6 +6042,46 @@ TestCase {
         keys("a!<CR>");
         compare(other.text, "a b one two xz!");
         compare(vim.mode, "normal");
+    }
+
+    // Koil's path field with words to find: Tab while typing is normal
+    // mode's, as Enter is, and typeAtEnd types there, also in a macro's
+    // run, which `.` doesn't repeat.
+    function test_typeAtEnd() {
+        other.text = "ab";
+        switchTo(other, null);
+        vim.singleLine = true;
+        vim.tabIsKey = true;
+        vim.commandKeys = {
+            " f": "find",
+            "<Tab>": "switch"
+        };
+        keyCommands.clear();
+        vim.typeAtEnd();
+        compare([vim.mode, vim.cursor], ["insert", 2]);
+        keys("c<Tab>");
+        compare([other.text, vim.mode], ["abc", "normal"]);
+        compare(keyCommands.signalArguments.map(a => a[0]), ["switch"]);
+        // `:find` is Space f, with its words.
+        keys(":find<CR>:fin a b/<CR>");
+        compare(keyCommands.signalArguments.map(a => [a[0], a[2]]), [["switch", ""], ["find", ""], ["find", "a b/"]]);
+        // Typed by the keys of a run that Space f starts.
+        keys("x");
+        const type = name => {
+            if (name === "find")
+                vim.typeAtEnd();
+        };
+        vim.keyCommand.connect(type);
+        vim.setRegister("a", " fxy<Tab>", false);
+        keys("@a");
+        vim.keyCommand.disconnect(type);
+        compare([other.text, vim.mode], ["abxy", "normal"]);
+        keys(".");
+        compare(other.text, "abx");
+        // Elsewhere it's typed.
+        vim.tabIsKey = false;
+        keys("A<Tab><Esc>");
+        compare(other.text, "abx\t");
     }
 
     // A one-line buffer's history (Koil's path field's): k and j, and Up

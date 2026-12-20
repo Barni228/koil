@@ -55,7 +55,7 @@ fn update(pasted: &mut Pasted, koil: &mut Koil, text: &str, mut hidden: Vec<Hidd
         };
     }
     let path = listing::show_location(koil);
-    listing::update(koil, &path, text, &hidden, &Settings::default(), None)
+    listing::update(koil, &path, text, &hidden, &Settings::default(), None, None)
 }
 
 fn actions(koil: &Koil) -> Vec<String> {
@@ -240,7 +240,15 @@ fn cannot() {
     assert_eq!(unpacked(&mut pasted), 1);
     // An update never makes one empty.
     let path = listing::show_location(&koil);
-    let updated = listing::update(&mut koil, &path, &text, &hidden, &Settings::default(), None);
+    let updated = listing::update(
+        &mut koil,
+        &path,
+        &text,
+        &hidden,
+        &Settings::default(),
+        None,
+        None,
+    );
     assert_eq!(updated.message, "Koil can't copy this out of its zip");
     assert!(!koil.has_changes());
     // The zip is gone.

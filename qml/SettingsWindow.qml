@@ -30,7 +30,7 @@ Window {
     // changeSetting.
     required property var app
     // The saved settings: fontSize, fontFamily, number, relativeNumber,
-    // syntax, wrap, visualWhitespace, colorScheme, dirsFirst, previewWidth,
+    // syntax, wrap, visualWhitespace, colorScheme, dirsFirst, findSkip, previewWidth,
     // autoSave, autoPairs, autoIndent, spell, spellCode, spellNames,
     // confirmChanges, startDir, shell, shellEnvironment, shellTerminal,
     // previewer.
@@ -176,6 +176,7 @@ Window {
             visualWhitespace: true,
             colorScheme: "system",
             dirsFirst: true,
+            findSkip: "",
             previewWidth: app.defaultPreviewWidth,
             autoSave: false,
             autoPairs: true,
@@ -217,6 +218,8 @@ Window {
             fontSearch.deselect();
             fontSizeSetting.unfocus();
             previewWidthSetting.unfocus();
+            skipInput.focus = false;
+            skipInput.deselect();
             startInput.focus = false;
             startInput.deselect();
             shellInput.focus = false;
@@ -835,6 +838,53 @@ Window {
                 }
                 Reset {
                     key: "dirsFirst"
+                }
+
+                SettingLabel {
+                    text: qsTr("Find skips")
+                    about: qsTr("The folders and files that finding by words (`Space f`) leaves out, with what's in them: their whole names, between commas, where a `*` is any text. One you look for by its name is found all the same. `:set findskip` changes it until Koil quits.")
+                }
+                Rectangle {
+                    Layout.fillWidth: true
+                    implicitWidth: 180 * win.zoom
+                    implicitHeight: 26 * win.zoom
+                    radius: 4 * win.zoom
+                    color: win.theme.field
+                    border.color: skipInput.activeFocus ? win.accent : win.borderColor
+
+                    TextInput {
+                        id: skipInput
+
+                        x: 8 * win.zoom
+                        width: parent.width - 2 * x
+                        height: parent.height
+                        clip: true
+                        text: win.settings.findSkip
+                        font.pixelSize: Math.round(13 * win.zoom)
+                        color: win.textColor
+                        verticalAlignment: TextInput.AlignVCenter
+                        selectByMouse: true
+                        selectionColor: win.theme.highlight
+                        selectedTextColor: win.theme.highlightedText
+                        Accessible.name: qsTr("Find skips")
+                        onEditingFinished: {
+                            win.app.changeSetting("findSkip", text.trim());
+                            text = Qt.binding(() => win.settings.findSkip);
+                        }
+
+                        Text {
+                            anchors.fill: parent
+                            visible: !skipInput.text
+                            text: qsTr("node_modules, backups")
+                            font: skipInput.font
+                            color: win.textColor
+                            opacity: 0.5
+                            verticalAlignment: Text.AlignVCenter
+                        }
+                    }
+                }
+                Reset {
+                    key: "findSkip"
                 }
 
                 // Not on the web, which has no preview pane.

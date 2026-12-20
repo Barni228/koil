@@ -19,6 +19,7 @@ until you apply, and your edits stay while you go through other dirs.
 | `g.` `gi` `gr` | Toggle hidden files, hiding what git ignores, and reading the path as a regex   |
 | `gs`           | Change the sort order (by size, size on disk, last modified, natural, and more) |
 | `_`            | The scratchpad                                                                  |
+| `Space f`      | Find files by words in their names, as you type (`Space F`: in your home folder) |
 | `Space r`      | Show the entry (in a file, the file) in Finder or Explorer                      |
 | `Space o`      | Open the entry (in a file, the file) in its default app                         |
 | `Space O`      | Open it with an app picked from those that can (`:openwith app`: with any app)  |
@@ -52,6 +53,15 @@ until you apply, and your edits stay while you go through other dirs.
   glob (`**/*.rs`). Write `/`, also on Windows. `Tab` while typing completes
   a dir like a shell (and like zsh, `myt` gives `my_tools` if no dir starts
   with `myt`), and `k` and `j` go through the dirs you listed before.
+- **Finding files** (`Space f`): type words, like `koil list` (`list` in the
+  name, `koil` before it in the name or path), `bob/` (folders), `*.rs`, or
+  `-target` to leave out what has that name and what's in it. The best
+  matches come first, as you type, with the words highlighted. `Enter`
+  lists them, to open, or to rename, delete or copy all at once as in any
+  listing, and `Esc` goes back. `gr` turns the words into a regex. Settings
+  has names to always leave out (`:set findskip=node_modules,backups`).
+  `:find koil *.rs` lists what words find at once (in a shortcut too), and
+  so does `koil ~/src --find '*.rs'`.
 - **Drives on Windows**: `-` in a drive's root (`C:/`) lists the drives, at
   `/` in the path field, where `Enter` opens one. `Tab` completes a drive
   too: `t` gives `T:/`.

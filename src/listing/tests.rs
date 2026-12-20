@@ -130,6 +130,25 @@ fn test_hidden() {
 
 /// Updates the listing as it's rendered, with `path` in the path field,
 /// opening `open`.
+/// [`super::update`], with no words to find.
+fn update(
+    koil: &mut Koil,
+    path: &str,
+    text: &str,
+    hidden: &[Hidden],
+    settings: &Settings,
+    open: Option<&str>,
+) -> Updated {
+    super::update(koil, path, text, hidden, settings, open, None)
+}
+
+/// Finds `words` in the dir `path`, as the path field does with them.
+fn navigate_finding(koil: &mut Koil, path: &str, words: &str, settings: &Settings) -> Updated {
+    let rendered = render(koil);
+    let (text, hidden) = (&rendered.text, &rendered.hidden);
+    super::update(koil, path, text, hidden, settings, None, Some(words))
+}
+
 fn navigate(koil: &mut Koil, path: &str, settings: &Settings, open: Option<&str>) -> Updated {
     let rendered = render(koil);
     update(koil, path, &rendered.text, &rendered.hidden, settings, open)
@@ -1940,6 +1959,132 @@ fn test_quoted_path_syntax() {
         assert_eq!(pattern(&format!(r"{dir}/my\ dir/.+")), [".+"]);
         assert_eq!(pattern(r"my\.dir/.+"), [".+"]);
     }
+}
+
+/// `words` found in the open dir as they're typed, as [`find`] gives them.
+fn found(koil: &Koil, words: &str, settings: &Settings) -> Found {
+    let dir = show_path(koil.current_dir());
+    find(koil, &dir, words, settings.clone(), Arc::default()).unwrap()
+}
+
+#[test]
+fn test_find() {
+    let files = ["a/bob.rs", "b/kabob", "b/target/bob", "c"];
+    let (_temp, mut koil) = koil_with(&["a", "b/target"], &files);
+    let dir = show_path(koil.current_dir());
+    let settings = koil.settings().clone();
+    // before it's opened, it's as the listing then has it
+    let typed = found(&koil, "bob -target", &settings);
+    assert_eq!((typed.count, typed.message.as_str()), (2, ""));
+    assert_eq!(koil.pattern(), None);
+    let words = "bob -target";
+    let updated = navigate_finding(&mut koil, &dir, words, &settings);
+    assert!(updated.ok && updated.moved, "{updated:?}");
+    let rendered = render(&koil);
+    assert_eq!(rendered.names, ["a/bob.rs", "b/kabob"]);
+    // what's open is the dir, as the path field has it apart
+    assert_eq!(rendered.path, dir);
+    assert_eq!((typed.text, typed.colors), (rendered.text, rendered.colors));
+    // where, and what, for the path field
+    let finds = Finds {
+        dir: dir.clone(),
+        words: "bob -target".to_string(),
+    };
+    assert_eq!(rendered.finds, Some(finds));
+    // sorted by itself, with what that's by after the lines
+    let by_date = Settings {
+        find_sort: Sort {
+            by: SortBy::Modified,
+            ..Sort::default()
+        },
+        regex: true,
+        ..settings.clone()
+    };
+    let updated = navigate_finding(&mut koil, &dir, words, &by_date);
+    // the same words, whatever a path is read as
+    assert!(updated.ok && !updated.moved, "{updated:?}");
+    // the field's path alone is the dir again
+    let path = render(&koil).path;
+    assert!(navigate(&mut koil.clone(), &path, &by_date, None).moved);
+    let rendered = render(&koil);
+    assert_eq!(rendered.notes.infos.len(), 2);
+    // up is where it looked, on what the entry is in
+    let up = up(&koil, &rendered.text, &rendered.hidden, 0, 1);
+    assert_eq!(up.open, ".");
+    assert!(navigate(&mut koil, &dir, &by_date, Some(&up.open)).ok);
+    let rendered = render(&koil);
+    assert_eq!((rendered.path, rendered.finds), (dir, None));
+    assert!(rendered.notes.infos.is_empty());
+}
+
+#[test]
+fn test_find_many_or_none() {
+    let files: Vec<String> = (0..MOST_FOUND + 5).map(|i| format!("f{i:03}")).collect();
+    let files: Vec<&str> = files.iter().map(String::as_str).collect();
+    let (_temp, koil) = koil_with(&[], &files);
+    let settings = koil.settings().clone();
+    let many = found(&koil, "f", &settings);
+    assert_eq!(many.count, MOST_FOUND + 5);
+    assert_eq!(many.text.lines().count(), MOST_FOUND);
+    assert_eq!(found(&koil, "g", &settings), Found::default());
+    // names never found
+    let skips = Settings {
+        find_skip: names_between_commas("f00*, ,f1*"),
+        ..settings.clone()
+    };
+    assert_eq!(skips.find_skip, ["f00*", "f1*"]);
+    assert_eq!(found(&koil, "f", &skips).count, MOST_FOUND + 5 - 110);
+    // a dir that's gone, and nobody waiting for it
+    let gone = find(&koil, "gone", "f", settings.clone(), Arc::default()).unwrap();
+    assert!(gone.message.contains("doesn't exist"), "{}", gone.message);
+    let stop = Arc::new(AtomicBool::new(true));
+    assert_eq!(find(&koil, ".", "f", settings, stop), None);
+}
+
+#[test]
+fn test_found_marks() {
+    let names = [
+        "koil/src/listing.rs".to_string(),
+        "é/kÉb".to_string(),
+        String::new(),
+    ];
+    assert_eq!(
+        found_marks("koil éb", &names),
+        [vec![[0, 4]], vec![[3, 5]], vec![]]
+    );
+}
+
+#[test]
+fn test_find_syntax() {
+    let parts = |words: &str, expected: &[(&str, &str)]| {
+        let utf16: Vec<u16> = words.encode_utf16().collect();
+        let text = |s: &Span| String::from_utf16(&utf16[s.start..s.start + s.length]).unwrap();
+        let mut spans = find_syntax(words).into_iter();
+        // all of them, then their parts
+        if !words.is_empty() {
+            let all = spans.next().map(|s| (text(&s), s.kind));
+            assert_eq!(all, Some((words.to_string(), "pattern")));
+        }
+        let spans: Vec<(String, &str)> = spans.map(|s| (text(&s), s.kind)).collect();
+        let expected: Vec<(String, &str)> = (expected.iter())
+            .map(|&(text, kind)| (text.to_string(), kind))
+            .collect();
+        assert_eq!(spans, expected, "{words}");
+    };
+    parts("", &[]);
+    parts("a-b c/", &[]);
+    parts("é *.rs -t*t x", &[("*", "anchor"), ("-t*t", "class")]);
+    parts(
+        r#""a -b" -"c d" -e"#,
+        &[
+            (r#""a -b""#, "quantifier"),
+            (r#"-"c d""#, "class"),
+            ("-e", "class"),
+        ],
+    );
+    // as it's typed
+    parts(r#"a "b *"#, &[(r#""b *"#, "quantifier")]);
+    parts(r#"-"b *"#, &[(r#"-"b *"#, "class")]);
 }
 
 #[test]

@@ -84,6 +84,8 @@ ApplicationWindow {
     // key shifted the other way round: { key, by, label, first, other },
     // as the sort menu shows them (`first` and `other` are each way).
     readonly property var sorts: [
+        // Only of what words find.
+        { key: "b", by: "match", label: qsTr("Best Match"), first: qsTr("Best first"), other: qsTr("Worst first") },
         { key: "n", by: "name", label: qsTr("Name"), first: qsTr("A to Z"), other: qsTr("Z to A") },
         { key: "v", by: "natural", label: qsTr("Natural"), first: "a2, a10, B", other: "B, a10, a2" },
         { key: "e", by: "extension", label: qsTr("Extension"), first: qsTr("A to Z"), other: qsTr("Z to A") },
@@ -96,7 +98,7 @@ ApplicationWindow {
         { key: "a", by: "accessed", label: qsTr("Accessed"), first: qsTr("Newest first"), other: qsTr("Oldest first") }
     // The web keeps no creation times (Rust's std reads none there), so
     // nothing would be sorted.
-    ].filter(s => !(web && s.by === "created"))
+    ].filter(s => !(web && s.by === "created") && (finds || s.by !== "match"))
     // The keys of `sorts`, as Vim.commandKeys: "gss" is "sort:size", "gsS"
     // "sortReverse:size".
     readonly property var sortKeys: {
@@ -125,6 +127,27 @@ ApplicationWindow {
     // Every location listed since Koil started, oldest first, each once,
     // which k and j in the path field put back (see Vim.lineHistory).
     property var pathHistory: []
+    // While the path field has words to find, in place of a path (Space f,
+    // see startFind), where they're looked for, as shown (`~/src`), which a
+    // label before them says, else "". And if the listing is what words
+    // found, where and which, as { dir, words } (see listing::Finds), else
+    // null. Words are no part of a path, so `location` is then theirs, as
+    // findKey makes it, to tell it from any path, and `listedPath` the dir
+    // (Koil's location, see listing::Rendered).
+    property string findIn: ""
+    property var finds: null
+    property string listedPath: ""
+    // What the words being typed find, which shows over the listing until
+    // they're opened (see previewFind): how many, or null for none; and
+    // the key (see findKey) of what Koil.find is waited for, or "".
+    property var found: null
+    property string findRequest: ""
+    // What the status line says while that's waited for, once it takes a
+    // while (see findTimer): "Finding" and its dots, which come and go
+    // (see infoDots), or "".
+    property string findingSaid: ""
+    // The words found by since Koil started, as pathHistory.
+    property var findHistory: []
     // The locations the user stopped at, each once, as vim's jumplist,
     // which `[` goes back through and `]` forward again (see stepVisits):
     // { path, spot, walked, used }, the location as shown and where the
@@ -305,7 +328,7 @@ ApplicationWindow {
     }
     // The settings vim keeps, which :set changes (see changeSetting).
     readonly property var vimSettings: ["fontSize", "fontFamily", "number", "relativeNumber", "syntax", "wrap",
-        "visualWhitespace", "shell", "dirsFirst", "autoSave", "autoPairs", "autoIndent", "spell",
+        "visualWhitespace", "shell", "dirsFirst", "findSkip", "autoSave", "autoPairs", "autoIndent", "spell",
         "spellCode", "spellNames", "colorScheme", "confirmChanges", "shellEnvironment", "shellTerminal", "previewWidth", "previewer"]
     // The shell :! runs commands in when the shell setting is empty: $SHELL,
     // or cmd.exe on Windows.
@@ -342,6 +365,8 @@ ApplicationWindow {
             ...(macApp ? [own(" P", qsTr("Show the entry in Quick Look, or close it (in a file, the file)"))]
                 : hasQuickLook ? [own(" P", qsTr("Show the entry in PowerToys' Peek, or in QuickLook, or close that (in a file, the file)"))]
                 : []),
+            own(" f", qsTr("Find files and folders by words in their names, shown as you type")),
+            own(" F", qsTr("Find them in all of the home folder")),
             own(" j", qsTr("Go to a folder you were in lately, picked from those you go to most")),
             own(" q", qsTr("List your shortcuts")),
             own(" ,", qsTr("Open Settings")),
@@ -434,7 +459,7 @@ ApplicationWindow {
     width: 900
     height: 650
     visible: true
-    title: (listing ? location : scratchpad ? "👻" : zip ? fileName + "/" + zip.at : fileName)
+    title: (listing ? (finds ? qsTr("%1 in %2").arg(finds.words).arg(finds.dir) : location) : scratchpad ? "👻" : zip ? fileName + "/" + zip.at : fileName)
         + (modified ? " •" : "") + (keptUnsaved ? " (" + keptUnsaved + " •)" : "") + " — Koil"
 
     // Finder's Open With, "Open in Koil" and `koil -e` go to the window the
@@ -487,7 +512,10 @@ ApplicationWindow {
             return;
         // Without the one open now, and with its visit.
         Qt.callLater(loadRecentMenu);
-        pathHistory = pathHistory.filter(p => p !== location).concat([location]).slice(-100);
+        if (finds)
+            findHistory = findHistory.filter(w => w !== finds.words).concat([finds.words]).slice(-100);
+        else
+            pathHistory = pathHistory.filter(p => p !== location).concat([location]).slice(-100);
         if (stepping)
             return;
         // As vim's jumplist, not a browser's history: those `]` went forward
@@ -507,7 +535,7 @@ ApplicationWindow {
         if (jumped)
             koil.visited();
         v.push(again ? Object.assign({}, again, { walked: false, counted: again.counted || jumped })
-                     : { path: location, spot: null, walked: walking, used: false, counted: jumped });
+                     : { path: location, finds: finds, spot: null, walked: walking, used: false, counted: jumped });
         visits = v.slice(-100);
         visitAt = visits.length - 1;
     }
@@ -521,7 +549,10 @@ ApplicationWindow {
     onSyncingChanged: scheduleSync()
     // K's box and the preview pane show what's shown now (see
     // followCursor).
-    onActiveViewChanged: Qt.callLater(followCursor)
+    onActiveViewChanged: {
+        Qt.callLater(followCursor);
+        Qt.callLater(dropEmptyFind);
+    }
     onListingChanged: Qt.callLater(followCursor)
     onScratchpadChanged: Qt.callLater(followCursor)
     // The preview pane, once the window settles (from the scratchpad to
@@ -1016,9 +1047,16 @@ ApplicationWindow {
         if (moved)
             syncAfter = 0;
         const r = JSON.parse(koil.render());
-        if (listing && !keep && (!moved || r.path === location))
+        const key = r.finds ? findKey(r.finds.dir, r.finds.words) : r.path;
+        if (listing && !keep && (!moved || key === location))
             keep = listingSpot();
-        const sort = vim.sort + (vim.sortReverse ? " reversed" : "") + (vim.dirsFirst ? "" : " mixed");
+        // What's found next is sorted as any, the best first.
+        finds = r.finds;
+        if (!finds) {
+            vim.findSort = "match";
+            vim.findSortReverse = false;
+        }
+        const sort = sortedBy + (sortedReverse ? " reversed" : "") + (vim.dirsFirst ? "" : " mixed");
         const resorted = sort !== shownSort || sortedCounting && !r.busy.length;
         shownSort = sort;
         sortedCounting = r.busy.length > 0;
@@ -1027,9 +1065,10 @@ ApplicationWindow {
         setNotes(r);
         // Where the cursor was in the location left, for [ and ] to go
         // back to (the listing's, when a file was opened over it).
-        if (r.path !== location && visitAt >= 0)
+        if (key !== location && visitAt >= 0)
             setVisit(visitAt, { spot: listing ? listingSpot() : fileSpot });
-        location = r.path;
+        listedPath = r.path;
+        location = key;
         // Back in the path field or the command-line window after (a :set
         // there shows the listing again).
         const back = listing && activeView === pathView || activeView === commandView ? activeView : null;
@@ -1077,17 +1116,229 @@ ApplicationWindow {
         Qt.callLater(followPreview, false);
     }
 
-    // Puts `path` in the path field (while vim edits the listing), unless
-    // it's there already: then it keeps its undo history.
+    // Puts `path`, the location listed, in the path field (while vim edits
+    // the listing), or if words found it, those (see findIn), unless it's
+    // there already: then it keeps its undo history.
     function showPath(path) {
         pathProblems = [];
-        if (pathView.textArea.text === path)
+        dropFound();
+        const dir = finds ? finds.dir : "", text = finds ? finds.words : path;
+        if (findIn === dir && pathView.textArea.text === text)
             return;
-        pathView.setText(path);
-        // A new buffer, with the cursor at the end.
+        setField(dir, text);
+    }
+
+    // Gives the path field (while vim doesn't edit it) the path `text`, or
+    // with `dir`, the words to find there: a new buffer, with the cursor
+    // at the end.
+    function setField(dir, text) {
+        findIn = dir;
+        pathView.setText(text);
         pathView.saved = {
-            cursor: path.length
+            cursor: text.length
         };
+    }
+
+    // What the path field asks for: { path, words }, the path, or with
+    // words to find, where. While it has words to find, but none are typed
+    // yet, what's listed.
+    function fieldTarget() {
+        const text = pathView.textArea.text;
+        if (!findIn)
+            return { path: text, words: "" };
+        if (text.trim())
+            return { path: findIn, words: text };
+        return { path: listedPath, words: finds ? finds.words : "" };
+    }
+
+    // What `location` is for `target` (as fieldTarget gives it).
+    function targetKey(target) {
+        return target.words ? findKey(target.path, target.words) : target.path;
+    }
+
+    // What `location` is for the words `words` found in `dir`: no path can
+    // have the NUL between them.
+    function findKey(dir, words) {
+        return dir + "\u0000" + words;
+    }
+
+    // Space f: the path field takes words to find files and folders by,
+    // in place of the path: in the dir listed, or with `home` (Space F) in
+    // the home dir, and what they find shows over the listing as they're
+    // typed (see previewFind), until Enter lists it, as any pattern, or Esc
+    // cancels (see cancelFind). With words there already, it goes on with
+    // those. From a file or the scratchpad, it goes to the listing first.
+    function startFind(home) {
+        if (!listing) {
+            askToSave(() => {
+                if (toListing())
+                    startFind(home);
+            });
+            return;
+        }
+        const dir = home ? "~" : findDir();
+        activate(editorView);
+        if (findIn !== dir)
+            setField(dir, findIn ? pathView.textArea.text : "");
+        activate(pathView);
+        vim.typeAtEnd();
+        updatePathSyntax(true);
+        previewFind();
+    }
+
+    // Where Space f finds: where the field's words are looked for, or the
+    // dir listed.
+    function findDir() {
+        return findIn || doc.shownPath(koil.currentDir());
+    }
+
+    // :find words: lists what they find at once.
+    function findNow(words) {
+        if (!listing) {
+            askToSave(() => {
+                if (toListing())
+                    findNow(words);
+            });
+            return;
+        }
+        if (updateListing(findDir(), "", null, words))
+            activate(editorView);
+    }
+
+    // Back to the listing from a file or the scratchpad, whatever is under
+    // it: the one it was opened from, where the cursor was, or else the
+    // file's dir. False if that can't be listed (the status line says why).
+    function toListing() {
+        if (!scratchpad && !openedFrom && filePath) {
+            const r = JSON.parse(koil.open(doc.dirOf(filePath)));
+            if (!r.ok) {
+                vim.showError(r.message);
+                return false;
+            }
+        }
+        showListing(true, openedFrom, fileSpot);
+        return true;
+    }
+
+    // Esc in the path field while it has words to find (the first one, if
+    // none are typed): back to the listing, as it was, and to its location
+    // in the field.
+    function cancelFind() {
+        closeInfo();
+        activate(editorView);
+        showPath(listedPath);
+        updatePathSyntax(true);
+    }
+
+    // No words to find were typed, and vim isn't typing them any more.
+    function dropEmptyFind() {
+        if (listing && findIn && !pathView.textArea.text.trim() && vim.mode === "normal" && activeView !== commandView)
+            cancelFind();
+    }
+
+    // The find button, once it's on: from what words found to where they
+    // were looked for, as `-`, or from words being typed, as Esc.
+    function leaveFind() {
+        if (finds)
+            goUp(1);
+        else
+            cancelFind();
+    }
+
+    // gr with words to find in the path field: puts the regex that finds
+    // the same in their place (see Koil.findRegex), to change where words
+    // can't say it, and lists it. There's no way back to words.
+    function findAsRegex() {
+        const words = pathView.textArea.text, inPath = activeView === pathView;
+        if (!words.trim())
+            return;
+        const at = findIn + (findIn.endsWith("/") ? "" : "/") + koil.findRegex(words);
+        activate(editorView);
+        dropFound();
+        setField("", at);
+        if (inPath)
+            activate(pathView);
+        if (vim.regex)
+            updateListing();
+        else
+            vim.regex = true; // which updates it (see settingChanged)
+    }
+
+    // Shows what the words in the path field find over the listing, while
+    // they aren't what's listed: as they're typed, so not what they found
+    // before they changed, though that stays until Koil has found the next.
+    function previewFind() {
+        const t = fieldTarget(), key = targetKey(t);
+        if (!listing || !findIn || key === location) {
+            dropFound();
+            return;
+        }
+        findRequest = key;
+        const r = koil.find(t.path, t.words);
+        if (r)
+            showFound(t.path, t.words, r);
+        else
+            findTimer.restart();
+    }
+
+    // What Koil found of `words` in `dir` (a listing::Found).
+    function showFound(dir, words, json) {
+        if (findKey(dir, words) !== findRequest)
+            return;
+        stopFinding();
+        const r = JSON.parse(json);
+        pathProblems = r.message ? [{ line: 0, column: 0, severity: "error", message: r.message }] : [];
+        foundView.iconColors = Object.assign({}, foundView.iconColors, r.colors);
+        foundView.setText(r.text);
+        foundView.flickable.contentY = 0;
+        found = { count: r.count, words: words,
+            said: r.message || (r.count ? r.count.toLocaleString(Qt.locale(), "f", 0) : "Nothing") + " found" };
+        vim.showMessage(found.said);
+    }
+
+    // What an Editor that shows what `words` found highlights of them (see
+    // Editor.markFound).
+    function markerOf(words) {
+        return names => JSON.parse(koil.foundMarks(words, JSON.stringify(names)));
+    }
+
+    // What words find shows no more, nor is it waited for.
+    function dropFound() {
+        if (findRequest)
+            koil.stopFind();
+        stopFinding();
+        if (found && vim.message === found.said)
+            vim.message = "";
+        found = null;
+    }
+
+    // Says what words being typed find is looked for (see findTimer), with
+    // as many of its dots as `infoDots` says, as they come and go, unless
+    // something else is said meanwhile.
+    function sayFinding() {
+        if (findingSaid && vim.message !== findingSaid)
+            return;
+        findingSaid = "Finding" + ".".repeat(infoDots);
+        vim.showMessage(findingSaid);
+    }
+
+    // What words find isn't waited for any more, nor said to be.
+    function stopFinding() {
+        findRequest = "";
+        findTimer.stop();
+        if (findingSaid && vim.message === findingSaid)
+            vim.message = "";
+        findingSaid = "";
+    }
+
+    // A click on the line `line` (from 0) of what words find: lists it all,
+    // with the cursor there, as Enter does on the first.
+    function openFound(line) {
+        if (!updateListing())
+            return;
+        activate(editorView);
+        const t = editorView.textArea.text;
+        vim.jumpTo(Txt.atColumn(t, Txt.lineToPos(t, Math.min(line + 1, Txt.countLines(t))), 0));
     }
 
     // Reads the edited listing into Koil, then opens `open` (a dir, relative
@@ -1095,33 +1346,38 @@ ApplicationWindow {
     // changed, and shows the listing again, with the cursor on the entry
     // `from` if given, and where `keep` says (see showListing). False if
     // it can't (the problems and the status line say why).
-    function updateListing(open, from, keep) {
-        return tryUpdate(open, from, keep).ok;
+    // With `words`, it finds those in `open` (see Koil.update).
+    function updateListing(open, from, keep, words) {
+        return tryUpdate(open, from, keep, words).ok;
     }
 
     // updateListing, giving what Koil said (see listing::Updated): `open`
     // couldn't be opened if it isn't ok, with no problems in the listing
     // or the path field.
-    function tryUpdate(open, from, keep) {
-        const r = readListing(open);
+    function tryUpdate(open, from, keep, words) {
+        const r = readListing(open, words);
         if (r.ok)
             showListing(r.moved, from || r.from, keep);
         if (r.ok && r.message)
             vim.showMessage(r.message);
+        else if (r.ok && r.moved && finds && !editorView.textArea.length)
+            vim.showMessage("Nothing found");
         return r;
     }
 
     // Reads the edited listing into Koil, and opens `open` (see
     // updateListing), without showing it again: what Koil said, and if it
     // isn't ok, the problems and the status line say why.
-    function readListing(open) {
+    function readListing(open, words) {
         // Not a preview (a :s's, the find bar's): the text as it was.
         vim.endPreview();
         // A share written as a URL is mounted first (see reach).
-        const field = reach(pathView.textArea.text), target = open ? reach(open) : "";
+        const t = fieldTarget();
+        const field = reach(t.path), target = open ? reach(open) : "";
         if (field === null || target === null)
             return { ok: false, problems: [], pathProblems: [], moved: false, from: "", message: "" };
-        const r = JSON.parse(koil.update(field, editorView.textArea.text, JSON.stringify(editorView.hidden), target));
+        const r = JSON.parse(koil.update(field, editorView.textArea.text, JSON.stringify(editorView.hidden), target,
+            open ? words || "" : t.words));
         if (!r.ok) {
             if (r.problems.length)
                 problems = r.problems;
@@ -1148,7 +1404,8 @@ ApplicationWindow {
         }
         stepping = true;
         // showListing keeps the cursor's place in the one left first.
-        const r = tryUpdate(visits[to].path, "", visits[to].spot);
+        const v = visits[to];
+        const r = tryUpdate(v.finds ? v.finds.dir : v.path, "", v.spot, v.finds ? v.finds.words : "");
         stepping = false;
         if (r.ok) {
             visitAt = to;
@@ -1377,11 +1634,14 @@ ApplicationWindow {
             if (!r.edits.length)
                 updatePendingLines();
             // The open dir was renamed: the same visit, by its new name.
-            if (r.path !== location) {
+            if (r.path !== listedPath) {
+                finds = r.finds;
+                const key = finds ? findKey(finds.dir, finds.words) : r.path;
                 if (visitAt >= 0)
-                    setShownVisit({ path: r.path });
+                    setShownVisit({ path: key, finds: finds });
                 stepping = true;
-                location = r.path;
+                listedPath = r.path;
+                location = key;
                 stepping = false;
                 showPath(r.path);
                 updatePathSyntax(true);
@@ -1461,7 +1721,7 @@ ApplicationWindow {
             return;
         // showListing keeps the view, as for gs, while sortedCounting is
         // set, and then clears it.
-        if (pathView.textArea.text !== location || problems.some(p => p.severity === "error") || !updateListing())
+        if (targetKey(fieldTarget()) !== location || problems.some(p => p.severity === "error") || !updateListing())
             sortedCounting = false;
     }
 
@@ -1509,13 +1769,14 @@ ApplicationWindow {
     // Finds the parts of the pattern in the path field again, if the path
     // changed (or `force`, when the regex setting did).
     function updatePathSyntax(force) {
-        const line = listing ? pathView.textArea.text : "";
+        const text = pathView.textArea.text;
+        const line = !listing ? "" : findIn ? findKey(findIn, text) : text;
         if (line === pathLine && !force)
             return;
         pathLine = line;
         // "" if a share is slow to say (see Koil.pathColored): as a dir's,
-        // until it does.
-        pathSyntax = listing ? JSON.parse(koil.pathSyntax(line) || "[]") : [];
+        // until it does. Words to find are colored apart.
+        pathSyntax = JSON.parse(!listing ? "[]" : findIn ? koil.findSyntax(text) : koil.pathSyntax(line) || "[]");
     }
 
     // Finds the listing's lines whose entries applying would change, and
@@ -1629,9 +1890,24 @@ ApplicationWindow {
     }
 
     // Enter in the path field: opens the path (or reads the listing again,
-    // if it didn't change), then goes to the listing.
+    // if it didn't change), then goes to the listing. With no words to
+    // find typed yet, as Esc.
     function openPath() {
-        if (updateListing())
+        if (findIn && !pathView.textArea.text.trim())
+            cancelFind();
+        else if (updateListing())
+            activate(editorView);
+    }
+
+    // Tab: between the listing and the path field, but from words to find
+    // that aren't listed yet, as Enter, as what shows over the listing is
+    // only what they would list.
+    function switchView() {
+        if (activeView !== pathView)
+            activate(pathView);
+        else if (findIn && (found || targetKey(fieldTarget()) !== location))
+            openPath();
+        else
             activate(editorView);
     }
 
@@ -1658,10 +1934,13 @@ ApplicationWindow {
             parent: () => goUp(count),
             open: () => openLine(count),
             openPath: () => openPath(),
-            switch: () => activate(activeView === pathView ? editorView : pathView),
+            switch: () => switchView(),
+            find: () => arg ? findNow(arg) : startFind(false),
+            findHome: () => startFind(true),
+            cancelFind: () => cancelFind(),
             hidden: () => vim.showHidden = !vim.showHidden,
             gitignore: () => vim.gitignore = !vim.gitignore,
-            regex: () => vim.regex = !vim.regex,
+            regex: () => toggleRegex(),
             back: () => zip ? leaveInZip(count) : leaveFile(false, count),
             goBack: () => stepVisits(-Math.max(1, count)),
             goForward: () => stepVisits(Math.max(1, count)),
@@ -1701,11 +1980,30 @@ ApplicationWindow {
         }
     }
 
+    // gr, and its button: whether the path is read as a regex, or with
+    // words to find, see findAsRegex.
+    function toggleRegex() {
+        if (findIn && pathView.textArea.text.trim())
+            findAsRegex();
+        else
+            vim.regex = !vim.regex;
+    }
+
+    // What the listing is sorted by, and whether the other way round: what
+    // words find apart from the others.
+    readonly property string sortedBy: finds ? vim.findSort : vim.sort
+    readonly property bool sortedReverse: finds ? vim.findSortReverse : vim.sortReverse
+
     // Sorts the listing by `by` (one of Vim.sorts), the other way round if
     // `reverse`, as :set sort and sortreverse do.
     function sortBy(by, reverse) {
-        vim.sort = by;
-        vim.sortReverse = reverse;
+        if (finds) {
+            vim.findSort = by;
+            vim.findSortReverse = reverse;
+        } else {
+            vim.sort = by;
+            vim.sortReverse = reverse;
+        }
     }
 
     // The sort button: types gs, which shows the sort menu, or hides it,
@@ -1719,6 +2017,16 @@ ApplicationWindow {
     // Koil.up), on the entry it came from: the listing's cursor's, also
     // from the path field.
     function goUp(count) {
+        // From words being typed, where they're looked for is above them.
+        if (findIn && findIn !== finds?.dir) {
+            const dir = findIn;
+            cancelFind();
+            if (listedPath !== dir && !walkTo(dir, ""))
+                return;
+            if (count > 1)
+                goUp(count - 1);
+            return;
+        }
         const t = editorView.textArea.text;
         const p = activeView === editorView ? vim.cursor : editorView.saved?.cursor ?? 0;
         const up = JSON.parse(koil.up(t, JSON.stringify(editorView.hidden), Txt.lineOf(t, p) - 1, count));
@@ -3620,9 +3928,13 @@ ApplicationWindow {
         const options = {};
         for (const o of vim.options)
             options[o.property] = vim[o.property];
+        // Also while what words found is listed, whose sort :set has then.
+        options.sort = vim.sort;
+        options.sortReverse = vim.sortReverse;
         // A recent folder, `dir`, is gone to, a visit of it (see startUp).
         system.openWindow(root, JSON.stringify(dir ? { path: dir, reveal: false, options: options, jump: true }
-            : { path: location || file, reveal: !location && file !== "", options: options }));
+            : { path: listedPath || file, reveal: !listedPath && file !== "", options: options,
+                commands: finds ? ["find " + finds.words] : [] }));
     }
 
     // Has the command line of the request `start` (see startWith) wait for
@@ -4267,6 +4579,8 @@ ApplicationWindow {
         // Whether the listing has its dirs before its files, else sorted
         // with them (:set dirsfirst).
         property bool dirsFirst: true
+        // The names find leaves out, between commas (:set findskip).
+        property string findSkip: ""
         // The shell :! runs commands in: a path, or a name on the PATH;
         // empty for the system's (root.systemShell).
         property string shell: ""
@@ -4392,8 +4706,12 @@ ApplicationWindow {
         regex: vim.regex
         sort: vim.sort
         sortReverse: vim.sortReverse
+        findSort: vim.findSort
+        findSortReverse: vim.findSortReverse
+        findSkip: vim.findSkip
         dirsFirst: vim.dirsFirst
 
+        onFound: (dir, words, found) => root.showFound(dir, words, found)
         onChangedOnDisk: root.diskChanged = true
         onSynced: root.syncDone()
         onPreviewRead: (path, preview) => root.previewRead(path, preview)
@@ -4402,6 +4720,15 @@ ApplicationWindow {
             if (root.listing && line === root.pathLine)
                 root.pathSyntax = JSON.parse(syntax);
         }
+    }
+
+    // Says what words being typed find is looked for, once that takes a
+    // while (see previewFind).
+    Timer {
+        id: findTimer
+
+        interval: 300
+        onTriggered: root.sayFinding()
     }
 
     // Shows what a command writes as it comes, once it ran a while (see
@@ -4486,8 +4813,12 @@ ApplicationWindow {
 
         interval: 300
         repeat: true
-        running: root.listing && root.counting || infoTimer.running
-        onTriggered: root.infoDots = root.infoDots % 3 + 1
+        running: root.listing && root.counting || infoTimer.running || root.findingSaid !== ""
+        onTriggered: {
+            root.infoDots = root.infoDots % 3 + 1;
+            if (root.findingSaid)
+                root.sayFinding();
+        }
     }
 
     // Has the times after the lines say how long ago they were as time
@@ -4523,7 +4854,10 @@ ApplicationWindow {
         commandWindow: root.activeView === commandView ? root.commandWindowKind : ""
         // Tab while typing in the path field completes the dir being
         // written (see Koil.complete).
-        completer: root.listing && root.activeView === pathView ? (line, cursor) => JSON.parse(koil.complete(line, cursor, false)) : null
+        completer: root.listing && root.activeView === pathView && !root.findIn ? (line, cursor) => JSON.parse(koil.complete(line, cursor, false)) : null
+        // Of words to find, it lists what they find, as Enter.
+        tabIsKey: root.activeView === pathView && root.findIn !== ""
+        finds: root.finds !== null
         // And :e's path, files too, from anywhere, and :!'s, in its shell.
         pathCompleter: (line, cursor) => JSON.parse(koil.complete(line, cursor, true))
         shellCompleter: command => JSON.parse(koil.completeShell(command, vim.shell || root.systemShell,
@@ -4534,7 +4868,7 @@ ApplicationWindow {
         // the file it was opened over.
         wordSources: () => [(root.activeView === pathView ? editorView : pathView).textArea.latest?.text ?? "",
             root.scratchpad ? root.scratchFromFile?.text ?? "" : root.scratchText()]
-        lineHistory: root.pathHistory
+        lineHistory: root.findIn ? root.findHistory : root.pathHistory
         linePrefixes: (root.listing || root.zip !== null && root.zip.dir) && root.activeView === editorView
         // What's in a zip can't be changed, but for what's written in the
         // command-line window over it.
@@ -4542,7 +4876,7 @@ ApplicationWindow {
         bangEntries: root.listing || root.zip !== null && root.zip.dir ? "%" : root.scratchpad ? "<cfile>" : ""
         clipboard: system
         regexEngine: system
-        fileName: root.listing ? root.location : root.filePath
+        fileName: root.listing ? root.listedPath : root.filePath
         lineHeight: editorView.lineHeight
         charWidth: editorView.charWidth
         textTop: root.activeView.textTop
@@ -4558,6 +4892,8 @@ ApplicationWindow {
         defaultVisualWhitespace: settings.visualWhitespace
         dirsFirst: settings.dirsFirst
         defaultDirsFirst: settings.dirsFirst
+        findSkip: settings.findSkip
+        defaultFindSkip: settings.findSkip
         autoSave: settings.autoSave
         defaultAutoSave: settings.autoSave
         autoPairs: settings.autoPairs
@@ -4615,6 +4951,8 @@ ApplicationWindow {
             " q": "shortcuts",
             " ,": "settings",
             " j": "recent",
+            " f": "find",
+            " F": "findHome",
             "K": "info",
             "-": "parent",
             "[": "goBack",
@@ -4628,6 +4966,8 @@ ApplicationWindow {
             "!": "shell"
         }, root.sortKeys, root.activeView === pathView ? {
             "<S-CR>": "update"
+        } : {}, root.activeView === pathView && root.findIn ? {
+            "<Esc>": "cancelFind"
         } : {}, root.web ? {
             " i": "importFiles",
             " I": "importFolder",
@@ -4641,6 +4981,8 @@ ApplicationWindow {
             " q": "shortcuts",
             " ,": "settings",
             " j": "recent",
+            " f": "find",
+            " F": "findHome",
             "!": "shell"
         }, root.filePath ? {
             " r": "reveal",
@@ -4743,6 +5085,11 @@ ApplicationWindow {
         onRegexChanged: root.settingChanged()
         onSortChanged: root.settingChanged()
         onSortReverseChanged: root.settingChanged()
+        // Not as they're put back, once something else is listed.
+        onFindSortChanged: if (root.finds) root.settingChanged()
+        onFindSortReverseChanged: if (root.finds) root.settingChanged()
+        onFindSkipChanged: if (root.finds) root.settingChanged()
+        onModeChanged: if (root.findIn) Qt.callLater(root.dropEmptyFind)
         onDirsFirstChanged: root.settingChanged()
         // The text without the preview can change while the editor's
         // doesn't (the find bar's Replace from its replace field).
@@ -4779,10 +5126,26 @@ ApplicationWindow {
         color: theme.field
         border.color: pathView.textArea.activeFocus ? theme.accent : theme.dark ? "transparent" : "#cecece"
 
+        // Where the words in the field are looked for, while it has those.
+        Text {
+            id: findLabel
+
+            visible: root.findIn !== ""
+            anchors.left: parent.left
+            anchors.leftMargin: 8 * theme.zoom
+            anchors.verticalCenter: parent.verticalCenter
+            width: visible ? Math.min(implicitWidth, pathBar.width / 2) : 0
+            text: qsTr("Find in %1:").arg(root.findIn)
+            textFormat: Text.PlainText
+            elide: Text.ElideMiddle
+            font: theme.font
+            color: theme.dim
+        }
+
         Editor {
             id: pathView
 
-            anchors.left: parent.left
+            anchors.left: findLabel.visible ? findLabel.right : parent.left
             anchors.right: options.left
             anchors.leftMargin: 1
             anchors.rightMargin: 4 * theme.zoom
@@ -4801,8 +5164,11 @@ ApplicationWindow {
             onEdited: {
                 root.pathProblems = [];
                 root.updatePathSyntax();
+                if (root.findIn)
+                    Qt.callLater(root.previewFind);
             }
         }
+
 
         Row {
             id: options
@@ -4812,6 +5178,15 @@ ApplicationWindow {
             anchors.verticalCenter: parent.verticalCenter
             spacing: 1 * theme.zoom
 
+            IconButton {
+                theme: theme
+                iconPath: "M11 6.75 A4.25 4.25 0 1 0 2.5 6.75 A4.25 4.25 0 1 0 11 6.75 Z M9.8 9.8 L13.8 13.8"
+                checkable: true
+                checked: root.findIn !== ""
+                tip: qsTr("Find by Words")
+                shortcuts: ["Space f"]
+                onToggled: checked ? root.startFind(false) : root.leaveFind()
+            }
             IconButton {
                 theme: theme
                 iconPath: "M1.5 8 C3.5 4.8 5.6 3.5 8 3.5 C10.4 3.5 12.5 4.8 14.5 8 C12.5 11.2 10.4 12.5 8 12.5 C5.6 12.5 3.5 11.2 1.5 8 Z M6 8 A2 2 0 1 0 10 8 A2 2 0 1 0 6 8 Z"
@@ -4834,10 +5209,11 @@ ApplicationWindow {
                 theme: theme
                 label: ".*"
                 checkable: true
-                checked: vim.regex
+                // Words to find aren't read as one, but can be made one.
+                checked: vim.regex && !root.findIn
                 tip: qsTr("Use Regular Expression")
                 shortcuts: ["gr"]
-                onToggled: vim.regex = checked
+                onToggled: root.toggleRegex()
             }
             // Checked while the listing isn't sorted as by default.
             IconButton {
@@ -4845,7 +5221,7 @@ ApplicationWindow {
 
                 theme: theme
                 iconPath: "M2 4 H14 M2 8 H10 M2 12 H6"
-                checked: vim.sort !== "name" || vim.sortReverse
+                checked: root.sortedBy !== (root.finds ? "match" : "name") || root.sortedReverse
                 tip: qsTr("Sort")
                 shortcuts: ["gs"]
                 onClicked: root.toggleSortMenu()
@@ -4902,8 +5278,8 @@ ApplicationWindow {
 
         theme: theme
         sorts: root.sorts
-        sort: vim.sort
-        reverse: vim.sortReverse
+        sort: root.sortedBy
+        reverse: root.sortedReverse
         visible: root.listing && /gs$/.test(vim.pendingKeys)
         anchor: sortButton
         onPicked: key => vim.startCommand(["g", "s", key])
@@ -4939,6 +5315,8 @@ ApplicationWindow {
         busyInfos: root.listing ? root.busyInfos : ({})
         links: root.listing ? root.links : root.scratchpad ? root.scratchLooks.links : ({})
         infoDots: root.infoDots
+        // What words found has them highlighted (see Editor.markFound).
+        markFound: root.listing && root.finds ? root.markerOf(root.finds.words) : null
         // Said once, not as a command's error, which would stop a macro.
         onWordsErrorChanged: {
             if (wordsError) {
@@ -4967,6 +5345,33 @@ ApplicationWindow {
                     Qt.callLater(root.updateScratchLooks);
                 else if (root.autoSave)
                     autoSaveTimer.restart();
+            }
+        }
+    }
+
+    // Over the listing, what the words being typed in the path field find
+    // (see previewFind), as the listing will have it once Enter (or a click
+    // here) opens it: vim never edits it, so the listing under it, with its
+    // edits, stays as it is.
+    Editor {
+        id: foundView
+
+        visible: root.listing && root.found !== null
+        anchors.fill: editorView
+        vim: vim
+        findBar: findBar
+        theme: theme
+        system: system
+        listing: true
+        markFound: root.found ? root.markerOf(root.found.words) : null
+
+        MouseArea {
+            anchors.fill: parent
+            onClicked: mouse => {
+                const p = mapToItem(foundView.textArea, mouse.x, mouse.y);
+                const t = foundView.textArea.text;
+                if (t)
+                    root.openFound(Txt.lineOf(t, foundView.textArea.positionAt(p.x, p.y)) - 1);
             }
         }
     }

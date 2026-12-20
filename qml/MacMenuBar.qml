@@ -67,6 +67,12 @@ Platform.MenuBar {
                 onTriggered: menus.app.recentFolders("")
             }
         }
+        // Space f (see main.qml's startFind).
+        Platform.MenuItem {
+            text: qsTr("Find Files…")
+            enabled: !menus.app.boxOpen
+            onTriggered: menus.app.startFind(false)
+        }
         // As its close button does, asking about unsaved changes (see
         // main.qml's onClosing).
         Platform.MenuItem {

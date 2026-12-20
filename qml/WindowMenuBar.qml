@@ -68,6 +68,12 @@ MenuBar {
                 onTriggered: menus.app.recentFolders("")
             }
         }
+        // Space f (see main.qml's startFind).
+        Action {
+            text: qsTr("Find Fi&les…")
+            enabled: !menus.app.boxOpen
+            onTriggered: menus.app.startFind(false)
+        }
         Action {
             text: menus.app.listing ? qsTr("&Update") : qsTr("&Save")
             enabled: !menus.app.boxOpen

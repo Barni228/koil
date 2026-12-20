@@ -120,7 +120,7 @@ ModalBox {
     // What the search matched is in the search highlights' color on a dark
     // theme (the accent's is too dark there, on the current row's most of
     // all), and the accent's on a light one, where that one is too pale.
-    readonly property color markColor: theme.dark ? theme.searchMatch : theme.accent
+    readonly property color markColor: theme.matchMark
     // How tall the list was as the search started, which it stays at
     // least, so the box doesn't change its size at every key; and how tall
     // it is while no search is typed (`filtering` shows the search's line

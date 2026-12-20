@@ -113,7 +113,10 @@
   and a signal a watcher's thread emits once a burst (`Coalesced`).
 - `src/koil.rs`: `Koil` (QML element): wraps `koil_core::Koil` and calls
   listing.rs, taking and giving JSON. `showHidden`, `gitignore`, `regex`,
-  `sort` and `sortReverse` are properties, bound to vim's `:set` options.
+  `sort` and `sortReverse` (and `findSort`, `findSortReverse` and
+  `findSkip`) are properties, bound to vim's `:set` options. It finds what
+  words being typed find (`find`, `found`, `stopFind`, `findRegex`; see
+  Finding).
   It also watches the disk (`watch`, `changedOnDisk`; see Changes on disk),
   counts dirs' sizes (`sizes`, `dirSizes`; see Sorting), applies and
   reads the disk on a thread of its own (`waiting`, `with_koil`,

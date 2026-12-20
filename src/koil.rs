@@ -10,7 +10,7 @@ use cxx_qt::{CxxQtThread, CxxQtType, Threading};
 use cxx_qt_lib::{QString, QStringList};
 use koil_core::apply::Undo;
 use koil_core::{
-    Action, Applied, Conflict, Id, KoilError, Pending, Report, Settings, Sort, Watched,
+    Action, Applied, Conflict, Id, KoilError, Pattern, Pending, Report, Settings, Sort, Watched,
 };
 use notify::event::ModifyKind;
 use notify::{EventKind, RecommendedWatcher, RecursiveMode, Watcher};
@@ -53,6 +53,9 @@ pub mod qobject {
         #[qproperty(bool, regex)]
         #[qproperty(QString, sort)]
         #[qproperty(bool, sort_reverse)]
+        #[qproperty(QString, find_sort)]
+        #[qproperty(bool, find_sort_reverse)]
+        #[qproperty(QString, find_skip)]
         #[qproperty(bool, dirs_first)]
         /// What Koil waits for, while it waits for work on a thread of its
         /// own (see `work::run`), like "Applying"; "" if it doesn't. Its
@@ -83,6 +86,11 @@ pub mod qobject {
         /// them, on the GUI thread.
         #[qsignal]
         fn path_colored(self: Pin<&mut Koil>, line: QString, syntax: QString);
+
+        /// What the words given to `find` last find in `dir`, which that
+        /// couldn't give at once, as it gives them, on the GUI thread.
+        #[qsignal]
+        fn found(self: Pin<&mut Koil>, dir: QString, words: QString, found: QString);
 
         /// What `read_preview` read of `path`: a `preview::Preview`, as
         /// JSON, on the GUI thread.
@@ -173,6 +181,34 @@ pub mod qobject {
         #[qinvokable]
         fn path_syntax(self: &Koil, line: &QString) -> QString;
 
+        /// What `words` would find in `dir` (see `listing::Finds`), as
+        /// they're typed: the first of it, as `listing::Found`. It's looked
+        /// for on a thread, and if that takes more than a moment, this
+        /// gives "", and `found` gives it later; what was looked for before
+        /// is stopped.
+        #[qinvokable]
+        fn find(self: Pin<&mut Koil>, dir: &QString, words: &QString) -> QString;
+
+        /// The parts of the words to find in the path field to color, as a
+        /// list of `listing::Span` (see `listing::find_syntax`).
+        #[qinvokable]
+        fn find_syntax(self: &Koil, words: &QString) -> QString;
+
+        /// The parts of each of `names` (a list of the names on the lines
+        /// of what words found) that `words` are, to highlight: a list of
+        /// `[start, end]` for each (see `listing::found_marks`).
+        #[qinvokable]
+        fn found_marks(self: &Koil, words: &QString, names: &QString) -> QString;
+
+        /// What `find` looks for isn't waited for any more.
+        #[qinvokable]
+        fn stop_find(self: Pin<&mut Koil>);
+
+        /// The regex, as it's written after a dir in the path field, that
+        /// matches what `words` find.
+        #[qinvokable]
+        fn find_regex(self: &Koil, words: &QString) -> QString;
+
         /// What Tab completes in the path field `line` at `cursor`, as
         /// `listing::Completion`; with `files`, the files too (`:e`'s
         /// path).
@@ -202,7 +238,8 @@ pub mod qobject {
 
         /// Reads the listing `text` (with `hidden`), uses the settings, and
         /// opens `open` (relative to the open dir) if it isn't empty, else
-        /// `path` (the path field) if it changed. Returns `listing::Updated`.
+        /// `path` (the path field) if it changed; with `words`, finds those
+        /// there (see `listing::update`). Returns `listing::Updated`.
         /// Entries pasted from a zip are unpacked first (see pasted.rs).
         #[qinvokable]
         fn update(
@@ -211,6 +248,7 @@ pub mod qobject {
             text: &QString,
             hidden: &QString,
             open: &QString,
+            words: &QString,
         ) -> QString;
 
         /// The lines of the listing `text` (with `hidden`) whose entries
@@ -487,6 +525,12 @@ pub struct KoilRust {
     /// files (false here, but main.qml binds it).
     sort: QString,
     sort_reverse: bool,
+    /// The same for what words find, instead of those.
+    find_sort: QString,
+    find_sort_reverse: bool,
+    /// The names words never find, nor what's in them, between commas (see
+    /// `koil_core::Settings::find_skip`).
+    find_skip: QString,
     dirs_first: bool,
     waiting: QString,
     stoppable: bool,
@@ -526,6 +570,10 @@ pub struct KoilRust {
     /// asked for: only the last ones are given.
     typed: Newest<Typed, 1>,
     checks: u64,
+    /// Finds what words being typed find (see `find`), those on a share
+    /// apart (by where it's mounted), and what stops the last one.
+    finds: Newest<Option<PathBuf>, 1>,
+    find_stop: Arc<AtomicBool>,
     /// Whether a dir that's watched (see `watch`) is on a share: the one
     /// open, or one with changes made in its listing, which koil asks the
     /// disk about with any other's.
@@ -551,6 +599,9 @@ struct Current {
     /// What stops the copy's reading, while there's one that can take its
     /// place.
     reading: Option<Arc<AtomicBool>>,
+    /// A copy of it as it is now, to ask on other threads, once one is
+    /// needed (see `shared`).
+    copy: Option<Arc<koil_core::Koil>>,
 }
 
 impl Current {
@@ -559,6 +610,13 @@ impl Current {
         self.stop_reading();
         let stop = self.reading.insert(Arc::default());
         (self.koil.clone(), Arc::clone(stop))
+    }
+
+    /// A copy to ask on another thread, made once for as long as it
+    /// doesn't change, as it can have a lot of paths.
+    fn shared(&mut self) -> Arc<koil_core::Koil> {
+        let copy = (self.copy).get_or_insert_with(|| Arc::new(self.koil.clone()));
+        Arc::clone(copy)
     }
 
     fn stop_reading(&mut self) {
@@ -584,6 +642,7 @@ impl Deref for Current {
 impl DerefMut for Current {
     fn deref_mut(&mut self) -> &mut koil_core::Koil {
         self.stop_reading();
+        self.copy = None;
         &mut self.koil
     }
 }
@@ -883,7 +942,7 @@ impl KoilRust {
     /// What dirs' sizes are measured by, when the listing is sorted by them
     /// (only then are they asked for).
     fn measure(&self) -> Measure {
-        listing::measure(self.koil.settings().sort.by).unwrap_or_default()
+        listing::measure(self.koil.sort().by).unwrap_or_default()
     }
 
     /// Why what's asked can't be done now, if Koil waits for work (see
@@ -906,16 +965,19 @@ impl KoilRust {
     }
 
     fn settings(&self) -> Settings {
-        let by = serde_json::Value::String(self.sort.to_string());
+        let sort = |by: &QString, reverse| Sort {
+            by: serde_json::from_value(serde_json::Value::String(by.to_string()))
+                .unwrap_or_default(),
+            reverse,
+            dirs_first: self.dirs_first,
+        };
         Settings {
             show_hidden: self.show_hidden,
             respect_gitignore: self.gitignore,
             regex: self.regex,
-            sort: Sort {
-                by: serde_json::from_value(by).unwrap_or_default(),
-                reverse: self.sort_reverse,
-                dirs_first: self.dirs_first,
-            },
+            sort: sort(&self.sort, self.sort_reverse),
+            find_sort: sort(&self.find_sort, self.find_sort_reverse),
+            find_skip: listing::names_between_commas(&self.find_skip.to_string()),
         }
     }
 }
@@ -1072,7 +1134,7 @@ impl qobject::Koil {
         }
         let filter = Filter {
             watched: rust.koil.watched(),
-            writes: rust.koil.settings().sort.by.reads_metadata(),
+            writes: rust.koil.sort().by.reads_metadata(),
             files: rust.files.clone(),
         };
         let dirs = filter.watched.dirs.iter();
@@ -1244,6 +1306,53 @@ impl qobject::Koil {
         spans.map_or(QString::default(), |spans| to_json(&spans))
     }
 
+    fn find(mut self: Pin<&mut Self>, dir: &QString, words: &QString) -> QString {
+        let (place, settings) = ((dir.to_string(), words.to_string()), self.settings());
+        let thread = self.qt_thread();
+        let share = remote::share_of(self.koil.current_dir());
+        let mut rust = self.as_mut().rust_mut();
+        let rust = &mut *rust;
+        let stop = Arc::new(AtomicBool::new(false));
+        std::mem::replace(&mut rust.find_stop, Arc::clone(&stop)).store(true, Ordering::Relaxed);
+        let (koil, stopped) = (rust.koil.shared(), Arc::clone(&stop));
+        let job = move || {
+            let found = listing::find(&koil, &place.0, &place.1, settings, stop);
+            found.map_or(QString::default(), |found| to_json(&found))
+        };
+        // Without threads, on the web.
+        if cfg!(target_os = "emscripten") {
+            return job();
+        }
+        let (dir, words) = (dir.clone(), words.clone());
+        let give = move |found: QString| {
+            let _ = thread.queue(move |koil| {
+                if !stopped.load(Ordering::Relaxed) {
+                    koil.found(dir, words, found);
+                }
+            });
+        };
+        let found = (rust.finds).run_for(SYNC_BLOCKS_FOR, share, job, give);
+        found.unwrap_or_default()
+    }
+
+    fn stop_find(self: Pin<&mut Self>) {
+        self.find_stop.store(true, Ordering::Relaxed);
+    }
+
+    fn found_marks(&self, words: &QString, names: &QString) -> QString {
+        let names: Vec<String> = from_json(names);
+        to_json(&listing::found_marks(&words.to_string(), &names))
+    }
+
+    fn find_syntax(&self, words: &QString) -> QString {
+        to_json(&listing::find_syntax(&words.to_string()))
+    }
+
+    fn find_regex(&self, words: &QString) -> QString {
+        let regex = Pattern::Find(words.to_string()).to_regex(&self.settings().find_skip);
+        QString::from(regex.unwrap_or_default().as_str())
+    }
+
     fn complete(self: Pin<&mut Self>, line: &QString, cursor: i32, files: bool) -> QString {
         let cursor = usize::try_from(cursor).unwrap_or(0);
         to_json(&self.completion(line.to_string(), cursor, files))
@@ -1305,6 +1414,7 @@ impl qobject::Koil {
         text: &QString,
         hidden: &QString,
         open: &QString,
+        words: &QString,
     ) -> QString {
         let failed = |message| listing::Updated {
             message,
@@ -1315,11 +1425,13 @@ impl qobject::Koil {
         }
         let settings = self.settings();
         let (path, text, open) = (path.to_string(), text.to_string(), open.to_string());
+        let words = words.to_string();
         let mut hidden = read_hidden(hidden);
         let remote = self.reads_remote(&[path.trim(), &open]);
         let update = move |koil: &mut _, text: &str, hidden: &[Hidden]| {
             let open = (!open.is_empty()).then_some(open.as_str());
-            listing::update(koil, &path, text, hidden, &settings, open)
+            let words = (!words.is_empty()).then_some(words.as_str());
+            listing::update(koil, &path, text, hidden, &settings, open, words)
         };
         if !hidden.iter().any(|h| h.text.starts_with(listing::IN_ZIP)) {
             let updated = (self.as_mut()).reading(remote, move |koil| update(koil, &text, &hidden));

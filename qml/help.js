@@ -127,6 +127,8 @@ function sections(help) {
                     + "to: the dir you leave and the new one go after them, so `[` still reaches each "
                     + "dir, once. In a file or the "
                     + "scratchpad, `[` goes back as `-` does."],
+                ["`Space f`  `:find`", "Find files and folders by words in their names, which show as you type "
+                    + "(see `:h find`). `Space F` finds them in all of your home folder."],
                 ["`Space j`  `:z`", "Go to a folder you were in lately, picked from a list, or with `:z "
                     + "words`, the best one that has them (see `:h recent`)."],
                 ["`_`", "The scratchpad (from a file too): text of your own, never saved, kept as you left "
@@ -186,7 +188,7 @@ function sections(help) {
             tags: ["set", "se", "options", "option", "fontsize", "fs", "guifont", "gfn", "font",
                 "number", "nu", "relativenumber", "rnu", "syntax", "syn", "wrap", "visualwhitespace", "vws", "whitespace",
                 "sidescrolloff", "siso", "hidden", "hid",
-                "gitignore", "ignore", "regex", "re", "sort", "sortreverse", "sr", "dirsfirst", "df", "autosave", "as",
+                "gitignore", "ignore", "regex", "re", "sort", "sortreverse", "sr", "dirsfirst", "df", "findskip", "autosave", "as",
                 "autopairs", "ap", "autoindent", "ai", "colors", "theme", "shellenv", "guipty", "previewwidth",
                 "pvw", "previewer"],
             intro: "`:set` alone lists the options that aren't at their default. Several can be set at "
@@ -217,10 +219,14 @@ function sections(help) {
                     + "with `(?!…)` leaves dirs out, unsearched: `(?!(.*/)?target/).*\\.rs`."],
                 ["`sort`", "What the listing is sorted by (see `:h gs`), like `:set sort=size`: `name`, "
                     + "`natural`, `extension`, `size`, `disk`, `modified`, `created` or `accessed`. Default "
-                    + "`name`."],
+                    + "`name`. While it's what words find, its own: `match`, the best first, until something "
+                    + "else is listed (see `:h find`)."],
                 ["`sortreverse`  `sr`", "Sort the other way round."],
                 ["`dirsfirst`  `df`", "Folders before files, else sorted with them. Sorted by size, a folder "
                     + "goes after the files until its size is counted. Default: the one in Settings (on)."],
+                ["`findskip`", "The folders and files `Space f` leaves out, with what's in them (see `:h find`): "
+                    + "whole names, between commas, where a `*` is any text, like `:set findskip=node_modules,*.tmp`. "
+                    + "Default: the one in Settings (none)."],
                 ...(web ? [] : [["`previewwidth`  `pvw`", "How much of the window's width the preview pane "
                     + "takes, in percent, 10 to 90 (see `:h preview`). Default: the one in Settings (40), which "
                     + "dragging the pane's edge changes."]]),
@@ -471,7 +477,7 @@ function sections(help) {
         },
         {
             title: "Search",
-            tags: ["search", "/", "?", "regex", "regexp", "pattern", "lookbehind", "lookahead", "find", "replace", "n", "*",
+            tags: ["search", "/", "?", "regex", "regexp", "pattern", "lookbehind", "lookahead", "find bar", "replace", "n", "*",
                 "gn", "gN", "g/", "\\%V"],
             rows: [
                 ["`/pattern`  `?pattern`", "Search forward or backward, with regexes as Perl's (`\\bword\\b`, "
@@ -829,7 +835,7 @@ function sections(help) {
             title: "Keys starting with Space",
             tags: ["space", "<space>", "leader", "undolist", "undol", ":settings", ":sett"],
             intro: "Koil's own, in the listing and the path field. In a file, `Space Space` saves, `Space r`, "
-                + "`Space o` and `Space O` take the file, and `Space j`, `Space q` and `Space ,` work everywhere, "
+                + "`Space o` and `Space O` take the file, and `Space f`, `Space F`, `Space j`, `Space q` and `Space ,` work everywhere, "
                 + "`Space q` in visual mode too. Each is "
                 + "a command too, which does the same wherever the keys do something (`:apply` in a file "
                 + "saves), so a shortcut or `koil -c` can say what it does: `koil ~/src -c undolist`.",
@@ -851,6 +857,8 @@ function sections(help) {
                     : isWindows && !web ? [["`Space P`  `:quicklook`", "Show the entry on the line (in a file, the "
                     + "file) in PowerToys' Peek, or in QuickLook, which follows the cursor, or close that, as "
                     + "`Space` does (see `:h quicklook`)."]] : []),
+                ["`Space f`  `:find`", "Find files and folders by words in their names, as you type, in the "
+                    + "dir that's open, or with `Space F`, in all of your home folder (see `:h find`)."],
                 ["`Space j`  `:z`", "Go to a recent folder, picked from those you go to most, or with `:z "
                     + "words`, the best one that has them (see `:h recent`)."],
                 ["`Space q`  `:shortcuts`", "List your shortcuts, and the built-in ones (see `:h shortcuts`)."],
@@ -860,7 +868,7 @@ function sections(help) {
                     + "`:h import`)."]
             ],
             note: "Shortcuts of yours can start with `Space` too, like `Space c`. The commands can be cut "
-                + "short, as vim's: `:ap`, `:undol`, `:rev`, `:o`, `:openw`, `:sho`, `:sett`, `:imp`, `:exp`."
+                + "short, as vim's: `:ap`, `:undol`, `:rev`, `:o`, `:openw`, `:fin`, `:sho`, `:sett`, `:imp`, `:exp`."
         },
         {
             title: "Ctrl keys",
@@ -1066,6 +1074,51 @@ function sections(help) {
             ],
             note: "Nothing in a zip can be changed (`E21`), nor can anything be pasted in one. Moving, searching "
                 + "and yanking work as ever."
+        },
+        {
+            title: "Finding files",
+            tags: ["find", ":find", "fin", ":fin", "find files", "fuzzy", "best match", "findskip"],
+            intro: "`Space f` puts words in place of the path, to find files and folders by, in the dir that's "
+                + "open and all those in it. What they find shows over the listing as you type, the best first: "
+                + "a name that is the word, then one that is it before its extension (`bob.txt`), one that has "
+                + "it as a whole word (`my-bob`), at a word's start (`bobcat`), and anywhere. Your listing stays "
+                + "as it was under them, with its edits.",
+            rows: [
+                ["`Space f`  `:find`", "Type the words, or go on with those there (" + (isMac ? "`⌘⌫`" : "`Esc` then `cc`")
+                    + " clears them)."],
+                ["`Space F`", "The same in all of your home folder, with the words already typed."],
+                ["`:find words`", "List what they find at once."],
+                ["`bob`", "`bob` anywhere in the name. Case is ignored, unless the word has an uppercase letter."],
+                ["`koil list`", "`list` in the name, and `koil` before it, in the name or the path."],
+                ["`bob/`", "Only folders."],
+                ["`*.txt`", "A word with a `*` is the whole name, where the `*` is any text: `koil *.rs` finds the "
+                    + "`.rs` files with `koil` in their name or path."],
+                ["`-target`", "Leave out what's named `target` (all of its name; `-*test*` a part of it), and "
+                    + "everything in it. `:set findskip` (and Settings) has names to leave out always, but when "
+                    + "you look for them."],
+                ["`\"my file\"`", "Quotes keep a space in a word, and make `-`, `*` and `/` plain (`\"-x\"`)."],
+                ["`/bob`  `.env`", "A name that starts with `bob`; a hidden one, also while `g.` doesn't show them."],
+                ["highlights", "What the words are in each name is underlined, as a list's search shows what "
+                    + "it matched, as you type and once it's listed."],
+                ["`Enter`  `Tab`", "List what's found, with the cursor on the best, to open, rename, delete or copy "
+                    + "as in any listing (so does a click on one, with the cursor there). `Tab` there goes back to "
+                    + "the words."],
+                ["`Shift+Enter`", "List it, but stay in the words."],
+                ["`↑`  `↓`", "The words you found by before (`k` and `j` once you aren't typing)."],
+                ["`Esc`", "Stop typing, to edit the words with vim's keys. `Esc` again (or the first, with no "
+                    + "words) goes back to the listing as it was."],
+                ["`-`  `[`", "From what's found: to the dir it looked in, or to where you were before."],
+                ["`gr`", "Turn the words into the regex that finds the same, to change it in ways they can't say. "
+                    + "There's no way back to words."],
+                ["`gs`", "Sorts what's found by something else (`gsm`: modified last) until you list something "
+                    + "else, and `gsb` by the best again."],
+                ["`koil --find`", "From a terminal: `koil ~/src --find 'main *.rs'` lists what the words "
+                    + "find in `~/src`, as `-c 'find main *.rs'` does (see `:h -c`)."]
+            ],
+            note: "What git ignores is found too, unless `gi` hides it. More than 10,000 can't be listed: the "
+                + "first 300 show as you type, so write more of the name."
+                + (isMac && !web ? " From above `~/Library`, what's in it isn't found, unless `g.` shows hidden "
+                    + "entries." : "")
         },
         {
             title: "Recent folders",
