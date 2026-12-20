@@ -153,7 +153,10 @@ function sections(help) {
                     + "regex`). Write `/`, also on Windows: in a pattern, `\\` escapes."
                     + (isWindows ? " `/` alone is the drives, and `t:` drive T's root." : "")],
                 ["glob", "A dir matches with its `/`: `*` is only files, `*/` only dirs, `{*,*/}` both. "
-                    + "`*` skips names starting with `.`, but `.*` and `**/.env` show them."],
+                    + "`*` skips names starting with `.`, but `.*` and `**/.env` show them. Case is ignored "
+                    + "unless it has an uppercase letter (so does a regex)."
+                    + (isMac && !web ? " From above `~/Library`, `**` doesn't search it, unless hidden entries "
+                        + "are shown (`g.`) or it's named, like `~/Lib*/*`." : "")],
                 ["`Enter`  `Shift+Enter`", "In the path field: open it and go to the listing, or open it and "
                     + "stay."],
                 ["`k`  `j`", "In the path field: the dirs listed before (`↑` and `↓` while typing)."],
@@ -210,7 +213,8 @@ function sections(help) {
                 ["`hidden`  `hid`", "Show entries starting with `.`."],
                 ["`gitignore`  `ignore`", "Hide what git ignores, and `.git`."],
                 ["`regex`  `re`", "Read the path as a regex, not a glob. `,` is any character but `/`. It "
-                    + "can look around, as a search's (see `:h search`): `,*(?<!\\.min)\\.js`."],
+                    + "can look around, as a search's (see `:h search`): `,*(?<!\\.min)\\.js`. One that starts "
+                    + "with `(?!…)` leaves dirs out, unsearched: `(?!(.*/)?target/).*\\.rs`."],
                 ["`sort`", "What the listing is sorted by (see `:h gs`), like `:set sort=size`: `name`, "
                     + "`natural`, `extension`, `size`, `disk`, `modified`, `created` or `accessed`. Default "
                     + "`name`."],

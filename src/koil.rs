@@ -1047,7 +1047,7 @@ impl qobject::Koil {
             .as_mut()
             .with_koil("Reading", (slow, true), move |koil, _| {
                 (koil.open_with(location, settings))
-                    .map(|()| String::new())
+                    .map(|()| listing::not_searched(koil))
                     .map_err(|e| listing::describe_open(&e))
             });
         outcome(opened.unwrap_or_else(|| Err(STOPPED.to_string())))

@@ -953,6 +953,8 @@ ApplicationWindow {
             return false;
         }
         showListing(true, from || "");
+        if (r.message)
+            vim.showMessage(r.message);
         return true;
     }
 

@@ -59,13 +59,20 @@ until you apply, and your edits stay while you go through other dirs.
   `*` shows only files, `*/` only dirs, and `{*,*/}` both. As in a shell,
   `*` skips names starting with `.`, but `.*` or `**/.env` shows them even
   while hidden entries are off (`g.`).
+- **`~/Library` on macOS** is skipped like a hidden folder by a pattern that
+  starts above it (`~/**/*.txt`), which the status line says. To search it,
+  show hidden entries (`g.`), name it (`~/Lib*/*`) or start in it
+  (`~/Library/**/*.plist`).
 - **Regex paths** (`gr`) must match the whole path below the dir they start
   in. For convenience, `,` is the same as `.` except it doesn't match `/`,
   which is useful to list things without going into subdirectories
-  (`dir/,*` matches `dir/file.txt` but not `dir/subdir/file.txt`).
-- **Smart case**: search, `:s` and `Tab` completion ignore case unless you
-  type an uppercase letter. Search takes JavaScript regexes (`\d{3}`,
-  `\bword\b`), not vim's.
+  (`dir/,*` matches `dir/file.txt` but not `dir/subdir/file.txt`). One that
+  starts with `(?!…)` leaves things out, and doesn't search the folders it
+  rules out: `~/(?!(.*/)?(node_modules|target)/).*\.rs`.
+- **Smart case**: search, `:s`, patterns in the path field and `Tab`
+  completion ignore case unless you type an uppercase letter, so
+  `~/**/*readme*` finds `README.md` (a regex with `(?-i)` in it doesn't).
+  Search takes JavaScript regexes (`\d{3}`, `\bword\b`), not vim's.
 - **Replace** with vim's `:s`: `:%s/old/new/g`, or in visual mode `:s` in
   only the selection. As you type it, the text shows what it would become,
   and `Esc` puts it back. In the listing a line starts at its name, so

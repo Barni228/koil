@@ -1527,6 +1527,34 @@ fn test_dirs_pattern() {
 }
 
 #[test]
+fn test_pattern_smart_case() {
+    let (_temp, mut koil) = koil();
+    let dir = render(&koil).path;
+    let updated = navigate(
+        &mut koil,
+        &format!("{dir}/**/*FILE*"),
+        &Settings::default(),
+        None,
+    );
+    assert!(updated.ok && render(&koil).names.is_empty());
+    let path = format!("{dir}/**/file*");
+    let updated = navigate(&mut koil, &path, &Settings::default(), None);
+    // everything there is searched, so there's nothing to tell
+    assert_eq!(updated.message, "");
+    assert_eq!(render(&koil).names, ["file.rs"]);
+
+    // a regex too, where an escape's letters don't count
+    let regex = Settings {
+        regex: true,
+        ..Settings::default()
+    };
+    for (pattern, names) in [(r".*FILE\S*", &[][..]), (r".*file\S*", &["file.rs"])] {
+        let updated = navigate(&mut koil, &format!("{dir}/{pattern}"), &regex, None);
+        assert!(updated.ok && render(&koil).names == names, "{pattern}");
+    }
+}
+
+#[test]
 fn test_home() {
     let Some(home) = std::env::home_dir() else {
         return;

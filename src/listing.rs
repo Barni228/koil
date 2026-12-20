@@ -988,6 +988,11 @@ pub fn update(
     // As the listing names it, so in the drives, its drive (`C:`).
     let from = koil.relative(&before_dir);
     let from = from.as_ref().and_then(|rest| rest.components().next());
+    // Not at each update of the same listing.
+    let note = || match updated.moved {
+        true => not_searched(koil),
+        false => String::new(),
+    };
     Updated {
         ok: true,
         problems: warning_problems(&parsed, &updated.warnings),
@@ -995,11 +1000,22 @@ pub fn update(
         from: from
             .map(|dir| format!("{}/", dir.as_os_str().to_string_lossy()))
             .unwrap_or_default(),
-        message: (updated.warning.as_ref())
-            .map(|warning| warning.message(show_path))
-            .unwrap_or_default(),
+        message: (updated.warning.as_ref()).map_or_else(note, |warning| warning.message(show_path)),
         ..Updated::default()
     }
+}
+
+/// What to tell the user of the open pattern: that the user's `Library` on
+/// macOS isn't searched (see `Koil::not_searched`), as it may have what they
+/// look for. Nothing if nothing is left out.
+pub fn not_searched(koil: &Koil) -> String {
+    let Some(dir) = koil.not_searched() else {
+        return String::new();
+    };
+    format!(
+        "`{}` isn't searched (`g.` shows hidden entries, and searches it)",
+        show_path(&dir)
+    )
 }
 
 /// Whether the pattern `koil` has open must be read again for `settings`:

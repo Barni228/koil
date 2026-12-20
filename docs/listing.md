@@ -127,6 +127,25 @@
   shown. After the update the field shows the location as Koil does, with
   no quotes (`showPath`). koil-core also reads a `~` at the start as the
   home dir, also right after a quote (`"~/x"`, unlike a shell).
+- **Searching from `~`**: a pattern over the home dir (`~/**/*readme*`)
+  is how to find something whose dir isn't known. koil-core does most of
+  it (see Walking and Patterns in its CLAUDE.md): a pattern has smart
+  case, and up to a million paths are searched (100,000 was less than a
+  home dir has). On macOS, a pattern that starts above `~/Library`
+  doesn't search it, unless hidden entries are shown or a part other
+  than `**` matches its name: it has as many files as the rest of the
+  home dir, nearly all of them apps' own, and macOS asks whether Koil
+  can read other apps' data. But iCloud Drive (`~/Library/Mobile
+  Documents`) and other clouds' folders (`~/Library/CloudStorage`) are
+  in it too. The status line says so (`listing::not_searched`) whenever
+  such a pattern is opened, not at each update of it, as "no matches"
+  there would mislead. The watcher skips what isn't searched (hidden
+  dirs, `~/Library`, and the dirs a regex rules out with a `(?!…)` at
+  its start, which is how to leave some out:
+  `~/(?!(.*/)?(node_modules|target)/).*\.rs`), where apps write all the
+  time: each sync reads all of it again. A walk of a home dir of 369,000
+  paths took 0.4 s (1.3 the first time), or 0.1 without what git ignores
+  (70,000).
 - **Path history** (`pathHistory` in main.qml, `vim.lineHistory`): every
   location the listing shows goes last in the history (`onLocationChanged`,
   so from the field, Enter, `-`, Open Folder, or the open dir renamed on
