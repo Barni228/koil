@@ -1211,6 +1211,20 @@ public:
              rows.at(line) * rowHeight() };
   }
 
+  // Has the TextEdit build the lines in view from scratch (see redrawText),
+  // as Qt does when fonts change (q_invalidate, a slot of Qt's, not
+  // public), which tells the document all of its text changed, though it
+  // didn't: so the lines only measured lose what shapeInView laid out of
+  // them for this frame, which is laid out again. Before that, a long
+  // listing shown again in place of a long one (the same dir read again
+  // with `:set hidden`, a find that found as much) had only its first line
+  // drawn, until an edit.
+  void rebuild()
+  {
+    QMetaObject::invokeMethod(textEdit, "q_invalidate");
+    shapeInView();
+  }
+
 protected:
   // Qt's QTextDocument calls this with the part of the text that changed
   // (an edit, or new colors: what a highlighter colors while an edit is
@@ -2442,12 +2456,19 @@ redrawText(QObject* textEdit)
   // q_invalidate (a slot of Qt's, not public) is what Qt runs when fonts
   // change. It must run right before the frame is synced: a change after it
   // (to the text, its colors or the selection) asks for the changed lines
-  // only, as before.
+  // only, as before. The layout lays out the lines in view after it (see
+  // TextLayout::rebuild).
   QObject::connect(
     item->window(),
     &QQuickWindow::afterAnimating,
     item,
-    [item] { QMetaObject::invokeMethod(item, "q_invalidate"); },
+    [item] {
+      auto* textDocument = item->property("textDocument").value<QObject*>();
+      if (auto* layout = childOf<TextLayout>(textDocument))
+        layout->rebuild();
+      else
+        QMetaObject::invokeMethod(item, "q_invalidate");
+    },
     Qt::SingleShotConnection);
 }
 

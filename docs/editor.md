@@ -78,7 +78,13 @@
   runs Qt's `q_invalidate` slot (what it runs when fonts change: build
   everything again) on the window's `afterAnimating`, right before the
   frame is synced, since a change after it (text, colors, selection) would
-  ask for the changed lines only again.
+  ask for the changed lines only again. That tells the document all of its
+  text changed, so the layout measures its lines again, and those in view
+  lose what it had laid out of them for that frame (see Measured lines),
+  which Qt Quick then draws as nothing: a long listing shown again in place
+  of a long one (`:set hidden`, a find that found as much) had only its
+  first line drawn, until an edit. So the layout lays them out again right
+  after (`TextLayout::rebuild`).
   Qt decides whether a text is long only when it's set, so one that grew
   long by edits (a paste of 100,000 lines) had all its lines built, and
   each key took seconds (`j` 1.7 s, against 80 ms in the same text
