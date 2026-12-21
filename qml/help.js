@@ -191,7 +191,7 @@ function sections(help) {
                 "sidescrolloff", "siso", "hidden", "hid",
                 "gitignore", "ignore", "regex", "re", "sort", "sortreverse", "sr", "dirsfirst", "df", "findskip", "autosave", "as",
                 "autopairs", "ap", "autoindent", "ai", "colors", "theme", "shellenv", "guipty", "previewwidth",
-                "pvw", "previewer"],
+                "pvw", "previewer", "readonly", "ro", "noreadonly", "noro", "read-only", "modifiable", "E21"],
             intro: "`:set` alone lists the options that aren't at their default. Several can be set at "
                 + "once: `:set nu rnu fs=18`. They last until the window closes; `:settings` saves them (see `:h settings`).",
             rows: [
@@ -246,6 +246,10 @@ function sections(help) {
                 ["`spell`  `spellcode`  `spellnames`", "Underline misspelled words: in text and code's comments, "
                     + "in code's names and strings too, and in the listing's names (see `:h spelling`). Default: "
                     + "those in Settings (off, on and off)."],
+                ["`readonly`  `ro`", "Read-only: files and the listing can't be edited (`E21`), until `:set noro`. "
+                    + "Moving, searching and yanking work as ever, and changes made before can still be saved "
+                    + "or applied. The status line says `READ-ONLY`. The scratchpad never is, and what's in a "
+                    + "zip always is (see `:h zips`)."],
                 ["`theme`", "`system` (the system's), `light` or `dark`, in every window, as it's Koil's, until Koil "
                     + "quits or it's set again. Default: the one in Settings (`system`)."],
                 ["`confirm`", "When applying asks first: `always`, `deleting` (when it would delete something) "
@@ -300,7 +304,7 @@ function sections(help) {
             intro: "`:settings` takes what `:set` does, but for the settings Koil saves and starts with (those "
                 + "Settings shows), and uses them now too: `:settings fs=15 nowrap theme=dark`. `fs?` shows "
                 + "the saved one, and `&` goes back to Koil's own default. Alone, it opens Settings (`Space ,`). "
-                + "Only `:set` has `sidescrolloff`, `hidden`, `gitignore`, `regex`, `sort` and `sortreverse`, "
+                + "Only `:set` has `sidescrolloff`, `hidden`, `gitignore`, `regex`, `sort`, `sortreverse` and `readonly`, "
                 + "which aren't saved.",
             rows: [
                 ["`fontsize`  `theme` …", "The other options, as `:set` takes them (see `:h set`)."],
@@ -1058,7 +1062,7 @@ function sections(help) {
         },
         {
             title: "Zips",
-            tags: ["zips", "archive", "archives", "unzip", "unpack", "extract", "jar", "read-only", "readonly", "E21"]
+            tags: ["zips", "archive", "archives", "unzip", "unpack", "extract", "jar"]
                 .concat(web ? [] : ["zip"]),
             intro: "`Enter` on a zip (by what it has, not its name, so a `.jar` too) shows it as a folder, "
                 + "without unpacking it: `Enter` goes into a folder in it, a zip in it, or a text file, and `-` "
@@ -1077,7 +1081,8 @@ function sections(help) {
                     ["`Space o`  `Space r`", "Open the zip itself in its default app, or show it in "
                     + fileManager + "."]])
             ],
-            note: "Nothing in a zip can be changed (`E21`), nor can anything be pasted in one. Moving, searching "
+            note: "Nothing in a zip can be changed (`E21`), nor can anything be pasted in one, so the status "
+                + "line says `READ-ONLY`, as with `:set readonly` (see `:h readonly`). Moving, searching "
                 + "and yanking work as ever."
         },
         {

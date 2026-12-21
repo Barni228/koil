@@ -721,6 +721,8 @@ TestCase {
         vim.fileName = "";
         vim.autoPairs = true;
         vim.autoIndent = true;
+        vim.readOnly = false;
+        vim.scratchpad = false;
         vim.nextMisspelled = null;
         vim.commandKeys = {};
         vim.visualCommandKeys = {};
@@ -10305,6 +10307,140 @@ TestCase {
         compare(vim.editor.text, text.slice(1));
         keys("uu");
         compare(vim.editor.text, text);
+    }
+
+    // :set readonly keeps the text as it is, as what's locked is, until
+    // it's off: also from u and Ctrl-R, whose steps stay to undo and redo.
+    function test_readOnly() {
+        load("one two\nthree");
+        keys("xx.u");
+        const text = editor.text;
+        compare(text, "e two\nthree");
+        keys(":set readonly<CR>");
+        verify(vim.readOnly);
+        compare(vim.modeLabel, "READ-ONLY");
+        const refused = "E21: Can't change this: it's read-only (:set noreadonly)";
+        for (const k of ["x", "dd", "i", "A", "o", "p", "J", "~", ">>", "vd", "Vp", "<C-v>jI", ":d<CR>",
+            ":s/t/T/<CR>", ":g/t/d<CR>", ":norm x<CR>", "u", "<C-r>", "5u"]) {
+            keys("gg");
+            vim.message = "";
+            keys(k);
+            compare([editor.text, vim.mode, vim.message], [text, "normal", refused], k);
+        }
+        compare([vim.undoStack.length, vim.redoStack.length], [2, 1]);
+        vim.nativeUndo(false);
+        vim.externalEdit(() => vim.replaceRange(0, 1, "X"));
+        vim.filterLines(1, 1, "X\n", null);
+        compare(editor.text, text);
+        // Only the matches of a :s typed show.
+        keys("gg:%s/t/T/g");
+        compare(editor.text, text);
+        keys("<Esc>");
+        keys("ggVy");
+        compare(vim.registers["\""].text, text.split("\n")[0] + "\n");
+        keys("v");
+        compare(vim.modeLabel, "-- VISUAL -- READ-ONLY");
+        keys("<Esc>:set noro<CR>");
+        compare([vim.readOnly, vim.modeLabel], [false, ""]);
+        keys("u");
+        compare(editor.text, "ne two\nthree");
+        keys("<C-r><C-r>");
+        compare(editor.text, " two\nthree");
+    }
+
+    function test_readOnlyOption() {
+        load("a");
+        keys(":set ro<CR>:set ro?<CR>");
+        compare([vim.readOnly, vim.message], [true, "  readonly"]);
+        keys(":set ro!<CR>:set ro?<CR>");
+        compare([vim.readOnly, vim.message], [false, "noreadonly"]);
+        keys(":set invro<CR>");
+        verify(vim.readOnly);
+        keys(":set ro&<CR>");
+        verify(!vim.readOnly);
+        // What a zip has is read-only whatever the option is, and stays so.
+        const locked = "E21: Can't change this: it's in a zip";
+        vim.locked = "it's in a zip";
+        compare(vim.modeLabel, "READ-ONLY");
+        keys(":set ro?<CR>");
+        compare(vim.message, "  readonly");
+        keys(":set noro<CR>");
+        compare([vim.message, vim.readOnly], [locked, false]);
+        keys(":set ro<CR>");
+        compare([vim.message, vim.readOnly], ["", true]);
+        keys("x");
+        compare(vim.message, locked);
+        keys(":set ro!<CR>");
+        compare([vim.message, vim.readOnly], [locked, false]);
+        vim.locked = "";
+        keys("x");
+        compare(editor.text, "");
+    }
+
+    // Koil's own edits are still made: what changed on disk, and a file
+    // read again.
+    function test_readOnlyKoilsEdits() {
+        load("one\ntwo");
+        keys("jAX<Esc>:set ro<CR>");
+        vim.mergeEdits([{ start: 0, end: 0, text: "zero\n", hidden: [] }], false);
+        compare(editor.text, "zero\none\ntwoX");
+        vim.replaceText("ONE\ntwoX", []);
+        compare(editor.text, "ONE\ntwoX");
+        // The apply question's u.
+        vim.koilsEdit(() => vim.startCommand(["u"]));
+        compare(editor.text, "zero\none\ntwoX");
+        keys("x");
+        compare(editor.text, "zero\none\ntwoX");
+        // An edit that fails leaves it read-only.
+        let failed = false;
+        try {
+            vim.koilsEdit(() => { throw new Error("no"); });
+        } catch (e) {
+            failed = true;
+        }
+        keys("x");
+        compare([failed, editor.text], [true, "zero\none\ntwoX"]);
+    }
+
+    // The path field, the command-line window and the scratchpad can still
+    // be edited, the last also by :_! and :_put from a read-only text.
+    function test_readOnlyElsewhere() {
+        load("one two");
+        keys("yw");
+        vim.readOnly = true;
+        vim.singleLine = true;
+        keys("x");
+        compare([editor.text, vim.modeLabel], ["ne two", ""]);
+        vim.singleLine = false;
+        vim.commandWindow = ":";
+        keys("x");
+        compare(editor.text, "e two");
+        vim.commandWindow = "";
+        keys("x");
+        compare([editor.text, vim.modeLabel], ["e two", "READ-ONLY"]);
+        shells.clear();
+        scratchPuts.clear();
+        keys(":_put 0<CR>:_!ls<CR>:%_!sort<CR>:!ls<CR>");
+        compare([shells.count, scratchPuts.count], [3, 1]);
+        vim.scratchpad = true;
+        compare(vim.modeLabel, "");
+        keys("xiZ<Esc>");
+        compare(editor.text, "Z two");
+        vim.putAtEnd("three\n", []);
+        compare(editor.text, "Z two\nthree");
+        vim.replaceWhole("four");
+        compare(editor.text, "four");
+        keys("u");
+        compare(editor.text, "Z two\nthree");
+        // Turned on or off there, it's the others' only.
+        keys(":set noro<CR>");
+        compare([vim.readOnly, vim.message], [false, ""]);
+        keys(":set ro<CR>");
+        compare([vim.readOnly, vim.message, vim.messageIsError],
+            [true, "Files and the listing are read-only now, but not the scratchpad", false]);
+        vim.scratchpad = false;
+        keys("x");
+        compare(editor.text, "Z two\nthree");
     }
 
     // A key typed in normal mode with nothing typed before it goes to

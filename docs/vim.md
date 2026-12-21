@@ -426,6 +426,31 @@
 - **Locked text** (`locked`, why it can't be changed, or ""): as vim's
   `nomodifiable`, for what a zip has (see Zips). `refusesChange` says so in
   the status line.
+- **Read-only** (`:set readonly`, `ro`; `vim.readOnly`): the same, turned
+  on and off by the user (`unchangeable` is why the text can't be changed,
+  for either). It's what vim calls `nomodifiable`: its `readonly` lets the
+  text be edited, with a warning, and refuses `:w`, but who asks for a
+  read-only mode wants no edits. It's the window's, as Koil's other options
+  are, not a buffer's as in vim, so files opened from a read-only listing
+  are too. The mode in the status line says `READ-ONLY`, for a zip too, so
+  both look the same. It isn't saved, and a new window takes it with the
+  other options.
+  - Not the scratchpad (`vim.scratchpad`): it's never saved, so there's
+    nothing to keep from an accident, and it's where notes go while
+    reading, as over a zip, whose lock isn't the scratchpad's either. So
+    `:_!` and `:_put` work, and `:set ro` typed there says that it's for
+    the others.
+  - Nor where vim edits the path field or the command-line window, which
+    are only typed in to go somewhere or run something.
+  - It keeps out the user's edits, not Koil's (`koilsEdit`): a file read
+    again, the listing as it changed on disk or is shown again (`gs`,
+    `g.`), and Discard and `u` in the question before applying.
+  - What was changed before can be saved, applied or discarded, but `u`
+    is refused, before its step goes to the redo stack without its edit
+    (a zip has none to undo). With none left, `u` still asks to undo the
+    last apply, which isn't an edit.
+  - In a zip, `:set ro?` says `readonly` whatever the option is, and
+    `:set noro` that it's still locked.
 - **Hidden text**: an icon (any one character; in the listing, a file's
   icon, hiding its ID) can hide some text. The document holds the plain
   icon, and `vim.hidden` keeps the text as `{ at, icon, text }` entries

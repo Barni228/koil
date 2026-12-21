@@ -478,7 +478,7 @@
     `linePrefixes`), by the listing's order of names, dirs first as `:set
     dirsfirst` says, but always all of it, also hidden entries, as `g.`
     isn't a key here. Over it, where the path field is, `zipBar` has where
-    it is (`~/a.zip/src/`) and "Read-only"; not a field, as koil opens no
+    it is (`~/a.zip/src/`); not a field, as koil opens no
     path in a zip. Each folder keeps where its cursor was (`zip.spots`),
     and `-` goes to the one it came from (`leaveInZip`).
   - The zip is read again for each, from its index, so nothing is kept
@@ -494,7 +494,8 @@
     `execute`, `startInsert`, `externalEdit`, `:s`, `:d`, a filter before
     its command runs), and `replaceRange`, which every edit goes through,
     refuses too. Moving, searching, marking, yanking and visual mode work.
-    Not while vim edits the command-line window over it.
+    Not while vim edits the command-line window over it. The status line
+    says `READ-ONLY`, as in a file the user has so (see Read-only).
   - A line yanked there and pasted in a listing is copied out of the zip
     (pasted.rs), as a line from another dir is copied. Its icon hides where
     it is (`listing::IN_ZIP`, `zip:`, and its path, like

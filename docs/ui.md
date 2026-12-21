@@ -50,7 +50,8 @@
   (`hasColorScheme`), its own changes aren't shared: its `Settings` reads
   the saved one as it's made, which would undo another window's.
   Koil's own options (`:set hidden`, `gitignore`, `regex`, `sort`,
-  `sortreverse`) aren't saved, and start off (sorted by name). `:settings`
+  `sortreverse`, `readonly`) aren't saved, and start off (sorted by
+  name). `:settings`
   takes `:set`'s arguments for the saved ones, as the window changes them
   (`vim.savedSettings`, main.qml's `savedOptions`): vim's that are saved,
   and Start in as an option of its own (`startdir`), but the

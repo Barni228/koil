@@ -295,6 +295,20 @@ QtObject {
     // "" if it can, as vim's 'nomodifiable' (see refusesChange). Moving,
     // searching, yanking and visual mode work as ever.
     property string locked: ""
+    // :set readonly: what the user edits can't be changed, as if it was
+    // locked (so it's vim's 'nomodifiable', whose 'readonly' only warns,
+    // and refuses :w), in every file and listing the view shows, until
+    // it's off. Not in the scratchpad, the path field nor the command-line
+    // window, which hold nothing of the disk's, nor what Koil puts in
+    // itself (see koilsEdit).
+    property bool readOnly: false
+    // Whether vim edits Koil's scratchpad, which is never read-only.
+    property bool scratchpad: false
+    // Why the text vim edits can't be changed, for either, or "" if it can.
+    readonly property string unchangeable: locked || (readOnly && !scratchpad && !singleLine && commandWindow === ""
+        ? "it's read-only (" + Txt.key(":set noreadonly") + ")" : "")
+    // While koilsEdit runs.
+    property bool koilEditing: false
     // Koil's listing: each line starts with a prefix, its entry's icon
     // and two spaces, or three spaces on a line that has none, which the
     // cursor never goes into (see Prefixes). A line without one is plain.
@@ -338,8 +352,8 @@ QtObject {
             visual: "-- VISUAL --",
             visualLine: "-- VISUAL LINE --",
             visualBlock: "-- VISUAL BLOCK --"
-        })[mode] || "", marked.length ? marked.length + " MARKED" : "", cursors.length ? "MULTI CURSOR" : "",
-        recording ? "recording @" + recording : ""]
+        })[mode] || "", unchangeable ? "READ-ONLY" : "", marked.length ? marked.length + " MARKED" : "",
+        cursors.length ? "MULTI CURSOR" : "", recording ? "recording @" + recording : ""]
         .filter(s => s).join(" ")
 
     signal fontFamiliesNeeded
@@ -2349,19 +2363,33 @@ QtObject {
         return cmd.op ? !["y", "!", "g!", "g/"].includes(cmd.op) : changeActions.includes(cmd.action);
     }
 
-    // Whether the text can't be changed (see locked), which the status line
-    // then says: for what would change it, before it does anything.
-    // replaceRange, which every edit goes through, asks too, so one that
-    // doesn't changes nothing either.
+    // Whether the text can't be changed (see locked and readOnly), which
+    // the status line then says: for what would change it, before it does
+    // anything. replaceRange, which every edit goes through, asks too, so
+    // one that doesn't changes nothing either.
     function refusesChange() {
-        if (locked)
-            showError("E21: Can't change this: " + locked);
-        return locked !== "";
+        const why = koilEditing ? locked : unchangeable;
+        if (why)
+            showError("E21: Can't change this: " + why);
+        return why !== "";
     }
 
-    // Whether `cmd` would change the text, for a locked one: in visual mode,
-    // isChange takes marking lines and scrolling for changes, which make
-    // none.
+    // Runs `fn`, whose edits aren't the user's but Koil's (a file read
+    // again, the listing as it changed on disk or is shown again), so a
+    // read-only text gets them too (see readOnly).
+    function koilsEdit(fn) {
+        const was = koilEditing;
+        koilEditing = true;
+        try {
+            fn();
+        } finally {
+            koilEditing = was;
+        }
+    }
+
+    // Whether `cmd` would change the text, for one that can't be: in visual
+    // mode, isChange takes marking lines and scrolling for changes, which
+    // make none.
     function wouldChange(cmd) {
         if (isVisual)
             return isChange(cmd) && !["m", "<C-e>", "<C-y>"].concat(sideScrolls).includes(cmd.action);
@@ -2386,7 +2414,7 @@ QtObject {
             runKeys(macroKeys(cmd.shortcut.macro), Math.max(cmd.count, 1), cmd.shortcut.label);
             return;
         }
-        if (locked && wouldChange(cmd)) {
+        if (unchangeable && wouldChange(cmd)) {
             refusesChange();
             if (isVisual)
                 leaveVisual();
@@ -6228,6 +6256,9 @@ QtObject {
         let last = null, n = 0;
         // Read at each step, as the stacks are replaced (see mergeEdits).
         const from = () => redoing ? redoStack : undoStack, to = () => redoing ? undoStack : redoStack;
+        // Before a step goes to the other stack without its edit.
+        if (from().length && refusesChange())
+            return;
         startTask((count > 1 ? count : "") + (redoing ? "^R" : "u"), count, () => {
             if (!from().length)
                 return false;
@@ -6926,12 +6957,12 @@ QtObject {
     // one undo step (Koil's listing, read again). Only the part that differs
     // changes, so the view stays where it is.
     function replaceText(text, entries) {
-        externalEdit(() => {
+        koilsEdit(() => externalEdit(() => {
             settleHidden();
             const d = diff(bufferText(), text, hidden, entries);
             if (d)
                 replaceRange(d.start, d.end1, text.slice(d.start, d.end2), hiddenIn(entries, d.start, d.end2));
-        });
+        }));
     }
 
     // Replaces the whole text with `text` as replaceText does, keeping the
@@ -6978,10 +7009,12 @@ QtObject {
             beginChange();
         batched(() => {
             const c = movedPast(cursor, edits), a = movedPast(anchor, edits);
-            for (let i = edits.length - 1; i >= 0; i--) {
-                const e = edits[i];
-                replaceRange(e.start, e.end, e.text, e.hidden);
-            }
+            koilsEdit(() => {
+                for (let i = edits.length - 1; i >= 0; i--) {
+                    const e = edits[i];
+                    replaceRange(e.start, e.end, e.text, e.hidden);
+                }
+            });
             if (!undoable) {
                 undoStack = movedSteps(undoStack, edits, true);
                 redoStack = movedSteps(redoStack, edits, false);
@@ -9271,7 +9304,7 @@ QtObject {
         const target = next < 0 ? 0 : next;
         // With c, which of them it replaces is up to the answers. None of a
         // text that can't be changed.
-        if (s.replacement === null || /[nc]/.test(s.flags) || locked)
+        if (s.replacement === null || /[nc]/.test(s.flags) || unchangeable)
             return { spans: found.map(f => ({ start: f.start, end: f.end })), target: target, before: null };
         return previewed(t, found, target, f => Txt.substitution(s.replacement, f.match));
     }
@@ -9316,7 +9349,7 @@ QtObject {
         previewing = true;
         const d = diff(bufferText(), before.text, [], []);
         if (d)
-            replaceRange(d.start, d.end1, before.text.slice(d.start, d.end2));
+            koilsEdit(() => replaceRange(d.start, d.end1, before.text.slice(d.start, d.end2)));
         hidden = before.hidden;
         cursors = before.cursors;
         marked = before.marked;
@@ -9336,7 +9369,7 @@ QtObject {
     // batch, so the editor gets one edit. Not while the command line is
     // open, whose :s has the preview.
     function previewReplacements(found, textFor) {
-        if (!found.length || commandLine !== "" || substitution || locked)
+        if (!found.length || commandLine !== "" || substitution || unchangeable)
             return;
         batched(() => {
             const next = found.findIndex(f => f.start >= cursor);
@@ -9418,7 +9451,7 @@ QtObject {
     // hidden, gitignore, regex, sort, sortreverse, dirsfirst, findskip
     // (names between commas, as vim's wildignore), autosave,
     // autopairs (as the plugins for vim are called), visualwhitespace,
-    // spellcode, spellnames,
+    // spellcode, spellnames, readonly (vim's nomodifiable, see readOnly),
     // theme, confirm, shellenv, previewer and previewwidth (as vim's previewheight is its preview window's) are Koil's (vim's hidden
     // is about buffers; its sr, shiftround, Koil hasn't; autosave saves as
     // vim's autowrite and autowriteall do, and after edits; vim's confirm
@@ -9453,6 +9486,7 @@ QtObject {
         { name: "spell", property: "spell", default: defaultSpell },
         { name: "spellcode", property: "spellCode", default: defaultSpellCode },
         { name: "spellnames", property: "spellNames", default: defaultSpellNames },
+        { name: "readonly", short: "ro", property: "readOnly", default: false },
         { name: "theme", property: "colorScheme", default: defaultColorScheme, values: ["system", "light", "dark"] },
         { name: "confirm", property: "confirmChanges", default: defaultConfirmChanges,
             values: ["always", "deleting", "never"] }
@@ -9496,13 +9530,21 @@ QtObject {
     function setOptions(args, saved) {
         const words = args.match(/(?:\\.|\S)+/g) || [];
         const shown = [], known = optionsFor(saved);
-        const valueOf = o => saved ? savedSettings.value(o.property) : vim[o.property];
+        // What's locked is read-only whatever the option is.
+        const valueOf = o => saved ? savedSettings.value(o.property)
+            : o.property === "readOnly" && locked !== "" || vim[o.property];
         const defaultOf = o => saved ? savedSettings.defaultOf(o.property) : o.default;
         const change = (o, value) => {
             if (saved)
                 savedSettings.change(o.property, value);
             else
                 vim[o.property] = value;
+            // Where it does nothing, it says so: what's still locked, and
+            // the scratchpad.
+            if (o.property === "readOnly" && !value)
+                refusesChange();
+            else if (o.property === "readOnly" && scratchpad)
+                showMessage("Files and the listing are read-only now, but not the scratchpad");
         };
         if (!words.length)
             shown.push(...known.filter(o => valueOf(o) !== defaultOf(o)).map(o => optionLabel(o, valueOf(o))));

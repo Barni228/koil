@@ -3576,7 +3576,8 @@ ApplicationWindow {
         // undoLast): it can't be undone while there are changes.
         let r = null, actions = null, same = true;
         while (same && vim.undoStack.length) {
-            vim.startCommand(["u"]);
+            // Also while it's read-only, as Discard does there.
+            vim.koilsEdit(() => vim.startCommand(["u"]));
             r = readListing();
             same = r.ok && !r.moved;
             if (same) {
@@ -5085,6 +5086,7 @@ ApplicationWindow {
         // What's in a zip can't be changed, but for what's written in the
         // command-line window over it.
         locked: root.zip && root.activeView === editorView ? "it's in a zip" : ""
+        scratchpad: root.scratchpad
         bangEntries: root.listing || root.zip !== null && root.zip.dir ? "%" : root.scratchpad ? "<cfile>" : ""
         clipboard: system
         regexEngine: system
@@ -5460,8 +5462,7 @@ ApplicationWindow {
     }
 
     // Over what a zip has, where it is, where the listing has its path
-    // field: not one to edit, as koil opens no path in a zip, and nothing
-    // here can be changed.
+    // field: not one to edit, as koil opens no path in a zip.
     Rectangle {
         id: zipBar
 
@@ -5476,7 +5477,7 @@ ApplicationWindow {
 
         Text {
             anchors.left: parent.left
-            anchors.right: zipNote.left
+            anchors.right: parent.right
             anchors.leftMargin: 8 * theme.zoom
             anchors.rightMargin: 8 * theme.zoom
             anchors.verticalCenter: parent.verticalCenter
@@ -5488,16 +5489,6 @@ ApplicationWindow {
             color: theme.directory
             Accessible.role: Accessible.StaticText
             Accessible.name: text
-        }
-        Text {
-            id: zipNote
-
-            anchors.right: parent.right
-            anchors.rightMargin: 10 * theme.zoom
-            anchors.verticalCenter: parent.verticalCenter
-            text: qsTr("Read-only")
-            font.pixelSize: Math.round(12 * theme.zoom)
-            color: theme.faint
         }
     }
 

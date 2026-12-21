@@ -104,6 +104,9 @@ until you apply, and your edits stay while you go through other dirs.
   `if (…)` with no `{` or Python's `:`, and back once it closes.
   `Backspace` takes a level away, and an indent you type nothing after
   goes by itself. `:set noautoindent` (or Settings) turns it off.
+- **Read-only mode** (`:set readonly`, or `:set ro`): files and the listing
+  can't be edited by accident, until `:set noro`. Moving, searching and
+  yanking still work, and the scratchpad can still be edited.
 - **Guessed indent** with `g=`, for Python and YAML: a line goes where
   the lines around it say (a level deeper after a `:`), and a pasted
   block moves to fit, keeping its own levels.
