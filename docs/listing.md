@@ -178,7 +178,9 @@
   - **As they're typed** (`previewFind`), what they find shows over the
     listing in an Editor of its own (`foundView`), which vim never edits:
     the first 300 (`MOST_FOUND`), as the listing will have them, with how
-    many there are in the status line. Putting them in the listing would
+    many there are in the status line. It's on a background of its own,
+    as its text's left the listing's scroll bar showing, under its own:
+    macOS puts the bar beside the text, not over it. Putting them in the listing would
     take its edits, undo history and view with each key, and give every
     path an ID. So Esc only has to drop them, and the listing under them
     is read (its edits kept by Koil, or its errors said) once Enter opens

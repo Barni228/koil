@@ -5374,6 +5374,15 @@ ApplicationWindow {
         }
     }
 
+    // Behind foundView: its text's background left the listing's scroll
+    // bar showing, which macOS puts beside the text (under foundView's
+    // own, if it has one).
+    Rectangle {
+        visible: foundView.visible
+        anchors.fill: foundView
+        color: (editorView.textArea.background as Rectangle).color
+    }
+
     // Over the listing, what the words being typed in the path field find
     // (see previewFind), as the listing will have it once Enter (or a click
     // here) opens it: vim never edits it, so the listing under it, with its
