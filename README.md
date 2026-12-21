@@ -176,8 +176,8 @@ until you apply, and your edits stay while you go through other dirs.
   yours, like `Space c` or `gc`, run keys as a macro does, like
   `:!echo %:p | pbcopy<CR>` to copy the entry's path. Type the keys, or take
   a macro you recorded with `q`. A click in the list runs one, also one with
-  no keys. Built-in shortcuts can't be changed or taken; the lock button
-  shows them under yours.
+  no keys, and dragging one (or `⌥↑` and `⌥↓`) moves it. Built-in shortcuts
+  can't be changed or taken; the lock button shows them under yours.
 - **Settings** (`Cmd+,` or `Space ,`): rest the pointer on a setting's
   name to see what it does. `:set` changes one for now, like
   `:set theme=dark confirm=never`; `:settings` sets them as `:set` does,

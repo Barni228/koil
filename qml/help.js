@@ -653,7 +653,9 @@ function sections(help) {
                     + " and Settings), and under them the built-in ones, with the lock button on. Typing searches "
                     + "them, `↑` and `↓` pick one, and `Enter` or a click runs it, also one with no keys, on the "
                     + "selection if it's for visual mode. The pencil edits one, the trash deletes it (`" + cmdKey
-                    + "Z` brings it back), and `" + cmdKey + "N` adds one. "
+                    + "Z` brings it back), and `" + cmdKey + "N` adds one. Dragging one moves it, as "
+                    + (isMac ? "`⌥↑` and `⌥↓`" : "`Alt+↑` and `Alt+↓`") + " do the one picked: the list keeps "
+                    + "your order. "
                     + "Export lists them to pick from, with that list's keys (`j` `k`, `Ctrl-D`, `Space`, `v`, `a`, `/`: "
                     + "see `:h pick`); `Enter` exports the picked ones, `Y` the one the cursor is on."]
             ]

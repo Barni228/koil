@@ -920,6 +920,162 @@ TestCase {
         compare(win.message, "Brought back “Copy”, but off, as its keys were taken since: edit it to change them.");
     }
 
+    // `n` shortcuts, named 0, 1, 2 and so on.
+    function numbered(n) {
+        return Array.from({ length: n }, (v, i) => ({ name: String(i), keys: "", macro: "m" + i, normal: true,
+            visual: false, enabled: true }));
+    }
+
+    function names() {
+        return app.shortcuts.map(s => s.name).join(" ");
+    }
+
+    // Alt+Down and Alt+Up move the current shortcut, as far as the user's
+    // go; with a search, past the next one it shows.
+    function test_moveKeys() {
+        app.shortcuts = numbered(4);
+        app.showOwnShortcuts = true;
+        press(Qt.Key_Up, Qt.AltModifier);
+        compare(names(), "0 1 2 3");
+        press(Qt.Key_Down, Qt.AltModifier);
+        compare(names(), "1 0 2 3");
+        compare(win.currentShortcut(), 1);
+        compare(focused(), "Search shortcuts");
+        press(Qt.Key_Down, Qt.AltModifier);
+        press(Qt.Key_Down, Qt.AltModifier);
+        press(Qt.Key_Down, Qt.AltModifier);
+        compare(names(), "1 2 3 0");
+        compare(win.currentShortcut(), 3);
+        // Koil's own stay where they are.
+        press(Qt.Key_Down);
+        compare(win.currentShortcut(), -1);
+        press(Qt.Key_Up, Qt.AltModifier);
+        press(Qt.Key_Down, Qt.AltModifier);
+        compare(names(), "1 2 3 0");
+        app.showOwnShortcuts = false;
+
+        app.shortcuts = numbered(5).map((s, i) => Object.assign(s, { macro: i % 2 ? "odd" : "even" }));
+        type("even");
+        compare(win.shown, [0, 2, 4]);
+        press(Qt.Key_Down, Qt.AltModifier);
+        compare(names(), "1 2 0 3 4");
+        compare(app.shortcuts[win.currentShortcut()].name, "0");
+        press(Qt.Key_Down, Qt.AltModifier);
+        compare(names(), "1 2 3 4 0");
+        press(Qt.Key_Up, Qt.AltModifier);
+        press(Qt.Key_Up, Qt.AltModifier);
+        compare(names(), "1 0 2 3 4");
+        compare(app.shortcuts[win.currentShortcut()].name, "0");
+    }
+
+    // The list the shortcuts are in, shown.
+    function shortcutList() {
+        const list = findList(win.contentItem);
+        tryVerify(() => list.itemAtIndex(0) !== null);
+        waitForRendering(win.contentItem);
+        return list;
+    }
+    function findList(item) {
+        if (item instanceof ListView && item.Accessible.name === "Shortcuts")
+            return item;
+        for (const child of item.children) {
+            const found = findList(child);
+            if (found)
+                return found;
+        }
+        return null;
+    }
+
+    // Presses the list's row `from`, and moves the pointer by `rows` rows.
+    function dragRow(list, from, rows) {
+        const y = list.itemAtIndex(from).y - list.contentY + list.rowHeight / 2;
+        mousePress(list, 60, y);
+        for (let i = 1; i <= 10; i++)
+            mouseMove(list, 60, y + rows * list.rowHeight * i / 10, -1, Qt.LeftButton);
+        return y + rows * list.rowHeight;
+    }
+
+    // Dragging one moves it to where it's dropped, which runs nothing; Esc
+    // leaves it where it was. The user's stay over Koil's own, which don't
+    // move.
+    function test_drag() {
+        app.shortcuts = numbered(4);
+        app.showOwnShortcuts = true;
+        const list = shortcutList();
+        let y = dragRow(list, 0, 2);
+        compare(list.dragFrom, 0);
+        compare(list.dragTo, 2);
+        compare(names(), "0 1 2 3");
+        // the others make room
+        tryVerify(() => list.itemAtIndex(1).transform[0].y === -list.rowHeight);
+        compare(list.itemAtIndex(3).transform[0].y, 0);
+        mouseRelease(list, 60, y);
+        compare(list.dragFrom, -1);
+        compare(names(), "1 2 0 3");
+        compare(win.currentShortcut(), 2);
+        compare(focused(), "Search shortcuts");
+        waitForRendering(win.contentItem);
+        y = dragRow(list, 2, -5);
+        mouseRelease(list, 60, y);
+        compare(names(), "0 1 2 3");
+        waitForRendering(win.contentItem);
+        // not among Koil's own
+        y = dragRow(list, 1, 5);
+        compare(list.dragTo, 3);
+        mouseRelease(list, 60, y);
+        compare(names(), "0 2 3 1");
+        waitForRendering(win.contentItem);
+        y = dragRow(list, 5, -3);
+        compare(list.dragFrom, -1);
+        mouseRelease(list, 60, y);
+        compare(names(), "0 2 3 1");
+        y = dragRow(list, 0, 2);
+        press(Qt.Key_Escape);
+        compare(list.dragFrom, -1);
+        mouseRelease(list, 60, y);
+        compare(names(), "0 2 3 1");
+        verify(win.visible);
+        compare(app.ran, []);
+        // and a click still runs one
+        mouseClick(list, 60, list.rowHeight / 2);
+        compare(app.ran, ["m0"]);
+    }
+
+    // Held by the list's bottom, a long list scrolls, to its end, and it
+    // stays scrolled there once it's dropped.
+    function test_dragScrolls() {
+        app.shortcuts = numbered(20);
+        const list = shortcutList();
+        verify(list.contentHeight > 2 * list.height);
+        dragRow(list, 1, Math.floor(list.height / list.rowHeight) - 2);
+        mouseMove(list, 60, list.height - 2, -1, Qt.LeftButton);
+        tryCompare(list, "dragTo", 19);
+        tryCompare(list, "contentY", list.contentHeight - list.height);
+        // The pointer moving then goes by where it is in what's scrolled.
+        mouseMove(list, 60, list.height - 2 - 3 * list.rowHeight, -1, Qt.LeftButton);
+        compare(list.dragTo, 16);
+        mouseMove(list, 60, list.height - 2, -1, Qt.LeftButton);
+        compare(list.dragTo, 19);
+        mouseRelease(list, 60, list.height - 2);
+        compare(app.shortcuts[19].name, "1");
+        compare(app.shortcuts[1].name, "2");
+        compare(win.currentShortcut(), 19);
+        waitForRendering(win.contentItem);
+        compare(list.contentY, list.contentHeight - list.height);
+        // Alt+Up from there leaves it so, while the row shows.
+        press(Qt.Key_Up, Qt.AltModifier);
+        compare(app.shortcuts[18].name, "1");
+        waitForRendering(win.contentItem);
+        compare(list.contentY, list.contentHeight - list.height);
+        // and back to the top
+        dragRow(list, 18, -3);
+        mouseMove(list, 60, 2, -1, Qt.LeftButton);
+        tryCompare(list, "contentY", 0);
+        mouseRelease(list, 60, 2);
+        compare(app.shortcuts[0].name, "1");
+        compare(app.shortcuts.length, 20);
+    }
+
     // + makes a new one, and Esc goes back to the list.
     function test_new() {
         back();

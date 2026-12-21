@@ -54,7 +54,25 @@
   unless there's something typed in the search to undo (`undoesRemove`):
   the search has the keys, and takes Cmd+Z before a `Shortcut` could, so
   its key handler has it as well. What was deleted is kept (`removed`)
-  until the main window closes, as one Esc closes this one. Its export
+  until the main window closes, as one Esc closes this one. The list is in
+  the order they're saved in, which the user changes by dragging a row, or
+  with Alt+Up and Alt+Down (VS Code's keys to move a line), which move the
+  current one (`moveRow`); with a search, past the next one it shows, and
+  so past those it hides between. Only the user's move, among
+  themselves: Koil's own stay under them, in their order. A move has no
+  undo, as moving it back is one, and the deleted ones still come back at
+  the place they had. While a row is dragged, the list doesn't change (its
+  model is an array, so all its rows would be made anew, the one with the
+  pointer too): the others make room (`shift`), and a copy of the row
+  (`dragged`, in a `Loader`) is under the pointer, as the list hides its
+  own once that's scrolled out of view. It scrolls while the pointer is
+  held at its top or bottom. Esc leaves the row where it was, as does a
+  change of the list meanwhile (another window's). The mouse no longer
+  drags the list itself (`acceptedButtons`, Qt 6.9's), which would take
+  the drag from the row. The handler's own positions are in the list's
+  content, though it's the list's, and only the pointer moving updates
+  them, so after a scroll they were off by it: `drag` and `dragBy` go by
+  the window's (`scenePosition`). Its export
   button (by +) shows a page of its own (`exporting`,
   `startExport`) with a box before each shortcut, all picked at first,
   a list to pick from (`exportPicks`, a `PickList`, see Lists to pick

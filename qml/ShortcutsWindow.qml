@@ -18,7 +18,9 @@ import QtQuick.Layouts
 // trash deletes it at once, which Undo, then beside what the hint says, or
 // Cmd+Z takes back (undoRemove). The
 // search over the list has the keys, and shows only the ones it matches:
-// Up and Down pick one, and Enter runs it. The keys it runs can be typed
+// Up and Down pick one, and Enter runs it. Dragging one, or Alt+Up and
+// Alt+Down, moves it in the list, which keeps the order (moveRow). The
+// keys it runs can be typed
 // or taken from a macro recorded (a register q records into). Tab goes
 // through all of it (see tab). Export saves the ones picked on a page of
 // their own (startExport), a list to pick from with the keys every such
@@ -296,9 +298,12 @@ Window {
         return row ? row.at : -1;
     }
     // Esc: from the form back to the list; in the list, it empties the
-    // search, as in a macOS search field, or with none, it closes.
+    // search, as in a macOS search field, or with none, it closes. While a
+    // shortcut is dragged, it leaves it where it was.
     function back() {
-        if (exporting) {
+        if (shortcutList.dragFrom >= 0) {
+            shortcutList.dragFrom = -1;
+        } else if (exporting) {
             // First a search being typed, the rows v selected, or the
             // search, as in every list to pick from.
             if (exportPicks.stepBack())
@@ -353,6 +358,21 @@ Window {
         focusSearch();
         say(qsTr("Deleted %1.").arg(quoted(gone)));
         aboutRemoved = true;
+    }
+    // Moves the shortcut of the list's row `from` to the row `to`, both the
+    // user's (see rows), past those between: with a search, also past the
+    // ones it hides there. The list stays scrolled as it is, as far as the
+    // shortcut shows.
+    function moveRow(from, to) {
+        if (from === to || Math.min(from, to) < 0 || Math.max(from, to) >= shown.length)
+            return;
+        const list = shortcuts.slice(), at = shown[to], y = shortcutList.contentY;
+        list.splice(at, 0, list.splice(shown[from], 1)[0]);
+        message = "";
+        app.saveShortcuts(list);
+        shortcutList.currentIndex = to;
+        shortcutList.contentY = y;
+        shortcutList.positionViewAtIndex(to, ListView.Contain);
     }
     // Whether Cmd+Z in the list brings back a shortcut, rather than undo
     // what was typed in the search: right after one was deleted (or
@@ -747,6 +767,9 @@ Window {
         // One of `rows`. It comes with the shortcut, as the shortcuts
         // change before the list does.
         required property var modelData
+        // Its row, or -1 for the one drawn under the pointer (see
+        // shortcutList's dragFrom).
+        required property int index
         readonly property int at: modelData.at
         readonly property var shortcut: modelData.shortcut
         readonly property bool own: modelData.own
@@ -759,8 +782,28 @@ Window {
         readonly property bool current: row.ListView.isCurrentItem
             && (searchField.input.activeFocus || editIcon.activeFocus || deleteIcon.activeFocus)
 
+        // How far it makes room for the one dragged: it's in the row that
+        // one came from, or goes to, or between.
+        readonly property real shift: {
+            const from = shortcutList.dragFrom, to = shortcutList.dragTo;
+            return from < 0 || index < 0 ? 0 : index > from && index <= to ? -shortcutList.rowHeight
+                : index < from && index >= to ? shortcutList.rowHeight : 0;
+        }
+
         width: ListView.view.width
-        implicitHeight: 30 * win.zoom + headingHeight
+        implicitHeight: shortcutList.rowHeight + headingHeight
+        opacity: index >= 0 && index === shortcutList.dragFrom ? 0 : 1
+        transform: Translate {
+            y: row.shift
+
+            Behavior on y {
+                enabled: shortcutList.dragFrom >= 0
+
+                NumberAnimation {
+                    duration: 100
+                }
+            }
+        }
         topInset: headingHeight
         topPadding: headingHeight
         focusPolicy: Qt.NoFocus
@@ -1032,6 +1075,10 @@ Window {
                         if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
                             if (shortcutList.currentIndex >= 0)
                                 win.run(win.rows[shortcutList.currentIndex]);
+                        } else if ((event.key === Qt.Key_Down || event.key === Qt.Key_Up)
+                                && event.modifiers & Qt.AltModifier) {
+                            const row = shortcutList.currentIndex;
+                            win.moveRow(row, event.key === Qt.Key_Down ? row + 1 : row - 1);
                         } else if (event.key === Qt.Key_Down)
                             shortcutList.incrementCurrentIndex();
                         else if (event.key === Qt.Key_Up)
@@ -1096,14 +1143,115 @@ Window {
                 ListView {
                     id: shortcutList
 
+                    // Without a heading.
+                    readonly property real rowHeight: 30 * win.zoom
+                    // The row dragged (-1 for none), one of the user's, and
+                    // the one it goes to if it's dropped now: the others
+                    // make room there (see ShortcutRow's shift), and the
+                    // list changes only as it's dropped, as it makes its
+                    // rows anew then.
+                    property int dragFrom: -1
+                    readonly property int dragTo: dragFrom < 0 ? -1 : dragFrom + Math.round(dragBy / rowHeight)
+                    // What it shows, and where its row is.
+                    property var dragged: null
+                    property real dragY: 0
+                    // How far from there the pointer has it, scrolled or
+                    // not, among the user's rows.
+                    readonly property real dragBy: Math.max(-dragFrom * rowHeight,
+                        Math.min((win.shown.length - 1 - dragFrom) * rowHeight,
+                        contentY - dragScroll + dragger.centroid.scenePosition.y - dragger.centroid.scenePressPosition.y))
+                    // contentY as the drag started.
+                    property real dragScroll: 0
+
+                    // Starts to drag the row at `y` in the view, if it's
+                    // one of the user's.
+                    function drag(y) {
+                        const from = indexAt(0, contentY + y);
+                        if (from < 0 || from >= win.shown.length)
+                            return;
+                        dragged = win.rows[from];
+                        dragY = itemAtIndex(from).y;
+                        dragScroll = contentY;
+                        dragFrom = from;
+                    }
+                    function drop() {
+                        const from = dragFrom, to = dragTo;
+                        dragFrom = -1;
+                        win.moveRow(from, to);
+                    }
+
                     anchors.fill: parent
                     anchors.margins: 4 * win.zoom
                     clip: true
                     model: win.rows
                     currentIndex: -1
                     boundsBehavior: Flickable.StopAtBounds
+                    // A mouse's drag moves a row; the wheel, the trackpad
+                    // and a finger scroll.
+                    acceptedButtons: Qt.NoButton
                     Accessible.name: qsTr("Shortcuts")
                     ScrollIndicator.vertical: ScrollIndicator {}
+                    // Changed meanwhile (another window's, a search), its
+                    // rows aren't those the drag started with.
+                    onModelChanged: dragFrom = -1
+
+                    // Its positions are taken in the window, as its own are
+                    // in what scrolls, and don't follow that until the
+                    // pointer moves.
+                    DragHandler {
+                        id: dragger
+
+                        target: null
+                        xAxis.enabled: false
+                        acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+                        cursorShape: Qt.ClosedHandCursor
+                        onActiveChanged: {
+                            if (active)
+                                shortcutList.drag(shortcutList.mapFromItem(null, centroid.scenePressPosition).y);
+                            else if (shortcutList.dragFrom >= 0)
+                                shortcutList.drop();
+                        }
+                    }
+                    // Held by the list's top or bottom, it scrolls, as far
+                    // as the user's rows go, faster the further it's held.
+                    Timer {
+                        readonly property real pointerY: shortcutList.mapFromItem(null, dragger.centroid.scenePosition).y
+                        readonly property real edge: shortcutList.rowHeight / 2
+
+                        interval: 16
+                        repeat: true
+                        running: shortcutList.dragFrom >= 0
+                            && (pointerY < edge || pointerY > shortcutList.height - edge)
+                        onTriggered: {
+                            const list = shortcutList;
+                            const past = Math.max(edge - pointerY, pointerY - list.height + edge) / edge;
+                            const step = (2 + 8 * Math.min(1, past)) * win.zoom;
+                            const top = list.dragY - list.dragFrom * list.rowHeight;
+                            const bottom = top + win.shown.length * list.rowHeight - list.height;
+                            list.contentY = pointerY < edge ? Math.min(list.contentY, Math.max(top, list.contentY - step))
+                                : Math.max(list.contentY, Math.min(bottom, list.contentY + step));
+                        }
+                    }
+                    // The row dragged, under the pointer: not the list's
+                    // own, which it hides once that's scrolled out of view.
+                    Loader {
+                        z: 2
+                        y: shortcutList.dragY + shortcutList.dragBy
+                        width: shortcutList.width
+                        active: shortcutList.dragFrom >= 0
+                        sourceComponent: Rectangle {
+                            implicitHeight: shortcutList.rowHeight
+                            radius: 3 * win.zoom
+                            color: win.theme.field
+                            border.color: win.theme.accent
+
+                            ShortcutRow {
+                                width: parent.width
+                                index: -1
+                                modelData: shortcutList.dragged
+                            }
+                        }
+                    }
 
                     // Picked from the search, which keeps the keys.
                     delegate: ShortcutRow {}
@@ -1144,7 +1292,8 @@ Window {
                 Layout.fillWidth: true
                 Layout.preferredWidth: 0
                 visible: !win.message
-                markup: qsTr("`↑` and `↓` pick one, and `Enter` or a click runs it. More in `:h shortcuts`.")
+                markup: qsTr("`↑` and `↓` pick one, and `Enter` or a click runs it. Drag one to move it, or %1. More in `:h shortcuts`.")
+                    .arg(win.isMac ? "`⌥↑` `⌥↓`" : "`Alt+↑` `Alt+↓`")
             }
             RowLayout {
                 Layout.fillWidth: true
