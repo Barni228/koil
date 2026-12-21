@@ -58,8 +58,9 @@ QtObject {
     // its rows would move over the editor with it. Another message isn't.
     property string liveMessage: ""
     // The message's parts in a color of their own, while it's the one they
-    // were given with (see showMessage): `{ text, spans }`, each span
-    // `[start, length, kind]`, a kind of change (see Theme.changeColor).
+    // were given with (see setMessage): `{ text, spans }`, each span
+    // `[start, length, kind]`, "key" for a key it names (see Txt.key), or a
+    // kind of change (see Theme.changeColor).
     property var messageLook: null
     // :set number and :set relativenumber (the view draws the line numbers),
     // with their defaults.
@@ -316,9 +317,10 @@ QtObject {
         : mode === "replace" || awaitingReplaceChar ? "underline" : "block"
     // While completing words, what the status line says in place of the
     // mode, as vim's: which match is in, counted in the order found (after
-    // Ctrl-P, up from the list's bottom: "match 2 of 5"), or why none is.
+    // Ctrl-P, up from the list's bottom: "match 2 of 5"), or why none is,
+    // its keys marked (see Txt.key).
     readonly property string wordsLabel: completion === null || !completion.words ? ""
-        : "-- Keyword completion (^N^P) " + (completion.failed ? "Pattern not found"
+        : "-- Keyword completion (" + Txt.key("^N^P") + ") " + (completion.failed ? "Pattern not found"
             : completion.index < 0 ? "Back at original"
             : completion.options.length === 1 ? "The only match"
             : "match " + (completion.backward ? completion.options.length - completion.index : completion.index + 1)
@@ -1209,22 +1211,26 @@ QtObject {
     }
 
     function showError(text) {
-        message = text;
-        messageIsError = true;
-        messageRead = false;
-        liveMessage = "";
-        messageLook = null;
+        setMessage(text, true);
         macroFails();
     }
 
-    // With `live`, it changes as it comes (see liveMessage); with `spans`,
-    // parts of it are in their colors (see messageLook).
     function showMessage(text, live, spans) {
-        message = text;
-        messageIsError = false;
+        setMessage(text, false, live, spans);
+    }
+
+    // Shows `text`, an error or not: the keys it names (marked, see
+    // Txt.key) in a color of their own, and `message` without the marks.
+    // With `live`, it changes as it comes (see liveMessage); with `spans`,
+    // which aren't for one that names keys, those parts of it are in their
+    // colors (see messageLook).
+    function setMessage(text, isError, live, spans) {
+        const told = Txt.takeKeys(text), look = told.spans.length ? told.spans : spans || [];
+        message = told.text;
+        messageIsError = isError;
         messageRead = false;
-        liveMessage = live ? text : "";
-        messageLook = spans?.length ? { text: text, spans: spans } : null;
+        liveMessage = live ? told.text : "";
+        messageLook = look.length ? { text: told.text, spans: look } : null;
     }
 
     // Copy (`tok`) with nothing selected, while an error is shown: copies
@@ -2006,11 +2012,11 @@ QtObject {
             return typed.length <= own.length && typed.every((t, i) => t === own[i]);
         };
         if (startsCommand(ks, !isVisual))
-            showError(name + " works only in " + (isVisual ? "normal" : "visual") + " mode");
+            showError(Txt.key(name) + " works only in " + (isVisual ? "normal" : "visual") + " mode");
         else if (ownKeys.some(startsOwn))
-            showError(name + " does nothing here");
+            showError(Txt.key(name) + " does nothing here");
         else
-            showError(name + " isn't a command");
+            showError(Txt.key(name) + " isn't a command");
     }
 
     // Whether, in visual mode (`visual`) or else normal mode, the keys
@@ -2663,7 +2669,7 @@ QtObject {
             // v selects at every cursor (see Multiple selections), but
             // lines and blocks only at one.
             if (cursors.length && cmd.action !== "v") {
-                showError(keysName(cmd.action) + " works only at one cursor");
+                showError(Txt.key(keysName(cmd.action)) + " works only at one cursor");
                 break;
             }
             anchor = p;
@@ -2951,7 +2957,7 @@ QtObject {
         }
         if (visualModes[a]) {
             if (many) {
-                showError(keysName(a) + " works only at one cursor");
+                showError(Txt.key(keysName(a)) + " works only at one cursor");
                 return;
             }
             setMode(visualModes[a]);
@@ -6299,7 +6305,7 @@ QtObject {
     // Why "! holds nothing, after a command that wrote too much to keep, or
     // what isn't text, by what lastOutput gives; "" if it holds it.
     function outputMissing(o) {
-        return o?.tooLong ? "The output was too long to keep: run it with :_!"
+        return o?.tooLong ? "The output was too long to keep: run it with " + Txt.key(":_!")
             : o?.binary ? "The output was binary data, not text" : "";
     }
 
@@ -8100,7 +8106,7 @@ QtObject {
         if (command)
             outside(() => keyCommand(command, 0, arg || ""));
         else
-            showError(":" + name + " does nothing here");
+            showError(Txt.key(":" + name) + " does nothing here");
     }
 
     // :normal (:norm), as vim's: `keys` run as a macro's, written as a
@@ -8719,7 +8725,7 @@ QtObject {
     // highlighted, as after :s (see substitute).
     function global(r, g) {
         if (globalRun()) {
-            showError("E147: Cannot do :global recursive");
+            showError("E147: Cannot do " + Txt.key(":global") + " recursive");
             return;
         }
         const pattern = g.pattern || (lastSearch ? lastSearch.pattern : "");
@@ -9087,7 +9093,8 @@ QtObject {
         if (s.flags.includes("c")) {
             // :g's keys go on with its next line, so nothing would answer.
             if (g)
-                showError("Can't ask in :g: mark the lines with :g/pattern/, then :s on them");
+                showError("Can't ask in " + Txt.key(":g") + ": mark the lines with " + Txt.key(":g/pattern/") + ", then "
+                    + Txt.key(":s") + " on them");
             else
                 confirmSubstitute(found, replacement, textFor);
             return;
@@ -9132,7 +9139,8 @@ QtObject {
         }
         confirming = Object.assign({}, c, { index: i });
         setCursor(clampNormal(bufferText(), c.found[i].start + c.shift));
-        showMessage("replace with " + c.replacement + " (y/n/a/q/l/^E/^Y)?");
+        showMessage("replace with " + c.replacement + " ("
+            + ["y", "n", "a", "q", "l", "^E", "^Y"].map(k => Txt.key(k)).join("/") + ")?");
     }
 
     // A key while a :s asks (see confirming), as in vim: y replaces the
@@ -9505,7 +9513,8 @@ QtObject {
             if (!o) {
                 const other = m && has(optionsFor(!saved));
                 showError((saved ? "E518: Unknown setting: " : "E518: Unknown option: ") + w
-                    + (!other ? "" : saved ? " (not saved: :set " + w + ")" : " (a setting: :settings " + w + ")"));
+                    + (!other ? "" : saved ? " (not saved: " + Txt.key(":set " + w) + ")"
+                        : " (a setting: " + Txt.key(":settings " + w) + ")"));
                 return;
             }
             const prefix = m[1] || "", suffix = m[3] || "", op = m[4] || "";

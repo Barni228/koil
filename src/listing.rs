@@ -1040,8 +1040,9 @@ pub fn not_searched(koil: &Koil) -> String {
 fn nothing_found(not_searched: Option<&Path>) -> String {
     match not_searched {
         Some(dir) => format!(
-            "Nothing found, but `{}` isn't searched (`g.` shows hidden entries, and searches it)",
-            show_path(dir)
+            "Nothing found, but `{}` isn't searched ({} shows hidden entries, and searches it)",
+            show_path(dir),
+            key("g.")
         ),
         None => "Nothing found".to_string(),
     }
@@ -2254,14 +2255,16 @@ pub fn copies_of(
         .map_err(|error| match (error, path) {
             (KoilError::NeedsChanges(copy), Some(path)) => format!(
                 "`{}` would copy what changes in `{}`, and can't be made before the other changes \
-             are applied (Space Space)",
+             are applied ({})",
                 relative(koil, &copy),
-                relative(koil, path)
+                relative(koil, path),
+                key("Space Space")
             ),
             (KoilError::NeedsChanges(copy), None) => format!(
                 "`{}` would copy what the command could change, and can't be made before the other \
-             changes are applied (Space Space)",
-                relative(koil, &copy)
+             changes are applied ({})",
+                relative(koil, &copy),
+                key("Space Space")
             ),
             (error, _) => describe_create(koil, &error),
         })?;
@@ -2284,10 +2287,17 @@ pub fn describe_apply(koil: &Koil, error: &KoilError) -> String {
 /// needs.
 pub fn describe_create(koil: &Koil, error: &KoilError) -> String {
     let keys = match error {
-        KoilError::NeedsChanges(_) => " (Space Space)",
-        _ => "",
+        KoilError::NeedsChanges(_) => format!(" ({})", key("Space Space")),
+        _ => String::new(),
     };
-    describe_apply(koil, error) + keys
+    describe_apply(koil, error) + &keys
+}
+
+/// `keys` as a message for the status line names them, marked, so it shows
+/// them in a color of their own: what text.js's `key` gives, which says
+/// more. Only for what's shown there, which takes the marks out.
+pub fn key(keys: &str) -> String {
+    format!("\u{e}{keys}\u{f}")
 }
 
 /// An apply with more steps than this shows them only once the user opens

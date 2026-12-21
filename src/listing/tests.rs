@@ -2530,7 +2530,10 @@ fn test_create_now() {
     assert!(updated.ok, "{updated:?}");
     assert_eq!(
         create_steps(&koil, &[koil.current_dir().join("file.rs")]),
-        Err("`file.rs` can't be created before the other changes are applied (Space Space)".into())
+        Err(format!(
+            "`file.rs` can't be created before the other changes are applied ({})",
+            key("Space Space")
+        ))
     );
 }
 
@@ -2680,11 +2683,11 @@ fn test_copies_of_needs_changes() {
     assert!(updated.ok, "{updated:?}");
     assert_eq!(
         copies_of(&koil, Some(&koil.current_dir().join("notes")), None),
-        Err(
+        Err(format!(
             "`file.rs` would copy what changes in `notes`, and can't be made before the other \
-             changes are applied (Space Space)"
-                .into()
-        )
+             changes are applied ({})",
+            key("Space Space")
+        ))
     );
 }
 

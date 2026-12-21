@@ -3974,6 +3974,50 @@ TestCase {
         keys("<Esc>");
     }
 
+    // The keys a message names (Txt.key) are in a color of their own, in
+    // an error too, and `message` is as it reads, without their marks; so
+    // are those of the mode, and the one that stops what's waited for.
+    function test_messageKeys() {
+        load("one");
+        const view = findChild(statusLine, "message"), status = findChild(statusLine, "status");
+        const key = keys => "<font color=\"" + theme.specialKey + "\">" + keys + "</font>";
+        const shows = html => compare(statusLine.messageHtml, "<span style=\"white-space: pre-wrap\">" + html + "</span>");
+        vim.showMessage("“a<b” forgotten (" + Txt.key("u") + " brings it back)");
+        compare(vim.message, "“a<b” forgotten (u brings it back)");
+        shows("“a&lt;b” forgotten (" + key("u") + " brings it back)");
+        compare(view.getText(0, view.length), vim.message);
+        keys("U");
+        compare(vim.message, "U works only in visual mode");
+        verify(vim.messageIsError);
+        shows(key("U") + " works only in visual mode");
+        keys("<Esc>:s/one/two/c<CR>");
+        compare(vim.message, "replace with two (y/n/a/q/l/^E/^Y)?");
+        shows("replace with two (" + ["y", "n", "a", "q", "l", "^E", "^Y"].map(key).join("/") + ")?");
+        keys("q");
+        // Marks that aren't a pair stay, and no key is no color.
+        compare(Txt.takeKeys("a\x0eb"), { text: "a\x0eb", spans: [] });
+        compare(Txt.takeKeys(Txt.key(":w") + Txt.key("!")), { text: ":w!", spans: [[0, 2, "key"], [2, 1, "key"]] });
+
+        load("foo\nfood\n");
+        keys("Gifo<C-n>");
+        compare(vim.message, "");
+        verify(status.text.startsWith("-- Keyword completion (" + key("^N^P") + ") match "), status.text);
+        compare(status.textFormat, Text.StyledText);
+        keys("<Esc><Esc>");
+        compare(status.textFormat, Text.PlainText);
+
+        const bar = createTemporaryObject(statusLineComponent, tc.Window.contentItem,
+            { y: 250, width: 300, vim: vim, theme: theme });
+        const position = findChild(bar, "position"), plain = position.text;
+        bar.waiting = "Reading";
+        compare(position.text, "Reading…");
+        bar.stoppable = true;
+        compare(position.text, "Reading… (" + key("Esc") + " to stop)");
+        bar.waiting = "";
+        compare(position.text, plain);
+        compare(position.textFormat, Text.PlainText);
+    }
+
     // The mouse selects in the message, for Copy, until the editor's cursor
     // moves; a click only drops what's selected.
     function test_messageMouse() {
@@ -6289,7 +6333,7 @@ TestCase {
     function test_wordCompletion() {
         const line = n => editor.text.split("\n")[n - 1];
         const names = () => vim.completion.options.map(o => o.name);
-        const label = "-- Keyword completion (^N^P) ";
+        const label = "-- Keyword completion (" + Txt.key("^N^P") + ") ";
         load("food foo\nfox\n\nfoobar");
         // Ctrl-N: the nearest word after the cursor first, then on from
         // the text's start, each once, and past the last, what was written.
@@ -6605,11 +6649,11 @@ TestCase {
         compare(scratchPuts.signalArguments.map(a => a[0]), ["one\n\ttwo\n"]);
         vim.lastOutput = () => ({ tooLong: true });
         keys("\"!p");
-        compare(vim.message, vim.outputMissing({ tooLong: true }));
+        compare(vim.message, Txt.takeKeys(vim.outputMissing({ tooLong: true })).text);
         compare(editor.text, "a1f3ab\none\n\ttwo");
         compare(vim.registerList("!"), []);
         keys("<Esc>:_put !<CR>");
-        compare(vim.message, vim.outputMissing({ tooLong: true }));
+        compare(vim.message, Txt.takeKeys(vim.outputMissing({ tooLong: true })).text);
         compare(scratchPuts.count, 1);
         // Nor what isn't text.
         vim.lastOutput = () => ({ binary: true });

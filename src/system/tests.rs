@@ -121,7 +121,8 @@ fn previewer_found() {
         scoop: Some(scoop.path().into()),
     };
     let new = |_: &Path| Some((0, 99));
-    let install_one = "Space P shows files with PowerToys' Peek or QuickLook: install one";
+    let install_one =
+        "\u{e}Space P\u{f} shows files with PowerToys' Peek or QuickLook: install one";
     assert_eq!(previewer(&places, true, new), Err(install_one.into()));
     assert_eq!(
         previewer(&Places::default(), true, new),
@@ -159,7 +160,7 @@ fn previewer_found() {
         true => Some((0, 93)),
         false => Some((4, 6)),
     };
-    let update = "Space P needs PowerToys 0.96 or later, whose Peek shows a file it's \
+    let update = "\u{e}Space P\u{f} needs PowerToys 0.96 or later, whose Peek shows a file it's \
                   given (this is 0.93): update it, or install QuickLook";
     // only for all, where there's only Peek
     let peeks_only = Places {

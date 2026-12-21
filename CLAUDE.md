@@ -199,6 +199,9 @@ A line a file; `docs/layout.md` says what each has, by function.
 - A file dialog is a `PathDialog`: no file the web loads may import
   `QtQuick.Dialogs` or `Qt.labs.platform`, which its build leaves out
   (docs/platform.md, Web).
+- A key or `:` command a status line's message names is `Txt.key("u")`
+  (`listing::key` in Rust), which colors it (docs/listing.md, Long
+  messages).
 - A "see" in help.js names a `:h` topic; the tests check it.
 - A regex the user writes is `Txt.regExp` or `Txt.searchRegExp` with the
   `regexEngine` (PCRE2's), never `new RegExp`, which has no look behind

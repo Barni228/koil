@@ -2071,6 +2071,34 @@ function codeHtml(parsed, marks, plain, family, padding, linkColor) {
     return html;
 }
 
+// ---- Keys in messages ------------------------------------------------------
+
+// `keys` (a key, keys, or a `:` command) as a message for the status line
+// names them, marked, so it shows them in a color of their own, and `u`
+// doesn't read as a letter: `"forgotten (" + key("u") + " brings it back)"`.
+// Not in backquotes, which a message has around paths. The marks are
+// control characters, which nothing else in a message has (listing.rs's
+// `key` makes the same ones), and takeKeys takes them out.
+function key(keys) {
+    return "\x0e" + keys + "\x0f";
+}
+
+// A message's `text` without the marks of the keys it names (see key), and
+// where they are in it: { text, spans }, a span [start, length, "key"].
+function takeKeys(text) {
+    const spans = [];
+    let shown = "", at = 0;
+    for (;;) {
+        const start = text.indexOf("\x0e", at), end = start < 0 ? -1 : text.indexOf("\x0f", start);
+        if (end < 0)
+            return { text: shown + text.slice(at), spans: spans };
+        shown += text.slice(at, start);
+        spans.push([shown.length, end - start - 1, "key"]);
+        shown += text.slice(start + 1, end);
+        at = end + 1;
+    }
+}
+
 // ---- Substitute ------------------------------------------------------------
 
 // :s's arguments, from the delimiter on (/pattern/replacement/flags, any

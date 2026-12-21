@@ -103,7 +103,16 @@
   their own (`Vim.messageLook`, `StatusLine.messageHtml`: rich text with
   `white-space: pre-wrap`, which keeps its spaces and wraps as plain text
   does), as an apply's kinds of change are (see Apply and undo); not
-  while it's folded.
+  while it's folded. So are the keys and `:` commands one names, in
+  `theme.specialKey`, as in a shortcut's keys: "(u brings it back)" read
+  as a letter astray in the sentence. A message marks them (`Txt.key("u")`,
+  or in Rust `listing::key`, two control characters around them), and
+  `Vim.setMessage`, which every message goes through, takes the marks out
+  (`Txt.takeKeys`), so `vim.message` is what's read, copied and compared.
+  Marks, as a message's parts are put together before it's shown, where
+  the places of the keys aren't known yet, and not backquotes, which a
+  message has around paths, and a name can have. Also the mode's
+  (`^N^P`), and the one that stops what's waited for, on the right.
   Copy with nothing selected copies the error, all of it, also folded,
   and says "Error copied" (`Vim.copyError`): it did nothing there. Not
   another message, which the mouse selects to copy: Copy pressed by

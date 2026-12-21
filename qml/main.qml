@@ -1315,9 +1315,9 @@ ApplicationWindow {
         // found again (see findAgain), where it was scrolled to
         if (found?.words !== words)
             foundView.flickable.contentY = 0;
-        found = { count: r.count, words: words,
-            said: r.message || (r.count ? r.count.toLocaleString(Qt.locale(), "f", 0) + " found" : r.nothing) };
-        vim.showMessage(found.said);
+        vim.showMessage(r.message || (r.count ? r.count.toLocaleString(Qt.locale(), "f", 0) + " found" : r.nothing));
+        // As it's shown, without the marks of the keys it names.
+        found = { count: r.count, words: words, said: vim.message };
     }
 
     // What an Editor that shows what `words` found highlights of them (see
@@ -1579,7 +1579,7 @@ ApplicationWindow {
         // Not those another window forgot meanwhile.
         if (gone.length)
             forgotten = forgotten.concat([{ folders: gone, what: what }]);
-        vim.showMessage(what + " forgotten" + (gone.length ? " (u brings " + (one ? "it" : "them") + " back)" : ""));
+        vim.showMessage(what + " forgotten" + (gone.length ? " (" + Txt.key("u") + " brings " + (one ? "it" : "them") + " back)" : ""));
         loadRecentMenu();
         recentFolders("", true);
     }
@@ -2311,7 +2311,7 @@ ApplicationWindow {
     // Document.emptyTrash), as nothing else there can.
     function emptyTrash() {
         if (!web) {
-            vim.showError(":emptytrash is for Koil in a browser: here the system empties its trash");
+            vim.showError(Txt.key(":emptytrash") + " is for Koil in a browser: here the system empties its trash");
             return;
         }
         const trash = JSON.parse(doc.trashContents());
@@ -2663,9 +2663,9 @@ ApplicationWindow {
         if (activeView !== editorView)
             return "No spell checking here";
         if (!vim.spell)
-            return "E756: Spell checking is off (:set spell)";
+            return "E756: Spell checking is off (" + Txt.key(":set spell") + ")";
         return editorView.spelling ? "" : zip ? "No spell checking here"
-            : "The names of files aren't spell-checked (:set spellnames)";
+            : "The names of files aren't spell-checked (" + Txt.key(":set spellnames") + ")";
     }
 
     // Where zj and zk go (see Vim.nextMisspelled).
@@ -2698,7 +2698,7 @@ ApplicationWindow {
         }
         const word = editorView.misspelledIn(ls, at).find(w => w.end > at);
         if (!word)
-            vim.showError("No misspelled word here (zj goes to the next one)");
+            vim.showError("No misspelled word here (" + Txt.key("zj") + " goes to the next one)");
         else if (keys === "zg")
             changeWords([savedAs(t.slice(word.start, word.end))], "right");
         else
@@ -2724,7 +2724,7 @@ ApplicationWindow {
         const isName = whole.start < word.start || whole.end > word.end;
         const found = system.spellingSuggestions(wrong, isName).slice(0, 10);
         if (!found.length) {
-            vim.showError("No suggestions for “" + wrong + "” (zg saves it as a word)");
+            vim.showError("No suggestions for “" + wrong + "” (" + Txt.key("zg") + " saves it as a word)");
             return;
         }
         const replace = (spans, i) => vim.replaceWords(spans, found[i], word.start);
@@ -2764,7 +2764,7 @@ ApplicationWindow {
         takeWords();
         system.callWindows(root, "takeWords", "");
         const are = (list, what) => list.length ? [list.join(", ") + (list.length === 1 ? " is " : " are ") + what] : [];
-        const done = are(saved, "saved as " + how + (how === "wrong" && !vim.spell ? " (:set spell underlines it)" : ""))
+        const done = are(saved, "saved as " + how + (how === "wrong" && !vim.spell ? " (" + Txt.key(":set spell") + " underlines it)" : ""))
             .concat(are(takenBack, how === "forget" ? "no longer saved" : "right again"));
         if (done.length)
             vim.showMessage(done.join(", "));
@@ -3715,7 +3715,7 @@ ApplicationWindow {
         const before = vim.clearedRegisters.length;
         const kept = vim.clearRegisters(cleared), one = cleared.length === 1;
         // Not in the browser, where Koil may not have what "+ held.
-        const hint = vim.clearedRegisters.length > before ? " (u brings " + (one ? "it" : "them") + " back)" : "";
+        const hint = vim.clearedRegisters.length > before ? " (" + Txt.key("u") + " brings " + (one ? "it" : "them") + " back)" : "";
         if (kept.length)
             vim.showError(registerNames(kept) + (kept.length === 1 ? " is" : " are")
                 + " filled by Koil, and can't be cleared");
@@ -3933,8 +3933,8 @@ ApplicationWindow {
         if (confirmDialog.opened)
             return;
         if (shellRun !== null) {
-            vim.message = "Not closing: a command is running (Esc stops it), and there are unsaved changes";
-            vim.messageIsError = true;
+            vim.setMessage("Not closing: a command is running (" + Txt.key("Esc")
+                + " stops it), and there are unsaved changes", true);
             return;
         }
         help.close();
@@ -3983,7 +3983,7 @@ ApplicationWindow {
                 confirmDialog.ask("Save changes to “" + fileName + "”?", "", () => save(true, true), () => quitApp(true), null,
                     { yes: "Save", no: "Don't Save" });
         } else {
-            vim.showError("E37: No write since last change (add ! to override)");
+            vim.showError("E37: No write since last change (add " + Txt.key("!") + " to override)");
         }
     }
 
@@ -4181,7 +4181,7 @@ ApplicationWindow {
             else if (!filePath)
                 vim.showError("E32: No file name");
             else if (modified && !force)
-                vim.showError("E37: No write since last change (add ! to override)");
+                vim.showError("E37: No write since last change (add " + Txt.key("!") + " to override)");
             else
                 reloadFile();
             return;
@@ -4258,7 +4258,7 @@ ApplicationWindow {
             return;
         const name = "“" + path.split(/[\\/]/).pop() + "”";
         if (vim.running) {
-            vim.showError(name + " changed on disk since Koil read it (add ! to save over it)");
+            vim.showError(name + " changed on disk since Koil read it (add " + Txt.key("!") + " to save over it)");
             return;
         }
         // By this question, not checkFile's too.
@@ -4297,7 +4297,8 @@ ApplicationWindow {
             if (quit)
                 quitCommand(false, orQuit, false);
             else
-                vim.showError("Koil can't change what's in a zip" + (zip.dir ? "" : ": `:sav` saves this file elsewhere"));
+                vim.showError("Koil can't change what's in a zip"
+                    + (zip.dir ? "" : ": " + Txt.key(":sav") + " saves this file elsewhere"));
             return;
         }
         saveText(filePath, editorView.textArea.latest.text, force === true, () => {
@@ -4388,12 +4389,12 @@ ApplicationWindow {
             return;
         }
         if (zip && zip.dir) {
-            vim.showError("Koil can't unpack a folder: open a file in it, and `:sav` saves that");
+            vim.showError("Koil can't unpack a folder: open a file in it, and " + Txt.key(":sav") + " saves that");
             return;
         }
         const path = koil.pathFrom(arg);
         if (!force && doc.isFile(path)) {
-            vim.showError("E13: File exists (add ! to override)");
+            vim.showError("E13: File exists (add " + Txt.key("!") + " to override)");
             return;
         }
         saveTo(path);

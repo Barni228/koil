@@ -1173,7 +1173,10 @@ fn why_no_pattern(pattern: &str) -> Option<String> {
     let found = pattern_matches(pattern, &plain);
     let all = (plain.iter().enumerate())
         .all(|(i, &u)| u == u16::from(b' ') || found.iter().any(|r| r.contains(&i)));
-    all.then(|| "matches every word (:set nospell turns the checking off)".to_string())
+    all.then(|| {
+        let off = listing::key(":set nospell");
+        format!("matches every word ({off} turns the checking off)")
+    })
 }
 
 /// Why `path` can't be shown or opened, if it's gone from disk.
@@ -1495,11 +1498,15 @@ fn previewer(
         Some((major, minor)) => {
             let (needed, needed_minor) = PEEK_SHOWS_PATHS;
             format!(
-                "Space P needs PowerToys {needed}.{needed_minor} or later, whose Peek shows a \
-                 file it's given (this is {major}.{minor}): update it, or install QuickLook"
+                "{} needs PowerToys {needed}.{needed_minor} or later, whose Peek shows a \
+                 file it's given (this is {major}.{minor}): update it, or install QuickLook",
+                listing::key("Space P")
             )
         }
-        None => "Space P shows files with PowerToys' Peek or QuickLook: install one".into(),
+        None => format!(
+            "{} shows files with PowerToys' Peek or QuickLook: install one",
+            listing::key("Space P")
+        ),
     })
 }
 

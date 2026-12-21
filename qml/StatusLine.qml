@@ -39,16 +39,24 @@ Pane {
     // "" if it has none.
     readonly property string messageHtml: {
         const look = bar.vim.messageLook, text = bar.vim.message;
-        if (!look || look.text !== text)
-            return "";
+        return look && look.text === text ? "<span style=\"white-space: pre-wrap\">" + bar.coloredHtml(text, look.spans)
+            + "</span>" : "";
+    }
+    // The mode, with where the keys it names are (^N^P, see Txt.takeKeys).
+    readonly property var mode: Txt.takeKeys(bar.vim.modeLabel)
+
+    // `text` as styled (or rich) text, its `spans` (see Vim.messageLook) in
+    // their colors. Styled text runs spaces together.
+    function coloredHtml(text, spans) {
         const html = s => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
         let shown = "", at = 0;
-        for (const [start, length, kind] of look.spans) {
-            shown += html(text.slice(at, start)) + "<font color=\"" + bar.theme.changeColor(kind) + "\">"
+        for (const [start, length, kind] of spans) {
+            shown += html(text.slice(at, start)) + "<font color=\""
+                + (kind === "key" ? bar.theme.specialKey : bar.theme.changeColor(kind)) + "\">"
                 + html(text.slice(start, start + length)) + "</font>";
             at = start + length;
         }
-        return "<span style=\"white-space: pre-wrap\">" + shown + html(text.slice(at)) + "</span>";
+        return shown + html(text.slice(at));
     }
 
     // The command line's [from, to) as the status line shows it: in its
@@ -170,19 +178,24 @@ Pane {
     Label {
         id: status
 
+        // The mode, which names keys, shown in their color.
+        readonly property bool colored: bar.vim.commandLine === "" && bar.vim.message === "" && bar.mode.spans.length > 0
+
+        objectName: "status"
         anchors.left: parent.left
         anchors.right: position.left
         // A message too long to fit loses its middle, as its end often
         // says why (a path can be long): one that changes as it comes, or
-        // one folded (see messageView).
-        elide: Text.ElideMiddle
+        // one folded (see messageView). Styled text loses only its end.
+        elide: colored ? Text.ElideRight : Text.ElideMiddle
         font.family: bar.vim.fontFamily
         font.pixelSize: bar.vim.fontSize
-        textFormat: Text.PlainText
+        textFormat: colored ? Text.StyledText : Text.PlainText
         color: (bar.vim.message !== "" ? bar.vim.messageIsError : bar.vim.wordsFailed) ? "#d33" : bar.theme.windowText
         // The command line is commandView's, and a message shown whole
         // messageView's, on a row this keeps.
-        text: bar.vim.commandLine || bar.messageWhole ? " " : bar.vim.message || bar.vim.modeLabel || " "
+        text: bar.vim.commandLine || bar.messageWhole ? " " : bar.vim.message
+            || (colored ? bar.coloredHtml(bar.mode.text, bar.mode.spans) : bar.mode.text) || " "
 
         // For what's shown here or not (see fits).
         TextMetrics {
@@ -367,14 +380,20 @@ Pane {
     Label {
         id: position
 
+        // What's waited for, or a macro's progress, and the key that stops
+        // it, if any does.
+        readonly property string waitingFor: bar.waiting ? bar.waiting + "…" : bar.vim.waiting || bar.vim.progress
+        readonly property var stop: Txt.takeKeys(waitingFor && (!bar.waiting || bar.stoppable)
+            ? waitingFor + " (" + Txt.key("Esc") + " to stop)" : waitingFor)
+
+        objectName: "position"
         anchors.right: parent.right
         font.family: bar.vim.fontFamily
         font.pixelSize: bar.vim.fontSize
         // A macro's progress while it runs: not the position, which
         // would be found again at every key it runs. Or what vim waits
         // for (a shell command), or Koil (an apply, a share's folder).
-        text: bar.waiting ? bar.waiting + "…" + (bar.stoppable ? " (Esc to stop)" : "")
-            : bar.vim.waiting || bar.vim.progress ? (bar.vim.waiting || bar.vim.progress) + " (Esc to stop)"
-            : bar.vim.pendingKeys + "    " + bar.vim.positionLabel()
+        textFormat: waitingFor ? Text.StyledText : Text.PlainText
+        text: waitingFor ? bar.coloredHtml(stop.text, stop.spans) : bar.vim.pendingKeys + "    " + bar.vim.positionLabel()
     }
 }

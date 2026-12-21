@@ -83,7 +83,8 @@ QtObject {
     // under the text's own colors: VS Code's blue, and in a light theme a
     // tint of it, under dark text.
     readonly property color yanked: dark ? "#007ad4" : "#4d007ad4"
-    // The name of a key in keys written out, like <CR> (a shortcut's).
+    // The name of a key in keys written out, like <CR> (a shortcut's), and
+    // the keys a message in the status line names (see Txt.key).
     readonly property color specialKey: dark ? "#c586c0" : "#af00db"
     // A register's name in :reg's list: a bright amber, which nothing
     // else there has, so the names are what the eye finds first.
