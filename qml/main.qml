@@ -204,6 +204,14 @@ ApplicationWindow {
     property var scratchState: null
     property bool scratchFromPath: false
     property var scratchFromFile: null
+    // The listing the scratchpad opened over, if Koil couldn't read its
+    // edits (its errors, or a path in the field that can't be opened), as
+    // it was left, for showHeld to show again: { text, buffer (see
+    // Vim.leaveBuffer), contentY, unedited, modified, why (Koil's error) }.
+    // Null otherwise. Koil has none of its edits, so whatever shows
+    // something else, but the scratchpad and the words' file, goes back to
+    // it first, where it fails on the errors as it does there.
+    property var heldListing: null
     // While the file shown (`filePath`) is a zip, what's shown of it (see
     // showZip), which can't be changed: { at, shown, dir, names, spots }:
     // where in it (a folder's path in it, with a `/` after it, or empty for
@@ -273,10 +281,12 @@ ApplicationWindow {
     // The files kept under what's shown (see keptFiles) that have unsaved
     // changes, by name, which the title shows; and whether there's anything
     // closing the window would lose: those, the file's, or the listing's
-    // changes that aren't applied, shown or not.
+    // changes that aren't applied, shown or not, or that Koil couldn't read
+    // (see heldListing).
     readonly property string keptUnsaved: keptFiles().filter(file => file.modified)
         .map(file => file.path.split(/[\\/]/).pop()).join(", ")
     readonly property bool unsavedChanges: modified || keptUnsaved !== "" || pendingChanges
+        || heldListing !== null && heldListing.modified
     onUnsavedChangesChanged: system.setUnsaved(root, unsavedChanges)
     // While quitting Koil (see quitKoil): whether a window asks about its
     // unsaved changes, which each window is told, and whether it's this
@@ -746,10 +756,73 @@ ApplicationWindow {
     // that's never saved, as it was left (its cursor, undo history and
     // view: see keepScratch), until Koil quits. Like a file, it leaves the
     // listing (whose edits Koil keeps), and _ or - goes back to where the
-    // cursor was (see leaveFile), or to the file, as it was left.
+    // cursor was (see leaveFile), or to the file, as it was left. Edits Koil
+    // can't read don't keep the user in the listing, as they do from a file
+    // (whose path they decide): it's kept as it is (see heldListing).
     function openScratch() {
-        if (!listing || updateListing())
-            showScratch();
+        const why = takeForScratch();
+        if (why !== null)
+            showScratch(null, why);
+    }
+
+    // Has Koil take the listing's edits, for the scratchpad to be shown in
+    // its place: "" once it has (or if it isn't the listing), or why it
+    // can't read them, for showScratch to keep it. Null if it's no error of
+    // theirs (Esc stopped the wait for a share, or it can't be reached), so
+    // the listing stays, and the status line says why.
+    function takeForScratch() {
+        const r = listing ? tryUpdate("", "", null, "", true) : null;
+        if (!r || r.ok)
+            return "";
+        return unreadable(r) ? r.message : null;
+    }
+
+    // Whether an update failed (`r`, see readListing) for what the user
+    // wrote: the listing's errors, or the path field's.
+    function unreadable(r) {
+        return r.problems.length > 0 || r.pathProblems.length > 0;
+    }
+
+    // The listing shown, as showHeld shows it again. `why` is why Koil can't
+    // read it. Vim leaves it.
+    function listingState(why) {
+        dropFound(); // looked for again once it's back
+        checkModified();
+        return {
+            text: editorView.textArea.latest.text,
+            buffer: activeView === editorView ? vim.leaveBuffer() : editorView.saved,
+            contentY: editorView.flickable.contentY,
+            unedited: unedited,
+            modified: modified,
+            why: why
+        };
+    }
+
+    // Back to the listing Koil couldn't read (see heldListing), as it was
+    // left: its edits, errors, cursor, undo history and view, and the path
+    // field, which nothing changed meanwhile. What changed on disk is then
+    // put in it, as in any listing (see canSync). False if there's none.
+    function showHeld() {
+        const held = heldListing;
+        if (!held)
+            return false;
+        heldListing = null;
+        // Before it's the listing, as in showListing.
+        keepScratch();
+        listing = true;
+        load(held.text, [], "");
+        editorView.fixLineFormat();
+        // Before vim's cursor, which then scrolls only if it's out of view.
+        const f = editorView.flickable;
+        f.contentY = Math.max(0, Math.min(held.contentY, f.contentHeight + f.bottomMargin - f.height));
+        vim.enterBuffer(held.buffer);
+        unedited = held.unedited;
+        checkModified();
+        checkListing(true);
+        updatePendingLines();
+        updatePathSyntax();
+        previewFind();
+        return true;
     }
 
     // The scratchpad, once Koil has the listing's edits (see openScratch;
@@ -757,14 +830,17 @@ ApplicationWindow {
     // it is, unsaved changes and all (see askToSave and quitCommand, which
     // ask about them), but for what the autoSave setting saves first. With
     // `back`, it's shown again, from the words' file opened over it, which
-    // is left: what it was opened from (see `under`).
-    function showScratch(back) {
+    // is left: what it was opened from (see `under`). With `unread`, why
+    // Koil can't read the listing, it keeps that too (see heldListing).
+    function showScratch(back, unread) {
         if (!back) {
             autoSaveFile();
             if (listing)
                 fileSpot = listingSpot();
         }
         scratchFromPath = back ? back.fromPath : listing && activeView === pathView;
+        if (unread)
+            heldListing = listingState(unread);
         scratchFromFile = back ? back.file : filePath ? fileState() : null;
         listing = false;
         problems = [];
@@ -878,7 +954,10 @@ ApplicationWindow {
     // vim does (a picture isn't text). Its copies that aren't made yet are
     // asked about first (see copyFirst).
     // A zip isn't changed, so it needs none (see openFileOrZip).
+    // Over a listing Koil couldn't read, it's opened from that, which fails
+    // (see heldListing).
     function readFile(path, from) {
+        showHeld();
         const read = () => {
             openedFrom = from || "";
             const error = openFileOrZip(path);
@@ -1002,8 +1081,10 @@ ApplicationWindow {
 
     // Lists the dir (or pattern) `path`: File > Open Folder, and at startup.
     // The cursor goes to the entry `from`, if given. False if it can't be
-    // opened (the status line says why).
+    // opened (the status line says why), also over a listing Koil couldn't
+    // read, which it goes back to (see heldListing).
     function openFolder(path, from) {
+        showHeld();
         if (listing)
             return updateListing(path, from);
         path = reach(path);
@@ -1224,6 +1305,8 @@ ApplicationWindow {
     // it: the one it was opened from, where the cursor was, or else the
     // file's dir. False if that can't be listed (the status line says why).
     function toListing() {
+        if (showHeld())
+            return true;
         if (!scratchpad && !openedFrom && filePath) {
             const r = JSON.parse(koil.open(doc.dirOf(filePath)));
             if (!r.ok) {
@@ -1377,9 +1460,9 @@ ApplicationWindow {
 
     // updateListing, giving what Koil said (see listing::Updated): `open`
     // couldn't be opened if it isn't ok, with no problems in the listing
-    // or the path field.
-    function tryUpdate(open, from, keep, words) {
-        const r = readListing(open, words);
+    // or the path field. `toHold` as for readListing.
+    function tryUpdate(open, from, keep, words, toHold) {
+        const r = readListing(open, words, toHold);
         if (r.ok)
             showListing(r.moved, from || r.from, keep);
         if (r.ok && r.message)
@@ -1391,8 +1474,11 @@ ApplicationWindow {
 
     // Reads the edited listing into Koil, and opens `open` (see
     // updateListing), without showing it again: what Koil said, and if it
-    // isn't ok, the problems and the status line say why.
-    function readListing(open, words) {
+    // isn't ok, the problems and the status line say why; but not the
+    // status line with `toHold`, if it's for them (see unreadable), as the
+    // listing is then kept as it is (see openScratch), which is no error
+    // for a macro to stop at.
+    function readListing(open, words, toHold) {
         // Not a preview (a :s's, the find bar's): the text as it was.
         vim.endPreview();
         // A share written as a URL is mounted first (see reach).
@@ -1407,7 +1493,8 @@ ApplicationWindow {
                 problems = r.problems;
             if (r.pathProblems.length)
                 pathProblems = r.pathProblems;
-            vim.showError(r.message);
+            if (!toHold || !unreadable(r))
+                vim.showError(r.message);
         }
         return r;
     }
@@ -3068,10 +3155,12 @@ ApplicationWindow {
     // What :_! ran wrote (`text`), in place of the scratchpad's text, as a
     // change undo takes back, which shows it as _ does (from the listing,
     // Koil took its edits before it ran). Nothing changes if it wrote
-    // nothing. `exit` says why it failed, if it did (see shellDone).
-    function showInScratch(title, text, exit) {
+    // nothing. `exit` says why it failed, if it did (see shellDone), and
+    // `unread` why Koil can't read the listing, if it can't (see
+    // showScratch).
+    function showInScratch(title, text, exit, unread) {
         if (text && !scratchpad)
-            showScratch();
+            showScratch(null, unread);
         if (text)
             vim.replaceWhole(text);
         if (exit)
@@ -3095,19 +3184,20 @@ ApplicationWindow {
     // without it: "!, all of it, not only the lines the box shows (or a
     // filter's stderr, as the box shows it), unless it was too long to
     // keep, which is said, and the box stays. From the listing, Koil takes
-    // its edits first, as _ does, and the box stays if they don't read (an
-    // entry the command deleted).
+    // its edits first, or it's kept as it is if they don't read (an entry
+    // the command deleted), as _ does.
     function outputToScratch() {
         const o = boxShowsWritten ? JSON.parse(system.lastOutput()) : { text: help.outputShown() };
         if (vim.outputMissing(o)) {
             vim.showError(vim.outputMissing(o));
             return;
         }
-        if (listing && !updateListing())
+        const unread = takeForScratch();
+        if (unread === null)
             return;
         const title = help.heading;
         help.close();
-        showInScratch(title, o.text || "", "");
+        showInScratch(title, o.text || "", "", unread);
     }
 
     // What a shell command wrote (`text`, after `cut` lines that aren't
@@ -3193,10 +3283,13 @@ ApplicationWindow {
     // shell command, which could change any file. They're asked about as
     // the confirmChanges setting says, as a create is (No runs nothing),
     // and if one can't be made before the other changes, nothing runs. In
-    // the listing, as Koil will have them once it's read.
+    // the listing, as Koil will have them once it's read, and so over one
+    // it couldn't read (see heldListing), which it then goes back to: Koil
+    // can't make those.
     function copyFirst(path, open) {
-        const t = listing ? editorView.textArea.text : "";
-        const r = JSON.parse(koil.copiesOf(path, t, JSON.stringify(listing ? editorView.hidden : [])));
+        const t = listing ? editorView.textArea.text : heldListing ? heldListing.text : "";
+        const hidden = listing ? editorView.hidden : heldListing ? heldListing.buffer.hidden : [];
+        const r = JSON.parse(koil.copiesOf(path, t, JSON.stringify(hidden)));
         if (r.message) {
             vim.showError(r.message);
             return;
@@ -3207,6 +3300,7 @@ ApplicationWindow {
         }
         const copy = () => {
             // Koil must have the copies, and the rest of the listing.
+            showHeld();
             if (listing && !updateListing())
                 return;
             const spot = listing ? listingSpot() : null;
@@ -3248,8 +3342,9 @@ ApplicationWindow {
     // Unsaved changes are saved (or dropped) first, if the user says so.
     // From the scratchpad (also _, with no count), back to where the cursor
     // was, in the path field if it was there, or to the file it opened over
-    // (see backToFile), which is a level too, so `3-` is `-` twice more
-    // from there; and from the words' file, back to what it was opened over
+    // (see backToFile), or the listing Koil couldn't read (see showHeld),
+    // which is a level too, so `3-` is `-` twice more from there; and from
+    // the words' file, back to what it was opened over
     // (see `under`), likewise.
     function leaveFile(force, count) {
         if (!force && !scratchpad) {
@@ -3271,7 +3366,8 @@ ApplicationWindow {
             return;
         }
         if (scratchpad) {
-            showListing(true, "", fileSpot);
+            if (!showHeld())
+                showListing(true, "", fileSpot);
             if (scratchFromPath)
                 activate(pathView);
             if (count > 1)
@@ -3866,9 +3962,10 @@ ApplicationWindow {
     }
 
     // Whether quitting would lose something: a file's unsaved changes, or
-    // the listing's changes that aren't applied (which it reads first).
+    // the listing's changes that aren't applied (which it reads first), or
+    // that Koil can't read, shown or not (see heldListing).
     function unsaved() {
-        return listing ? !updateListing() || koil.hasChanges() : modified || koil.hasChanges();
+        return listing ? !updateListing() || koil.hasChanges() : modified || heldListing !== null || koil.hasChanges();
     }
 
     // Quits Koil, every window (File > Quit), but in the web version, which
@@ -3988,20 +4085,22 @@ ApplicationWindow {
     }
 
     // Quits, unless a file is open while the listing has changes that
-    // aren't applied: then it goes back to the listing instead (dropping
-    // the file's unsaved changes), so they aren't lost, and with `confirm`
-    // (:confirm q, ZZ) asks to apply them before quitting, whatever
-    // confirmChanges says, as they weren't in view. From the words' file,
-    // it goes back to what that was opened over first, and quits as :q does
-    // there (:confirm q, with `confirm`), whose unsaved changes a :q! in the
-    // words' file didn't mean.
+    // aren't applied, or Koil couldn't read it (see heldListing): then it
+    // goes back to the listing instead (dropping the file's unsaved
+    // changes), so they aren't lost, and with `confirm` (:confirm q, ZZ)
+    // asks to apply them before quitting, whatever confirmChanges says, as
+    // they weren't in view. From the words' file, it goes back to what that
+    // was opened over first, and quits as :q does there (:confirm q, with
+    // `confirm`), whose unsaved changes a :q! in the words' file didn't
+    // mean.
     function quitApp(confirm) {
         if (under && !scratchpad) {
             leaveFile(true);
             quitCommand(false, confirm, false);
             return;
         }
-        if (listing || !koil.hasChanges()) {
+        const unread = heldListing ? heldListing.why : "";
+        if (listing || !unread && !koil.hasChanges()) {
             closeWindow();
             return;
         }
@@ -4011,7 +4110,7 @@ ApplicationWindow {
         if (confirm)
             applyChanges(true, true);
         else
-            vim.showMessage("Not quitting: the listing has changes that aren't applied");
+            vim.showMessage("Not quitting: the listing " + (unread ? "can't be read (" + unread + ")" : "has changes that aren't applied"));
     }
 
     // File > New Window: another window, beside this one and as big,
@@ -4402,12 +4501,19 @@ ApplicationWindow {
 
     // Save As in the scratchpad: writes its text to the file `path`, and
     // opens that in its place, as File > Open would, with the cursor and
-    // the view where they were. The scratchpad keeps its text.
+    // the view where they were. The scratchpad keeps its text. Over a
+    // listing Koil couldn't read, nothing can be opened (see heldListing),
+    // so it stays in the scratchpad, and says so.
     function saveScratch(path) {
         // Over a file applying copies, once the copies are made.
         copyFirst(path, () => {
             if (!doc.saveNewFile(path, editorView.textArea.latest.text))
                 return;
+            if (heldListing) {
+                vim.showMessage("Saved as “" + path.split(/[\\/]/).pop() + "”, but not opened: the listing can't be read ("
+                    + heldListing.why + ")");
+                return;
+            }
             const cursor = vim.cursor;
             const contentY = editorView.flickable.contentY;
             readFile(path);

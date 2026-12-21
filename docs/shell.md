@@ -73,7 +73,9 @@
   and stay, or with `<cfile>`, or `%` in the listing, it's on their
   entries, as for `:!`. It shows the
   scratchpad as `_` does: from the listing, updating before the command
-  runs (after which the listing might not read: an entry it deleted), and
+  runs (after which the listing might not read: an entry it deleted), but
+  not running it if that fails, where `_` keeps the listing as it is (see
+  Scratchpad), as the command could change what its edits are about; and
   from a file over the file, which keeps its unsaved changes. If it writes nothing,
   nothing changes. A macro running it goes on in the scratchpad:
   `endWait`'s `done` shows it as a step of the run (`inChunk`), which
@@ -306,8 +308,9 @@
   filter's stderr as the box shows it (`boxShowsWritten`), as `"!`
   isn't a filter's. If it was too long to keep, that's said and the box
   stays. Not while it runs, which keeps the box's keys to Esc and
-  Ctrl-C. From the listing, Koil takes its edits first, as `_` does,
-  and the box stays if they don't read (an entry the command deleted).
+  Ctrl-C. From the listing, Koil takes its edits first, as `_` does, or
+  it's kept as it is if they don't read (an entry the command deleted:
+  see Scratchpad).
 - **Output register**: `"!` (Koil's; vim has none) is what the last
   shell command wrote, `:!`'s or `:_!`'s, not a filter's, which leaves
   it as it was: all of it, as `:_!` puts it in the scratchpad (its tabs

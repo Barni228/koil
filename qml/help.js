@@ -133,7 +133,8 @@ function sections(help) {
                     + "words`, the best one that has them (see `:h recent`)."],
                 ["`_`", "The scratchpad (from a file too): text of your own, never saved, kept as you left "
                     + "it until its window closes. `_` or `-` there goes back to where you were, a file with its "
-                    + "unsaved changes. In a command, `%` is a file of its text (`!wc -w`), and `<cfile>` "
+                    + "unsaved changes, and a listing with its errors, which nothing else opens over until "
+                    + "they're fixed. In a command, `%` is a file of its text (`!wc -w`), and `<cfile>` "
                     + "the path under the cursor (`:!rm <cfile>`). Entries pasted there look and work as in "
                     + "the listing: colored, with where a link points after the line, and the dir of one "
                     + "that isn't in the open dir. `Enter`, `gf`, `gh`, `K`, `Space r`, `Space o` and `!` "

@@ -191,7 +191,8 @@
   status line (`StatusLine.qml`), the path field and its option buttons,
   the command-line window (`openCommandWindow`), and Koil's listing (`showListing`,
   `updateListing`, `applyChanges`, `undoApply`), a file (`loadFile`) or
-  the scratchpad (`openScratch`), and which of the editors vim edits (`activate`). It wires the pieces
+  the scratchpad (`openScratch`, and `showHeld`, back to a listing it
+  couldn't read), and which of the editors vim edits (`activate`). It wires the pieces
   together; no editing logic lives here.
 - `qml/Editor.qml`: the `TextArea` in a `ScrollView`, and everything drawn
   with it: cursors, selections (see Multiple selections), the marked

@@ -205,7 +205,26 @@
   and `_` or `-` there goes back (`leaveFile`) to where the cursor was,
   in the path field if it was there (`scratchFromPath`), which is a
   level, as from a file, so `3-` is `-` twice more from there (`_` takes
-  no count). From a file, it
+  no count). A listing Koil can't read (its errors, or a path in the
+  field that can't be opened) doesn't stop `_`, as it does Enter on a
+  file, whose line Koil must read to know what it opens: an error (two
+  entries with a name) is often why a line is put aside. The listing is
+  kept as it is instead (`heldListing`, `listingState`: its text, hidden text, cursor,
+  undo history and view), without a word (`takeForScratch`), as a file's
+  unsaved changes are: nothing is lost, and what can't be done until the
+  errors are fixed says so then. It's shown again as it was
+  (`showHeld`), errors and all, with the path field, which nothing
+  changes meanwhile. What changed on disk then goes in it
+  as in any listing with errors (see Changes on disk). Koil has none of
+  its edits, so opening anything over it would lose them: `readFile`,
+  `openFolder` and `toListing` go back to it first, and open from there,
+  which fails on its errors as it does there (or works, for a folder,
+  if only the path was wrong). So does a quit command (`unsaved`,
+  `quitApp`), and Save As writes the file but stays in the scratchpad.
+  Only the words' file (`:spellwords`) opens over it, as `-` there comes
+  back to the scratchpad. If Koil didn't get to read the listing (Esc
+  while it waits for a share, or a share that can't be reached), `_`
+  still stays in it. From a file, it
   keeps the file as it is (`scratchFromFile`: its text, unsaved changes
   and all, but what autosave saves first, cursor, undo history, view and
   `openedFrom`), and `_` or `-` gives it back (`backToFile`), then reads
@@ -227,10 +246,9 @@
   after its last line (in place of an empty text), as lines whatever it
   holds, as vim's `:put`, with its hidden text, and always says how many
   lines went ("3 lines put in the scratchpad"), as it isn't shown for
-  it: going there and back (`_Gp_`) would update the listing first
-  (failing on its errors), start its undo history over, and clear the
-  message. Shown, it's `Vim.putAtEnd`; else `Vim.putInState` makes the
-  kept text and state (`scratchState`) what that would have, with an
+  it: going there and back (`_Gp_`) would update the listing first,
+  start its undo history over, and clear the message. Shown, it's
+  `Vim.putAtEnd`; else `Vim.putInState` makes the kept text and state (`scratchState`) what that would have, with an
   undo step of its own, so `u` there takes it back. It's the
   listing's editor, so whatever shows something else in it saves the
   scratchpad's text, cursor, undo history and view first (`keepScratch`,

@@ -369,7 +369,8 @@
   it's one question wherever it's asked, and the window closes once it's
   answered. `unsavedChanges` is the file's, those of the files kept under
   the scratchpad or the words' file (`keptUnsaved`), and the listing's that
-  aren't applied, also with a file open over it. macOS shows it as the dot
+  aren't applied, also with a file open over it, or that Koil couldn't
+  read as the scratchpad opened over it (`heldListing`, see Scratchpad). macOS shows it as the dot
   in the close button (`setUnsaved`, `NSWindow`'s `documentEdited`), and
   the title has a kept file's own (`👻 (notes.md •)`), as its dot went
   with it. A question that's open is answered first, and a running command
