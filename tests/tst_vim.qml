@@ -605,6 +605,10 @@ TestCase {
             // What it was asked to check last, as [from, to, state, how, names].
             property var asked: []
             property string error: ""
+            // How many characters a row of its text has, a line laid out
+            // as Koil lays out a long one (see longLength), or 0 for Qt's
+            // own layout.
+            property int rowLength: 0
 
             width: 400
             height: 10 * lineHeight
@@ -628,7 +632,22 @@ TestCase {
                     return false;
                 }
                 function longestLine() {
-                    return 0;
+                    return spelled.rowLength;
+                }
+                function longLineSpot(document, pos) {
+                    const n = spelled.rowLength, length = spelled.textArea.length;
+                    const row = Math.floor((pos === length ? Math.max(0, pos - 1) : pos) / n);
+                    return row + " " + (pos - row * n);
+                }
+                // Below the last row, what's in it, as TextLayout's hitTest.
+                function longLinePosition(document, row, column) {
+                    const n = spelled.rowLength, length = spelled.textArea.length;
+                    const last = Math.floor(Math.max(0, length - 1) / n);
+                    const start = Math.max(0, Math.min(row, last)) * n;
+                    return Math.min(length, start + Math.max(0, Math.min(n - 1, Math.round(column))));
+                }
+                function longLineRuns() {
+                    return "[]";
                 }
                 function layoutWidth() {
                     return 0;
@@ -10917,6 +10936,36 @@ TestCase {
         view.vim.spell = false;
         compare(view.spelling, "");
         compare(view.misspelledIn(0, 0), []);
+    }
+
+    // While lines wrap, a selection to the text's end is drawn on its last
+    // row too, with room below it in the view, and only on the rows in view
+    // of a line that goes on below.
+    function test_wrappedSelection() {
+        const view = createTemporaryObject(spelledComponent, tc.Window.contentItem, { theme: theme, findBar: findBar, rowLength: 20 });
+        const rows = () => {
+            const s = view.selectionSpans();
+            compare(s.length, 1);
+            return view.rowSpans(s[0].start, s[0].end).map(r => [r.start, r.end, Math.round((r.rect.y - view.textTop) / view.lineHeight)]);
+        };
+        view.vim.wrap = true;
+        view.setText("x".repeat(50));
+        view.vim.reset([]);
+        view.vim.startCommand(["v", "$"]);
+        compare(rows(), [[0, 20, 0], [20, 40, 1], [40, 50, 2]]);
+        // Its last row full.
+        view.setText("x".repeat(40));
+        view.vim.reset([]);
+        view.vim.startCommand(["v", "$"]);
+        compare(rows(), [[0, 20, 0], [20, 40, 1]]);
+        // More rows than the view has.
+        view.setText("x".repeat(1000));
+        view.vim.reset([]);
+        view.vim.startCommand(["v", "$"]);
+        view.flickable.contentY = 0;
+        const shown = rows();
+        compare(shown[0], [0, 20, 0]);
+        verify(shown.length >= 10 && shown.length <= 13, shown.length + " rows");
     }
 
     // The words underlined: those in view, but not the one being typed.

@@ -277,7 +277,10 @@
   (`tellScrollBars`): the macOS style's padding kept none, and the text
   went under the bar, the last line under the horizontal one after `G`.
   The overlays draw a span in a part a row (`rowSpans`, finding where
-  rows start by `cellAt`, only those in view: a line can have thousands),
+  rows start by `cellAt`, only those in view: a line can have thousands.
+  Where the view ends is asked for only if the span goes on below it:
+  below the text's last row, `posAt` gives that row's start, which left
+  the row out of a selection to the text's end, as `v$`'s),
   the current line's band covers all its rows, a line number is on its
   first row, and the notes and messages after its last, cut off at the
   view's edge (`asideWidth`), as the view doesn't scroll sideways then

@@ -497,9 +497,12 @@ Item {
         if (!wrapping || b.y === a.y)
             return [{ start: start, end: end, rect: Qt.rect(a.x, a.y, b.x - a.x, a.height) }];
         // As far as the rows in view (a long line can have thousands).
+        // Below the text's last row, posAt gives that row's start, not the
+        // text's end, so it's asked only when the part goes on below.
         const f = flickable, t = editor.latest.text;
+        const below = f.contentY + f.height + lineHeight;
         const from = Math.max(start, editor.posAt(0, f.contentY));
-        const to = Math.min(end, editor.posAt(0, f.contentY + f.height + lineHeight));
+        const to = b.y < below ? end : Math.min(end, editor.posAt(0, below));
         if (from > to)
             return [];
         const spans = [], z = cellAt(to);
