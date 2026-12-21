@@ -2829,7 +2829,8 @@ ApplicationWindow {
                 // was written to, or the file (see afterShell).
                 disk: filter || scratch || listing ? null : scratchFile || (scratchpad ? null : filePath)
             };
-            vim.showMessage((scratch ? ":_!" : ":!") + r.line);
+            // Until its last line takes its place (see shellOutput).
+            vim.showMessage((scratch ? ":_!" : ":!") + r.line, true);
             vim.waiting = "Running";
             liveTimer.restart();
         };
@@ -2893,7 +2894,7 @@ ApplicationWindow {
         for (let i = run.lines.length - 1; i >= 0 && !last; i--)
             last = run.lines[i];
         if (last)
-            vim.showMessage(last);
+            vim.showMessage(last, true);
         showLive();
     }
 

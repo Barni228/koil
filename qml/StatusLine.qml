@@ -9,7 +9,7 @@ import "text.js" as Txt
 // (with its cursor and selection, which the mouse sets too), and the
 // cursor's position or what vim or Koil waits for. A command line too long
 // for it wraps, its rows before the last over the editor (see Long command
-// lines), and so does an error (see Long errors).
+// lines), and so does a message (see Long messages).
 Pane {
     id: bar
 
@@ -27,11 +27,13 @@ Pane {
         ? bar.wrapCommandLine(bar.vim.commandLine, status.width, statusFont.font) : []
     // A row's height: the status line's text's.
     readonly property real rowHeight: status.height
-    // Whether an error is shown, whether it's whole (a long one is until the
-    // user types on), and how many rows it takes then (else 0).
-    readonly property bool errorShown: !bar.vim.commandLine && bar.vim.message !== "" && bar.vim.messageIsError
-    readonly property bool errorWhole: bar.errorShown && (!bar.vim.messageRead || errorView.lineCount === 1)
-    readonly property int errorRows: bar.errorWhole ? errorView.lineCount : 0
+    // Whether a message is shown in messageView (not one that changes as
+    // it comes: see Vim.liveMessage), whether it's whole (a long one is
+    // until the user types on), and how many rows it takes then (else 0).
+    readonly property bool messageShown: !bar.vim.commandLine && bar.vim.message !== ""
+        && bar.vim.message !== bar.vim.liveMessage
+    readonly property bool messageWhole: bar.messageShown && (!bar.vim.messageRead || messageView.lineCount === 1)
+    readonly property int messageRows: bar.messageWhole ? messageView.lineCount : 0
 
     // The command line's [from, to) as the status line shows it: in its
     // parts' colors, as styled text (see Txt.partsHtml).
@@ -130,11 +132,11 @@ Pane {
         return commandView.mapToItem(item, cell.x, 0, statusFont.averageCharacterWidth, cell.y + cell.height);
     }
 
-    // Copies what's selected in the error, if anything is.
+    // Copies what's selected in the message, if anything is.
     function copySelection() {
-        if (!bar.errorWhole || errorView.selectedText === "")
+        if (!bar.messageWhole || messageView.selectedText === "")
             return false;
-        errorView.copy();
+        messageView.copy();
         return true;
     }
 
@@ -155,15 +157,16 @@ Pane {
         anchors.left: parent.left
         anchors.right: position.left
         // A message too long to fit loses its middle, as its end often
-        // says why (a path can be long), but for an error (see errorView).
+        // says why (a path can be long): one that changes as it comes, or
+        // one folded (see messageView).
         elide: Text.ElideMiddle
         font.family: bar.vim.fontFamily
         font.pixelSize: bar.vim.fontSize
         textFormat: Text.PlainText
         color: (bar.vim.message !== "" ? bar.vim.messageIsError : bar.vim.wordsFailed) ? "#d33" : bar.theme.windowText
-        // The command line is commandView's, and an error shown whole
-        // errorView's, on a row this keeps.
-        text: bar.vim.commandLine || bar.errorWhole ? " " : bar.vim.message || bar.vim.modeLabel || " "
+        // The command line is commandView's, and a message shown whole
+        // messageView's, on a row this keeps.
+        text: bar.vim.commandLine || bar.messageWhole ? " " : bar.vim.message || bar.vim.modeLabel || " "
 
         // For what's shown here or not (see fits).
         TextMetrics {
@@ -185,7 +188,7 @@ Pane {
     // Always out of the bar, if unseen, so that Qt 6.11 looks for what a
     // press is on over it too: else, once all that takes one was in the
     // bar, it never does again, and rows that came later took none (see
-    // Long errors).
+    // Long messages).
     Item {
         parent: bar
         y: -1
@@ -197,42 +200,43 @@ Pane {
         }
     }
 
-    // Behind the command line's rows above the status line, or an error's:
+    // Behind the command line's rows above the status line, or a message's:
     // the status line's color, edge to edge, over the editor.
     Rectangle {
-        readonly property real rowsTop: bar.errorWhole ? errorView.y : commandView.y
+        readonly property real rowsTop: bar.messageWhole ? messageView.y : commandView.y
 
-        visible: bar.errorRows > 1 || bar.commandRows.length > 1
+        visible: bar.messageRows > 1 || bar.commandRows.length > 1
         x: -bar.leftPadding
         y: rowsTop - bar.topPadding
         width: bar.width
         height: -rowsTop
         color: bar.theme.window
 
-        // A press beside an error's text doesn't go to the text its rows
+        // A press beside a message's text doesn't go to the text its rows
         // hide.
         MouseArea {
             anchors.fill: parent
-            enabled: bar.errorRows > 1
+            enabled: bar.messageRows > 1
             acceptedButtons: Qt.AllButtons
         }
     }
 
-    // An error, whole: its last row on the status line, level with the
-    // position, the others above. The mouse selects in it, from the bar's
-    // edge on, and the editor forwards Copy (see copySelection).
+    // A message (an error or not), whole: its last row on the status line,
+    // level with the position, the others above. The mouse selects in it,
+    // from the bar's edge on, and the editor forwards Copy (see
+    // copySelection).
     SelectableText {
-        id: errorView
+        id: messageView
 
-        objectName: "error"
-        visible: bar.errorWhole
+        objectName: "message"
+        visible: bar.messageWhole
         anchors.left: status.left
         anchors.leftMargin: -bar.leftPadding
         anchors.right: status.right
         anchors.bottom: position.bottom
         leftPadding: bar.leftPadding
         theme: bar.theme
-        text: bar.errorShown ? bar.vim.message : ""
+        text: bar.messageShown ? bar.vim.message : ""
         font: status.font
         color: status.color
         textFormat: TextEdit.PlainText
@@ -244,7 +248,7 @@ Pane {
         target: bar.vim
 
         function onCursorChanged() {
-            errorView.deselect();
+            messageView.deselect();
         }
     }
 

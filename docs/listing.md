@@ -84,20 +84,26 @@
   copy of most of them for that, each to change twice. What caused an
   error follows it (`with_causes`); a path in that (an `io::Error`'s text)
   is in full.
-- **Long errors** (`errorView` in StatusLine.qml): an error too long for
-  the status line is shown whole, wrapped at its words, its last row on
-  the status line and the others over the editor's last lines, as a long
-  command line's are (see Long command lines, which says why the editor
-  isn't moved up). It lost its middle before, which often named the path.
-  The next key clears it, but in insert and visual mode, which keep a
-  message: there it folds to one row, losing its middle
-  (`Vim.messageRead`), as its rows could hide the line being typed. A
-  click doesn't fold it, as one that only drops a selection would too,
-  with no way back; nor does it go to the text under the rows. Other
-  messages keep to one row: a running shell command's last line changes
-  as it comes, and would move over the editor with it.
+- **Long messages** (`messageView` in StatusLine.qml): a message too
+  long for the status line, an error or not, is shown whole, wrapped at
+  its words, its last row on the status line and the others over the
+  editor's last lines, as a long command line's are (see Long command
+  lines, which says why the editor isn't moved up). It lost its middle
+  before, which often named the path. Only errors were, at first, but a
+  message can be as long (that `~/Library` isn't searched), and could
+  neither be read whole nor selected. The next key clears it, but in
+  insert and visual mode, which keep a message: there it folds to one
+  row, losing its middle (`Vim.messageRead`), as its rows could hide the
+  line being typed, until another is shown. A click doesn't fold it, as
+  one that only drops a selection would too, with no way back; nor does
+  it go to the text under the rows. A message that changes as it comes
+  keeps to one row (`Vim.liveMessage`, `showMessage`'s `live`): a running
+  shell command's last line (and the command, until that comes), which
+  would move over the editor with it.
   Copy with nothing selected copies the error, all of it, also folded,
-  and says "Error copied" (`Vim.copyError`): it did nothing there. A
+  and says "Error copied" (`Vim.copyError`): it did nothing there. Not
+  another message, which the mouse selects to copy: Copy pressed by
+  habit would put "3 lines yanked" in place of what was copied. A
   modifier alone no longer clears a message, as Cmd did before the C.
   After Copy of a visual selection the error goes, so Copy again doesn't
   take it in place of what was copied. The mouse selects a part of it (a

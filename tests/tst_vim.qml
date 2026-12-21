@@ -332,7 +332,7 @@ TestCase {
         }
     }
 
-    // One that shows, for a press on it (see test_errorRows).
+    // One that shows, for a press on it (see test_messageMouse).
     Component {
         id: statusLineComponent
 
@@ -3836,43 +3836,49 @@ TestCase {
         compare(rows(), []);
     }
 
-    // An error too long for the status line is shown whole, its rows before
-    // the last over the editor, until a key or a press on them; any other
-    // message keeps to its row.
-    function test_errorRows() {
+    // A message too long for the status line, an error or not, is shown
+    // whole, its rows before the last over the editor, until a key or a
+    // press on them; one that changes as it comes keeps to its row.
+    function test_messageRows() {
         load("one\ntwo");
         const long = "Can't open `" + "a/long path/".repeat(20) + "`: Permission denied";
         vim.showError("Can't");
-        compare(statusLine.errorRows, 1);
+        compare(statusLine.messageRows, 1);
         const h = statusLine.rowHeight;
         vim.showError(long);
-        verify(statusLine.errorRows > 1, statusLine.errorRows);
+        verify(statusLine.messageRows > 1, statusLine.messageRows);
         // the status line stays a row high
         compare(statusLine.rowHeight, h);
         // narrower makes more rows
-        const n = statusLine.errorRows;
+        const n = statusLine.messageRows;
         statusLine.width = 200;
-        verify(statusLine.errorRows > n, statusLine.errorRows);
+        verify(statusLine.messageRows > n, statusLine.messageRows);
         statusLine.width = 300;
-        compare(statusLine.errorRows, n);
+        compare(statusLine.messageRows, n);
         // not under a command line, and gone with the key that clears it
         keys(":");
-        compare(statusLine.errorRows, 0);
+        compare(statusLine.messageRows, 0);
         keys("<Esc>");
         compare(vim.message, "");
         vim.showMessage(long);
-        compare(statusLine.errorRows, 0);
+        compare(statusLine.messageRows, n);
+        vim.showMessage(long, true);
+        compare(statusLine.messageRows, 0);
+        // another message takes its place as it does any other
+        vim.showMessage(long);
+        compare(statusLine.messageRows, n);
+        keys("<Esc>");
         // in insert and visual mode, which keep it, a key folds it, and
-        // another error is whole again
+        // another message is whole again
         for (const mode of ["i", "v"]) {
             keys(mode);
             vim.showError(long);
-            compare(statusLine.errorRows, n);
+            compare(statusLine.messageRows, n);
             keys(mode === "i" ? "x" : "l");
             compare(vim.message, long);
-            compare(statusLine.errorRows, 0);
-            vim.showError(long);
-            compare(statusLine.errorRows, n);
+            compare(statusLine.messageRows, 0);
+            vim.showMessage(long);
+            compare(statusLine.messageRows, n);
             keys("<Esc>");
         }
     }
@@ -3938,23 +3944,23 @@ TestCase {
         keys("<Esc>");
     }
 
-    // The mouse selects in the error, for Copy, until the editor's cursor
+    // The mouse selects in the message, for Copy, until the editor's cursor
     // moves; a click only drops what's selected.
-    function test_errorMouse() {
+    function test_messageMouse() {
         load("one\ntwo");
         const long = "Can't open `" + "a/long path/".repeat(20) + "`: Permission denied";
         // One that shows, as the TestCase, and so what's in it, doesn't.
         const bar = createTemporaryObject(statusLineComponent, tc.Window.contentItem,
             { y: 250, width: 300, vim: vim, theme: theme });
         const h = bar.rowHeight, y = bar.topPadding + h / 2;
-        // `end` past the error's first characters, from the bar's edge
+        // `end` past the message's first characters, from the bar's edge
         const drag = (from, to, y) => {
             mousePress(bar, from, y);
             mouseMove(bar, (from + to) / 2, y, -1, Qt.LeftButton);
             mouseMove(bar, to, y, -1, Qt.LeftButton);
             mouseRelease(bar, to, y);
         };
-        const view = findChild(bar, "error");
+        const view = findChild(bar, "message");
         vim.showError("Can't open it");
         verify(!bar.copySelection());
         drag(1, 140, y);
@@ -3970,14 +3976,19 @@ TestCase {
         verify(bar.copySelection());
         vim.setCursor(5);
         verify(!bar.copySelection());
+        // any message, not only an error
+        vim.showMessage("3 changes applied");
+        drag(1, 140, y);
+        verify(bar.copySelection());
+        vim.setCursor(0);
         // on the rows over the editor, also by a double click, which takes
         // a word
         vim.showError(long);
-        const n = bar.errorRows;
+        const n = bar.messageRows;
         verify(n > 1, n);
         drag(1, 60, y - 1.5 * h);
         verify(view.selectedText !== "");
-        compare(bar.errorRows, n);
+        compare(bar.messageRows, n);
         mouseClick(bar, 20, y - 2 * h);
         verify(!bar.copySelection());
         mouseDoubleClickSequence(bar, 20, y - 2 * h);
@@ -3985,10 +3996,10 @@ TestCase {
         // a click on it, or beside it, leaves it whole
         mouseClick(bar, 20, y - 2 * h);
         mouseClick(bar, bar.width - 4, y - 1.5 * h);
-        compare(bar.errorRows, n);
+        compare(bar.messageRows, n);
         compare(vim.message, long);
         keys("<Esc>");
-        compare(bar.errorRows, 0);
+        compare(bar.messageRows, 0);
     }
 
     // The selection in the path field is under its text, as Qt puts what

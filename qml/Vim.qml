@@ -49,10 +49,14 @@ QtObject {
     readonly property int commandSelectionEnd: commandSelecting ? Math.max(commandAnchor, commandCursor) : -1
     property string message: ""
     property bool messageIsError: false
-    // Whether a key was typed since an error was shown, in a mode that
+    // Whether a key was typed since the message was shown, in a mode that
     // keeps it (insert, visual): the status line no longer shows it whole,
-    // over the text, if it's long (see StatusLine's errorWhole).
+    // over the text, if it's long (see StatusLine's messageWhole).
     property bool messageRead: false
+    // The message while it changes as it comes (a running shell command's
+    // last line, see showMessage), which the status line keeps to a row:
+    // its rows would move over the editor with it. Another message isn't.
+    property string liveMessage: ""
     // :set number and :set relativenumber (the view draws the line numbers),
     // with their defaults.
     property bool number: false
@@ -1201,12 +1205,16 @@ QtObject {
         message = text;
         messageIsError = true;
         messageRead = false;
+        liveMessage = "";
         macroFails();
     }
 
-    function showMessage(text) {
+    // With `live`, it changes as it comes (see liveMessage).
+    function showMessage(text, live) {
         message = text;
         messageIsError = false;
+        messageRead = false;
+        liveMessage = live ? text : "";
     }
 
     // Copy (`tok`) with nothing selected, while an error is shown: copies

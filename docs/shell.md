@@ -157,8 +157,8 @@
   than 4 KB is shown as it is, whatever it is.
   Until the box shows it, `shellOutput` in main.qml keeps it
   (`shellRun.lines`, as the box would) and the status line shows its
-  last line that isn't blank, in place of the command, as it does all
-  the while for `:_!`; and again once the box is closed while it runs,
+  last line that isn't blank, in place of the command, on one row (see
+  Long messages), as it does all the while for `:_!`; and again once the box is closed while it runs,
   from what the box showed. Once the command wrote something and
   has run for `liveDelay` (400 ms: `showLive`, from `shellOutput` and
   `liveTimer`), the box opens on what it wrote so far, and takes what
