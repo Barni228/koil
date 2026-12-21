@@ -1023,17 +1023,28 @@ pub fn update(
     }
 }
 
-/// What to tell the user of the open pattern: that the user's `Library` on
-/// macOS isn't searched (see `Koil::not_searched`), as it may have what they
-/// look for. Nothing if nothing is left out.
+/// What to tell the user of the open pattern if it found nothing (see
+/// [`nothing_found`]): that the user's `Library` on macOS isn't searched
+/// (see `Koil::not_searched`), as it may have what they look for. Nothing
+/// if something was found (said at each search, it was in the way), or
+/// nothing is left out.
 pub fn not_searched(koil: &Koil) -> String {
-    let Some(dir) = koil.not_searched() else {
-        return String::new();
-    };
-    format!(
-        "`{}` isn't searched (`g.` shows hidden entries, and searches it)",
-        show_path(&dir)
-    )
+    match koil.not_searched() {
+        Some(dir) if koil.listing().is_empty() => nothing_found(Some(&dir)),
+        _ => String::new(),
+    }
+}
+
+/// What to say when nothing is found, and `not_searched`, the user's
+/// `Library` on macOS, if it wasn't searched (see `Koil::not_searched`).
+fn nothing_found(not_searched: Option<&Path>) -> String {
+    match not_searched {
+        Some(dir) => format!(
+            "Nothing found, but `{}` isn't searched (`g.` shows hidden entries, and searches it)",
+            show_path(dir)
+        ),
+        None => "Nothing found".to_string(),
+    }
 }
 
 /// Whether the pattern `koil` has open must be read again for `settings`:
@@ -1107,6 +1118,8 @@ pub struct Found {
     pub count: usize,
     /// Why they can't be looked for.
     pub message: String,
+    /// What to say if there are none (see [`nothing_found`]), else empty.
+    pub nothing: String,
 }
 
 /// What `words` would find in `dir` (as the path field has it, see [`Finds`])
@@ -1139,6 +1152,10 @@ pub fn find(
         colors,
         count: found.count,
         message: String::new(),
+        nothing: match found.count {
+            0 => nothing_found(found.not_searched.as_deref()),
+            _ => String::new(),
+        },
     })
 }
 

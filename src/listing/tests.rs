@@ -2026,7 +2026,12 @@ fn test_find_many_or_none() {
     let many = found(&koil, "f", &settings);
     assert_eq!(many.count, MOST_FOUND + 5);
     assert_eq!(many.text.lines().count(), MOST_FOUND);
-    assert_eq!(found(&koil, "g", &settings), Found::default());
+    assert_eq!(many.nothing, "");
+    let none = Found {
+        nothing: "Nothing found".to_string(),
+        ..Found::default()
+    };
+    assert_eq!(found(&koil, "g", &settings), none);
     // names never found
     let skips = Settings {
         find_skip: names_between_commas("f00*, ,f1*"),

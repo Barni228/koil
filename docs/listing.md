@@ -143,11 +143,14 @@
   home dir, nearly all of them apps' own, and macOS asks whether Koil
   can read other apps' data. But iCloud Drive (`~/Library/Mobile
   Documents`) and other clouds' folders (`~/Library/CloudStorage`) are
-  in it too. The status line says so (`listing::not_searched`) whenever
-  such a pattern is opened, not at each update of it, as "no matches"
-  there would mislead. The watcher skips what isn't searched (hidden
-  dirs, `~/Library`, and the dirs a regex rules out with a `(?!…)` at
-  its start, which is how to leave some out:
+  in it too. The status line says so when such a pattern (or words to
+  find, as they're typed too: koil-core's `Preview::not_searched`) finds
+  nothing (`listing::not_searched`, `nothing_found`), where what's looked
+  for may be in it: said whenever one was opened, it was in the way at
+  every search. Not at each update of the same listing either, where
+  "nothing found" would mislead. The watcher skips what isn't searched
+  (hidden dirs, `~/Library`, and the dirs a regex rules out with a
+  `(?!…)` at its start, which is how to leave some out:
   `~/(?!(.*/)?(node_modules|target)/).*\.rs`), where apps write all the
   time: each sync reads all of it again, on a thread, while the user goes
   on (see Changes on disk). A walk of a home dir of 369,000

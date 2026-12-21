@@ -1299,7 +1299,7 @@ ApplicationWindow {
         foundView.setText(r.text);
         foundView.flickable.contentY = 0;
         found = { count: r.count, words: words,
-            said: r.message || (r.count ? r.count.toLocaleString(Qt.locale(), "f", 0) : "Nothing") + " found" };
+            said: r.message || (r.count ? r.count.toLocaleString(Qt.locale(), "f", 0) + " found" : r.nothing) };
         vim.showMessage(found.said);
     }
 
