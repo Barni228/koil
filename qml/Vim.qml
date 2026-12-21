@@ -480,6 +480,9 @@ QtObject {
 
     property var keys: []
     property var registers: ({})
+    // What clearRegisters emptied, newest last, for bringBackRegisters: a
+    // list each time, of { name, held }, `held` as getRegister gave it.
+    property var clearedRegisters: []
     // The text the last insert typed (the ". register).
     property string lastInsert: ""
     // The last command :! ran, which a ! it starts with stands for (:!!
@@ -6446,18 +6449,49 @@ QtObject {
     // Empties the registers `names`, so they hold nothing (the clipboard
     // too, for "+ or "*), and gives those it can't, which vim fills itself
     // (see readOnlyRegisters). Set to null, not deleted (see CLAUDE.md on
-    // a var property's keys).
+    // a var property's keys). bringBackRegisters takes it back.
     function clearRegisters(names) {
-        const kept = [];
+        const kept = [], cleared = [];
         for (const name of names) {
-            if (readOnlyRegisters.includes(name))
+            if (readOnlyRegisters.includes(name)) {
                 kept.push(name);
-            else if (name === "+" || name === "*")
+                continue;
+            }
+            const held = getRegister(name, true);
+            if (held?.text)
+                cleared.push({ name: name, held: held });
+            if (name === "+" || name === "*")
                 clipboard?.setClipboardText("", "");
             else
                 registers[name] = null;
         }
+        if (cleared.length)
+            clearedRegisters = clearedRegisters.concat([cleared]);
         return kept;
+    }
+
+    // Puts back what the last clearRegisters emptied (again, the one
+    // before it), and gives { back, not }: the registers it did, and those
+    // that hold something else since, which they keep. Null if there's
+    // nothing to put back.
+    function bringBackRegisters() {
+        const last = clearedRegisters[clearedRegisters.length - 1];
+        if (!last)
+            return null;
+        clearedRegisters = clearedRegisters.slice(0, -1);
+        const done = { back: [], not: [] };
+        for (const r of last) {
+            if (getRegister(r.name, true)?.text) {
+                done.not.push(r.name);
+                continue;
+            }
+            if (r.name === "+" || r.name === "*")
+                setRegister(r.name, r.held.text, r.held.linewise, false, r.held.hidden, r.held.blockwise);
+            else
+                registers[r.name] = r.held;
+            done.back.push(r.name);
+        }
+        return done;
     }
 
     // `deleting` for the text a change deletes.

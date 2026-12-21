@@ -513,9 +513,16 @@ pub mod qobject {
         fn recent_matches(self: &Koil, dirs: &QString, words: &QString) -> QString;
 
         /// Forgets the recent folders `dirs` (a list of their `dir`s), also
-        /// in other sessions.
+        /// in other sessions. Returns them as they were (a list of
+        /// `recent::Folder`s, without those forgotten already), which
+        /// `bring_back_folders` takes to bring them back.
         #[qinvokable]
-        fn forget_folders(self: Pin<&mut Koil>, dirs: &QString);
+        fn forget_folders(self: Pin<&mut Koil>, dirs: &QString) -> QString;
+
+        /// Brings back the recent folders `forgotten` (what `forget_folders`
+        /// returned), also in other sessions.
+        #[qinvokable]
+        fn bring_back_folders(self: Pin<&mut Koil>, forgotten: &QString);
 
         /// Where `location` is on this computer, if it's a share written
         /// as a URL (`smb://host/share/path`), which it mounts first if it
@@ -2054,9 +2061,13 @@ impl qobject::Koil {
         to_json(&found)
     }
 
-    fn forget_folders(self: Pin<&mut Self>, dirs: &QString) {
+    fn forget_folders(self: Pin<&mut Self>, dirs: &QString) -> QString {
         let dirs: Vec<String> = from_json(dirs);
-        self.rust_mut().recent.forget(&dirs);
+        to_json(&self.rust_mut().recent.forget(&dirs))
+    }
+
+    fn bring_back_folders(self: Pin<&mut Self>, forgotten: &QString) {
+        self.rust_mut().recent.bring_back(from_json(forgotten));
     }
 
     fn mount(mut self: Pin<&mut Self>, location: &QString) -> QString {

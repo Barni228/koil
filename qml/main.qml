@@ -173,6 +173,12 @@ ApplicationWindow {
     // The recent folders File > Open Recent shows, as Koil.recentFolders
     // gives them (see loadRecentMenu).
     property var recentMenu: []
+    // The recent folders forgotten in their list, newest last, for `u`
+    // there to bring back (see bringBackFolders): { folders (what
+    // Koil.forgetFolders gave, for Koil.bringBackFolders), what (what the
+    // status line calls them) }. Kept until the window closes, not the
+    // list, which going to a folder closes.
+    property var forgotten: []
     // The listing's entry a file was opened from (with Enter), which `-`
     // goes back to; "" for a file opened otherwise.
     property string openedFrom: ""
@@ -1493,13 +1499,17 @@ ApplicationWindow {
 
     // Space j and :z: lists the recent folders (see Koil.recentFolders),
     // best first, but the one open, to go to one (Enter on it, see
-    // goToFolder), or forget them (d the picked ones, D the cursor's); y
+    // goToFolder), or forget them (d the picked ones, D the cursor's), which
+    // u takes back (see bringBackFolders); y
     // with several picked opens each in a window of its own. It starts
     // with its search typed, which finds them as :z does, so `koil Enter`
     // goes where `:z koil` would. With `words`
     // (:z koil), goes to the best of them that has those, at once, as
-    // zoxide's z does. `again` is ConfirmDialog.ask's, after a forget.
-    function recentFolders(words, again) {
+    // zoxide's z does. `again` is ConfirmDialog.ask's, after a forget or
+    // its undo, which puts the cursor on the best of the folders it brought
+    // `back` (their `dir`s). With none left to list, it asks whether to
+    // bring back those forgotten last, so u works there too.
+    function recentFolders(words, again, back) {
         const found = JSON.parse(koil.recentFolders(words || "", words ? 1 : 0));
         if (words) {
             if (found.length)
@@ -1509,8 +1519,11 @@ ApplicationWindow {
             return;
         }
         if (!found.length) {
-            // The forget says what it did.
-            if (!again)
+            const last = forgotten[forgotten.length - 1];
+            if (last)
+                askToBringBack("No recent folders left", last.folders.length === 1 ? last.what
+                    : "the " + last.folders.length + " forgotten last", bringBackFolders);
+            else if (!again)
                 vim.showError("No recent folders yet");
             return;
         }
@@ -1537,8 +1550,10 @@ ApplicationWindow {
             search: true,
             match: words => JSON.parse(koil.recentMatches(dirs, words.join(" "))),
             again: again,
+            undo: () => bringBackFolders(),
             extra: { label: "Forget", key: Qt.Key_D, action: picked => forgetFolders(picked.map(i => found[i])) }
         });
+        pointAt(back ? found.findIndex(f => back.includes(f.dir)) : -1);
     }
 
     // Goes to the recent folder `dir`, as :e goes to a dir: unsaved changes
@@ -1559,11 +1574,36 @@ ApplicationWindow {
     // Forget in recentFolders: forgets the recent folders `folders` (as
     // Koil.recentFolders gives them), then lists the rest again.
     function forgetFolders(folders) {
-        koil.forgetFolders(JSON.stringify(folders.map(f => f.dir)));
-        vim.showMessage(folders.length === 1 ? "“" + folders[0].path + "” forgotten"
-            : folders.length + " recent folders forgotten");
+        const gone = JSON.parse(koil.forgetFolders(JSON.stringify(folders.map(f => f.dir))));
+        const one = folders.length === 1, what = one ? "“" + folders[0].path + "”" : folders.length + " recent folders";
+        // Not those another window forgot meanwhile.
+        if (gone.length)
+            forgotten = forgotten.concat([{ folders: gone, what: what }]);
+        vim.showMessage(what + " forgotten" + (gone.length ? " (u brings " + (one ? "it" : "them") + " back)" : ""));
         loadRecentMenu();
         recentFolders("", true);
+    }
+
+    // u in recentFolders: brings back the folders forgotten last there, as
+    // they ranked, then lists them all again, the cursor on the best of
+    // those; again, the ones forgotten before them.
+    function bringBackFolders() {
+        const last = forgotten[forgotten.length - 1];
+        if (last) {
+            forgotten = forgotten.slice(0, -1);
+            koil.bringBackFolders(JSON.stringify(last.folders));
+            loadRecentMenu();
+        }
+        vim.showMessage(last ? last.what + " brought back" : "No forgotten folder to bring back");
+        recentFolders("", true, last?.folders.map(f => f.path));
+    }
+
+    // In the place of a list to pick from with nothing left in it (`left`
+    // says so), after a forget or a clear: asks whether to bring back
+    // `what`, which `bringBack` does, so u works there as in the list.
+    function askToBringBack(left, what, bringBack) {
+        confirmDialog.ask(left + ". Bring back " + what + "?", "", () => bringBack(), null, null,
+            { yes: "Bring Back", cancel: true, undo: () => bringBack() });
     }
 
     // The recent folders File > Open Recent shows: as the location changes
@@ -3593,12 +3633,20 @@ ApplicationWindow {
     // its keys: Yes pastes the picked ones after the cursor (y; Y the
     // current row's, or those of the rows v selected, as Enter does while
     // none is picked), several as one (see Vim.putRegisters), and Clear (d,
-    // or D) empties them, after which it's asked again about the others,
-    // `again` as it was.
-    function showRegisters(names, again) {
+    // or D) empties them, which u takes back (see bringBackRegisters),
+    // after which it's asked again about the others, `again` as it was, the
+    // cursor on the first of those it brought `back`. With none left, it
+    // asks whether to bring back those cleared last, so u works there too.
+    function showRegisters(names, again, back) {
         const rows = vim.registerList(names);
-        if (!rows.length)
+        if (!rows.length) {
+            const last = vim.clearedRegisters[vim.clearedRegisters.length - 1];
+            if (last)
+                askToBringBack(names.trim() ? "Nothing left in those registers" : "Nothing left in the registers",
+                    last.length === 1 ? "`" + registerNames([last[0].name]) + "`" : "the " + last.length + " cleared last",
+                    () => bringBackRegisters(names));
             return;
+        }
         // Its type, dimmed, and its name, which is what's colored
         // (theme.registerName), so it stands out, then what it holds, its
         // other lines under its first. The search goes through its name
@@ -3642,8 +3690,21 @@ ApplicationWindow {
             search: true,
             rank: rank,
             again: again,
+            undo: () => bringBackRegisters(names),
             extra: { label: "Clear", key: Qt.Key_D, action: picked => clearRegisters(names, named(picked)) }
         });
+        pointAt(back ? rows.findIndex(row => back.includes(row.name)) : -1);
+    }
+
+    // Puts the cursor of the question's list on its line `line`, if any.
+    function pointAt(line) {
+        if (line >= 0)
+            confirmDialog.picks.pointRow(confirmDialog.picks.rowFrom(line));
+    }
+
+    // Registers as they're typed: `"a "b`.
+    function registerNames(names) {
+        return names.map(name => "\"" + name).join(" ");
     }
 
     // Clear in showRegisters: empties the registers `cleared` (d the
@@ -3651,14 +3712,32 @@ ApplicationWindow {
     // but those vim fills itself, and lists `names` again, if any still
     // holds something.
     function clearRegisters(names, cleared) {
-        const kept = vim.clearRegisters(cleared), count = cleared.length - kept.length;
-        const shown = list => list.map(name => "\"" + name).join(" ");
+        const before = vim.clearedRegisters.length;
+        const kept = vim.clearRegisters(cleared), one = cleared.length === 1;
+        // Not in the browser, where Koil may not have what "+ held.
+        const hint = vim.clearedRegisters.length > before ? " (u brings " + (one ? "it" : "them") + " back)" : "";
         if (kept.length)
-            vim.showError((kept.length === 1 ? shown(kept) + " is" : shown(kept) + " are")
+            vim.showError(registerNames(kept) + (kept.length === 1 ? " is" : " are")
                 + " filled by Koil, and can't be cleared");
         else
-            vim.showMessage(count === 1 ? shown(cleared) + " cleared" : count + " registers cleared");
+            vim.showMessage((one ? registerNames(cleared) : cleared.length + " registers") + " cleared" + hint);
         showRegisters(names, true);
+    }
+
+    // u in showRegisters: brings back what was cleared last there (see
+    // Vim.bringBackRegisters), but in a register that holds something else
+    // since, and lists `names` again; again, what was cleared before it.
+    function bringBackRegisters(names) {
+        const done = vim.bringBackRegisters();
+        if (!done)
+            vim.showMessage("No cleared register to bring back");
+        else if (done.not.length)
+            vim.showError(registerNames(done.not) + (done.not.length === 1 ? " holds something else now, and keeps it"
+                : " hold something else now, and keep it"));
+        else
+            vim.showMessage((done.back.length === 1 ? registerNames(done.back) : done.back.length + " registers")
+                + " brought back");
+        showRegisters(names, true, done?.back);
     }
 
     // u with no change left to undo: undoes the last apply alone (the

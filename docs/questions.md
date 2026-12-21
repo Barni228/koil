@@ -292,5 +292,13 @@
   see QML's JavaScript; the clipboard for `"+`), but those vim
   fills itself (`readOnlyRegisters`), which the status line says can't
   be cleared, and the list is asked again (`again`) with those left, if
-  any. It was the help's box at first (`showList`), which only listed
-  them.
+  any. It doesn't ask first, so `u` there (`ask`'s `undo`,
+  `bringBackRegisters`, as the recent folders' has it) brings back those
+  cleared last, then those before them, the cursor on the first: what
+  they held is kept (`Vim.clearedRegisters`) until the window closes,
+  not only while the list is open. A register that holds something else
+  by then keeps it, as the status line says, as that isn't what was
+  cleared (another app may have copied since). With none left to list,
+  a question in the list's place asks whether to bring them back
+  (`askToBringBack`), which `u` answers too. It was the help's box at
+  first (`showList`), which only listed them.

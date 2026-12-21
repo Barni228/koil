@@ -40,6 +40,24 @@ fn test_visit_fades_old_ones() {
 }
 
 #[test]
+fn test_bring_back() {
+    // As they were, but one visited again since keeps those visits too.
+    let mut folders = vec![folder("/a", 1.0, 30), folder("/b", 1.0, 5)];
+    bring_back(
+        &mut folders,
+        vec![folder("/a", 4.0, 10), folder("/c", 2.5, 20)],
+    );
+    assert_eq!(
+        vec![
+            folder("/a", 5.0, 30),
+            folder("/b", 1.0, 5),
+            folder("/c", 2.5, 20)
+        ],
+        folders
+    );
+}
+
+#[test]
 fn test_score_by_how_lately() {
     let now = 100 * WEEK;
     let at = |age| score(&folder("/a", 2.0, now - age), now);
@@ -152,8 +170,16 @@ fn test_kept_in_a_file() {
         vec![folder("/a", 2.0, 3), folder("/b", 1.0, 2)],
         one.folders()
     );
-    one.forget(&["/a".to_string()]);
+    let forgotten = one.forget(&["/a".to_string(), "/gone".to_string()]);
+    assert_eq!(vec![folder("/a", 2.0, 3)], forgotten);
     assert_eq!(vec![folder("/b", 1.0, 2)], two.folders());
+    // Brought back, for the other too, then forgotten again.
+    one.bring_back(forgotten);
+    assert_eq!(
+        vec![folder("/b", 1.0, 2), folder("/a", 2.0, 3)],
+        two.folders()
+    );
+    two.forget(&["/a".to_string()]);
     // A file that can't be read is taken as it was last read.
     fs::write(&path, "not json").unwrap();
     assert_eq!(vec![folder("/b", 1.0, 2)], two.folders());

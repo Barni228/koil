@@ -351,7 +351,8 @@ function sections(help) {
                     + "hold (`\\v^r`: a line that starts with `r`): the one you name (`a` or `\"a`) comes "
                     + "first, so `a` `Enter` pastes `a`. `Enter` pastes "
                     + "the one the cursor is on after the cursor, as `p` does (`y` the picked ones, as one). "
-                    + "`Esc` gives the list its keys, where `d` clears it (or the picked ones). Its other keys "
+                    + "`Esc` gives the list its keys, where `d` clears it (or the picked ones), and `u` brings "
+                    + "back what you cleared last. Its other keys "
                     + "are any list's: see `:h pick`."],
                 ["`:apply`  `:open` …", "Each key starting with `Space`, and `K`, is a command too, for a "
                     + "shortcut or `koil -c` to say what it does: `:apply`, `:confirm apply`, `:undolist`, "
@@ -650,7 +651,8 @@ function sections(help) {
                 ["`Space q`  `:shortcuts`", "List your shortcuts (so do " + (isMac ? "Koil > Shortcuts…" : "File > Shortcuts…")
                     + " and Settings), and under them the built-in ones, with the lock button on. Typing searches "
                     + "them, `↑` and `↓` pick one, and `Enter` or a click runs it, also one with no keys, on the "
-                    + "selection if it's for visual mode. The pencil edits one, and `" + cmdKey + "N` adds one. "
+                    + "selection if it's for visual mode. The pencil edits one, the trash deletes it (`" + cmdKey
+                    + "Z` brings it back), and `" + cmdKey + "N` adds one. "
                     + "Export lists them to pick from, with that list's keys (`j` `k`, `Ctrl-D`, `Space`, `v`, `a`, `/`: "
                     + "see `:h pick`); `Enter` exports the picked ones, `Y` the one the cursor is on."]
             ]
@@ -1132,7 +1134,7 @@ function sections(help) {
                 ["`Space j`  `:z`", "List them, best first, from anywhere, typing a search at once, which "
                     + "finds them as `:z` does: `koil Enter` goes where `:z koil` would. `Enter` (or a "
                     + "double-click) goes to the one the cursor is on. `Esc` gives the list its keys, where `d` "
-                    + "forgets it (or the picked ones; see `:h pick`)."
+                    + "forgets it (or the picked ones; see `:h pick`), and `u` brings back what you forgot last."
                     + (web ? "" : " `y` with several picked (`Tab`) opens each in a window of its own.")],
                 ["`:z koil`", "Go to the best one with `koil` in its name at once, as zoxide's `z` does. "
                     + "With more words, each is in its path after the one before, and the last in its name "
@@ -1213,8 +1215,8 @@ function sections(help) {
             note: "`Y` and `D` ask first if the line takes others along. Quitting, `n` quits without the "
                 + "changes, and there's no `d` or `u`. Every list to pick from has the keys that move, pick, "
                 + "select and search, and `Y`: the shortcuts to export too (see `:h shortcuts`), `:reg`'s "
-                + "registers (`y` and `Y` paste, `d` and `D` clear), `Space j`'s recent folders (`y` and `Y` "
-                + "go there, `d` and `D` forget)" + (web ? "" : ", and `Space O`'s apps (`y` and `Y` open "
+                + "registers (`y` and `Y` paste, `d` and `D` clear, `u` brings back), `Space j`'s recent folders (`y` and `Y` "
+                + "go there, `d` and `D` forget, `u` brings back)" + (web ? "" : ", and `Space O`'s apps (`y` and `Y` open "
                     + "with them)") + ". Those last show no boxes until you pick one: `↵` marks the line `Enter` "
                 + "and `d` take, the one the cursor is on. A click moves the cursor, a double-click takes "
                 + "that line, and a click left of a line picks it. And they start with the search typed, as "

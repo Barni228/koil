@@ -368,7 +368,20 @@
   (`newWindow(dir)`; on the web, which has one window, only the first,
   as the question says), and `d` (Forget, `extra`: the picked ones, or
   while none is, the cursor's, as `D`) forgets them, for other Koils
-  too, and the rest are asked again (`again`). A double-click goes to
+  too, and the rest are asked again (`again`). It doesn't ask first, so
+  `u` there (`ask`'s `undo`, `bringBackFolders`) brings back those
+  forgotten last, with the rank and time they had, which visiting them
+  again wouldn't give them, and puts the cursor on the best of them;
+  again, those forgotten before them. `Koil.forgetFolders` gives them as
+  they were, which main.qml keeps (`forgotten`) until its window closes,
+  not only while the list is open, as the slip can show once it's closed,
+  and `Koil.bringBackFolders` puts them back, for other Koils too, adding
+  the visits one had since (`recent::bring_back`). With none left to list
+  (`a` and `d`), a question in the list's place (`askToBringBack`) asks
+  whether to bring them back, which `u` answers too, as does `Space j` after it's closed.
+  One forgotten as it can't be opened (see below) isn't kept for `u`,
+  which would bring that back before the one the user forgot. A
+  double-click goes to
   one, and no row has a box until one is picked (see Questions). `:z
   words` goes to the best that has each word, one after the other, the
   last one's last part in its name (`matches`, as zoxide's `z`: `:z src`

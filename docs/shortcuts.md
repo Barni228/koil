@@ -46,7 +46,16 @@
   Its pencil shows it in a form, as + (or Cmd+N, which File > New Window
   leaves to it, see New windows) does a new one, which Save
   saves (Esc and Cancel go back to the list), and its trash deletes it at
-  once. Its export button (by +) shows a page of its own (`exporting`,
+  once, as the form's Delete does. The list's hint then says so, with an
+  Undo button beside it (`aboutRemoved`), which brings it back where it
+  was, then the one deleted before it (`undoRemove`), as the keys it ran
+  can be long to type again; one whose keys were taken since comes back
+  off, as an import's. Cmd+Z does too, also once the button is gone,
+  unless there's something typed in the search to undo (`undoesRemove`):
+  the search has the keys, and takes Cmd+Z before a `Shortcut` could, so
+  its key handler has it as well. What was deleted is kept (`removed`)
+  until the main window closes, as one Esc closes this one. Its export
+  button (by +) shows a page of its own (`exporting`,
   `startExport`) with a box before each shortcut, all picked at first,
   a list to pick from (`exportPicks`, a `PickList`, see Lists to pick
   from), so with a question's list's keys, though it looks as the

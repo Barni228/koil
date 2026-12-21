@@ -67,8 +67,8 @@ A line a file; `docs/layout.md` says what each has, by function.
   + `help.js`, `FindBar.qml`, `PreviewPane.qml`, `SettingsWindow.qml`,
   `ShortcutsWindow.qml`, `StatusLine.qml`, `Theme.qml` and the controls
   that share its look.
-- `tests/tst_vim.qml`, `tests/tst_shortcuts.qml`; Rust tests in
-  `src/*/tests.rs`.
+- `tests/tst_vim.qml`, `tests/tst_shortcuts.qml`,
+  `tests/tst_settings.qml`; Rust tests in `src/*/tests.rs`.
 - `scripts/`, `packaging/`, `fonts/`, `dictionaries/`: bundling, icons,
   the Nerd Font, what spell checking knows.
 - `web/`: the web version's build (`CMakeLists.txt`, the `koil_web` crate,

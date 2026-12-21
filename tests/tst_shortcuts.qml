@@ -186,6 +186,7 @@ TestCase {
         app.ran = [];
         app.showOwnShortcuts = false;
         doc.files = {};
+        win.removed = [];
         win.open();
         tryVerify(hasKeys);
         tryVerify(() => focused() !== "none");
@@ -860,6 +861,63 @@ TestCase {
         } finally {
             app.web = false;
         }
+    }
+
+    // A deleted shortcut comes back where it was, with Undo or Cmd+Z, the
+    // last one first, also once the window was closed; off, if its keys
+    // were taken since. Cmd+Z undoes what's typed in the search instead,
+    // if that came after.
+    function test_undoDelete() {
+        const all = app.shortcuts, names = () => app.shortcuts.map(s => s.name || s.keys);
+        press(Qt.Key_Z, Qt.ControlModifier);
+        compare(app.shortcuts, all);
+        win.remove(0);
+        compare(names(), [" e"]);
+        compare(win.message, "Deleted “Copy”.");
+        verify(win.aboutRemoved);
+        compare(focused(), "Search shortcuts");
+        back();
+        compare(focused(), "Undo");
+        press(Qt.Key_Space);
+        compare(app.shortcuts, all);
+        compare(win.message, "Brought back “Copy”.");
+        compare(win.currentShortcut(), 0);
+        compare(focused(), "Search shortcuts");
+        // None left to undo, so no button.
+        back();
+        compare(focused(), "New Shortcut");
+        tab();
+
+        // One that a search found: Cmd+Z brings it back first, then
+        // undoes the search.
+        type("dd");
+        win.remove(1);
+        press(Qt.Key_Z, Qt.ControlModifier);
+        compare(app.shortcuts, all);
+        compare(win.shown, [1]);
+        press(Qt.Key_Z, Qt.ControlModifier);
+        compare(win.shown, [0, 1]);
+
+        // Both, then the window closed.
+        win.remove(1);
+        win.remove(0);
+        press(Qt.Key_Escape);
+        verify(!win.visible);
+        win.open();
+        tryVerify(hasKeys);
+        compare(win.message, "");
+        press(Qt.Key_Z, Qt.ControlModifier);
+        compare(names(), ["Copy"]);
+        press(Qt.Key_Z, Qt.ControlModifier);
+        compare(app.shortcuts, all);
+
+        // Its keys taken since.
+        win.remove(0);
+        app.shortcuts = app.shortcuts.concat([Object.assign({}, all[0], { name: "Other", macro: "p" })]);
+        win.undoRemove();
+        compare(names(), ["Copy", " e", "Other"]);
+        compare(app.shortcuts.map(s => s.enabled), [false, true, true]);
+        compare(win.message, "Brought back “Copy”, but off, as its keys were taken since: edit it to change them.");
     }
 
     // + makes a new one, and Esc goes back to the list.

@@ -15,6 +15,8 @@ import QtQuick.Layouts
 // Enter) runs it in the main window, also one with no keys (main.qml's
 // runShortcut); its pencil shows all of it in a form, which Save saves,
 // used at once (saveShortcuts), and + (or Cmd+N) does for a new one. The
+// trash deletes it at once, which Undo, then beside what the hint says, or
+// Cmd+Z takes back (undoRemove). The
 // search over the list has the keys, and shows only the ones it matches:
 // Up and Down pick one, and Enter runs it. The keys it runs can be typed
 // or taken from a macro recorded (a register q records into). Tab goes
@@ -91,6 +93,14 @@ Window {
     // anything else is done.
     property string message
     property bool failed
+    // The shortcuts deleted, newest last, for undoRemove to bring back:
+    // { at (its index), shortcut }. Kept until the main window closes, as
+    // one Esc closes this one.
+    property var removed: []
+    // Whether `message` says that one was deleted, or brought back: then
+    // Undo is beside it, while there's another to bring back.
+    property bool aboutRemoved: false
+    onMessageChanged: aboutRemoved = false
     // What the form has, and why it can't be saved, if it can't.
     readonly property var draft: ({
         name: nameField.input.text.trim(),
@@ -118,6 +128,11 @@ Window {
     // keys it runs.
     function titleOf(s) {
         return s.name || (s.keys ? app.keysName(s.keys) : s.macro);
+    }
+    // That in a message, cut off if it's long.
+    function quoted(s) {
+        const title = titleOf(s);
+        return "“" + (title.length > 40 ? title.slice(0, 39) + "…" : title) + "”";
     }
     // Whether the keys `a` (as keyTokens gives them) start with `b`.
     function startsWith(a, b) {
@@ -245,7 +260,7 @@ Window {
             enabledBox, deleteButton, cancelButton, saveButton]
             : exporting ? [exportList, allButton, exportCancel, exportButton]
             : [searchField.input, row ? row.editButton : null, row ? row.deleteButton : null, ownButton,
-                importButton, exportStart, newButton]).filter(i => i && i.visible && i.enabled);
+                importButton, exportStart, newButton, undoButton]).filter(i => i && i.visible && i.enabled);
         const at = chain.indexOf(from || activeFocusItem);
         const next = chain[at < 0 ? (forward ? 0 : chain.length - 1) : (at + (forward ? 1 : chain.length - 1)) % chain.length];
         if (macroList.visible) {
@@ -329,12 +344,44 @@ Window {
         showList(editIndex < 0 ? list.length - 1 : editIndex);
     }
     function remove(index) {
-        const row = shortcutList.currentIndex;
+        const row = shortcutList.currentIndex, gone = shortcuts[index];
         app.saveShortcuts(shortcuts.filter((s, i) => i !== index));
+        removed = removed.concat([{ at: index, shortcut: gone }]);
         editing = false;
         // On the user's shortcuts, rather than on Koil's own after them.
         shortcutList.currentIndex = rows.length ? Math.min(row, Math.max(shown.length - 1, 0)) : -1;
         focusSearch();
+        say(qsTr("Deleted %1.").arg(quoted(gone)));
+        aboutRemoved = true;
+    }
+    // Whether Cmd+Z in the list brings back a shortcut, rather than undo
+    // what was typed in the search: right after one was deleted (or
+    // brought back), or with nothing typed to undo.
+    function undoesRemove() {
+        return !editing && !exporting && removed.length > 0 && (aboutRemoved || !searchField.input.canUndo);
+    }
+    // Undo: brings back the shortcut deleted last, where it was (again, the
+    // one before it), and shows it. One whose keys were taken since comes
+    // back off, as an import's does (see importFrom).
+    function undoRemove() {
+        const last = removed[removed.length - 1];
+        if (!last)
+            return;
+        removed = removed.slice(0, -1);
+        const list = shortcuts.slice(), at = Math.min(last.at, list.length);
+        const s = Object.assign({}, last.shortcut);
+        const taken = s.enabled && problemOf(s, list) !== "";
+        if (taken)
+            s.enabled = false;
+        list.splice(at, 0, s);
+        app.saveShortcuts(list);
+        if (!shown.includes(at))
+            searchField.input.text = "";
+        shortcutList.currentIndex = shown.indexOf(at);
+        focusSearch();
+        say(taken ? qsTr("Brought back %1, but off, as its keys were taken since: edit it to change them.").arg(quoted(s))
+            : qsTr("Brought back %1.").arg(quoted(s)));
+        aboutRemoved = true;
     }
     // The page that asks which shortcuts to export, all of them picked, on
     // the first, which has the keys, a list's (see PickList): j and k (or
@@ -566,6 +613,12 @@ Window {
         sequences: [StandardKey.New]
         enabled: win.focused && !win.editing && !win.exporting
         onActivated: win.edit(-1)
+    }
+    // The search, which has the keys most often, takes it itself.
+    Shortcut {
+        sequences: [StandardKey.Undo]
+        enabled: win.focused && win.undoesRemove()
+        onActivated: win.undoRemove()
     }
     // In the form, Enter saves, whatever has the keys (Space clicks a
     // button), as Return does a macOS dialog's default button, and on the
@@ -983,6 +1036,8 @@ Window {
                             shortcutList.incrementCurrentIndex();
                         else if (event.key === Qt.Key_Up)
                             shortcutList.decrementCurrentIndex();
+                        else if (event.matches(StandardKey.Undo) && win.undoesRemove())
+                            win.undoRemove();
                         else
                             return;
                         event.accepted = true;
@@ -1082,21 +1137,35 @@ Window {
                 }
             }
 
-            // Or what an export or import did, or why it couldn't (not as
-            // code: a file's name can have a backquote).
+            // Or what an export, an import or a delete did, or why it
+            // couldn't (not as code: a file's name can have a backquote),
+            // with Undo after a delete.
             LinkHint {
                 Layout.fillWidth: true
                 Layout.preferredWidth: 0
                 visible: !win.message
                 markup: qsTr("`↑` and `↓` pick one, and `Enter` or a click runs it. More in `:h shortcuts`.")
             }
-            Hint {
+            RowLayout {
                 Layout.fillWidth: true
-                Layout.preferredWidth: 0
                 visible: !!win.message
-                text: win.message
-                color: win.failed ? win.theme.error : win.theme.windowText
-                opacity: 1
+                spacing: 8 * win.zoom
+
+                Hint {
+                    Layout.fillWidth: true
+                    Layout.preferredWidth: 0
+                    text: win.message
+                    color: win.failed ? win.theme.error : win.theme.windowText
+                    opacity: 1
+                }
+                FormButton {
+                    id: undoButton
+
+                    visible: win.aboutRemoved && win.removed.length > 0
+                    text: qsTr("Undo")
+                    keys: win.isMac ? "⌘Z" : "Ctrl+Z"
+                    onClicked: win.undoRemove()
+                }
             }
         }
 

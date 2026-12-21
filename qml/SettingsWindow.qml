@@ -19,7 +19,7 @@ import QtQuick.Layouts
 // at the next start, as :settings's are. The zoom and :set
 // change only the settings in use, so they don't show here. Each setting
 // has a button that resets it to its default, and Restore Defaults resets
-// them all. The
+// them all, once the user confirms it. The
 // settings scroll past a height (maxListHeight), and the pointer on one's
 // name shows what it does (its label's `about`), so the notes under some
 // of them are short.
@@ -80,6 +80,8 @@ Window {
     readonly property bool scrolls: grid.implicitHeight > maxListHeight
     // Room for the scroll bar, right of the reset buttons.
     readonly property real barRoom: 14 * zoom
+    // Asks before Restore Defaults (see askToRestore).
+    readonly property ConfirmDialog confirm: confirmDialog
     // The label of the setting whose tip shows (see SettingLabel).
     property var tipSetting: null
 
@@ -204,6 +206,14 @@ Window {
         for (const key in defaults())
             reset(key);
     }
+    // Restore Defaults: asks first, as nothing brings the settings back.
+    function askToRestore() {
+        const count = Object.keys(defaults()).filter(key => custom(key)).length;
+        confirmDialog.ask((count === 1 ? qsTr("Restore the default of the setting you changed?")
+            : qsTr("Restore the defaults of the %1 settings you changed?").arg(count))
+            + " " + qsTr("This can't be undone. Your shortcuts stay."), "", () => restoreDefaults(), null, null,
+            { yes: qsTr("Restore"), cancel: true });
+    }
 
     // Shows the window, centered near the top of the main window the first
     // time and whenever it was closed. It opens with no field focused or
@@ -228,6 +238,12 @@ Window {
         show();
         raise();
         requestActivate();
+    }
+
+    // Closed with its question open, which wouldn't be asked anew.
+    onVisibleChanged: {
+        if (!visible)
+            confirmDialog.close();
     }
 
     onActiveChanged: {
@@ -269,11 +285,19 @@ Window {
         enabled: win.activeFocusItem !== null
         onActivated: win.close()
     }
-    // Not while the font or shell list is open, which Esc closes.
+    // Not while the font or shell list, or a question, is open, which Esc
+    // closes.
     Shortcut {
         sequence: "Escape"
-        enabled: win.activeFocusItem !== null && !fontList.visible && !shellList.visible
+        enabled: win.activeFocusItem !== null && !fontList.visible && !shellList.visible && !confirmDialog.opened
         onActivated: win.close()
+    }
+
+    ConfirmDialog {
+        id: confirmDialog
+
+        isMac: win.app.isMac
+        theme: win.theme
     }
 
     // A small button with an icon, which Tab reaches.
@@ -1364,7 +1388,7 @@ Window {
                 theme: win.theme
                 text: qsTr("Restore Defaults")
                 enabled: Object.keys(win.defaults()).some(key => win.custom(key))
-                onClicked: win.restoreDefaults()
+                onClicked: win.askToRestore()
             }
         }
     }

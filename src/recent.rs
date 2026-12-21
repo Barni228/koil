@@ -82,9 +82,20 @@ impl Recent {
         self.change(|folders| visit(folders, dir, now));
     }
 
-    /// Forgets the folders `dirs` (see `Folder::path`), for other Koils too.
-    pub fn forget(&mut self, dirs: &[String]) {
-        self.change(|folders| folders.retain(|f| !dirs.contains(&f.path)));
+    /// Forgets the folders `dirs` (see `Folder::path`), for other Koils
+    /// too, and returns them as they were, for `bring_back`.
+    pub fn forget(&mut self, dirs: &[String]) -> Vec<Folder> {
+        let mut forgotten = Vec::new();
+        self.change(|folders| {
+            forgotten = folders.extract_if(.., |f| dirs.contains(&f.path)).collect();
+        });
+        forgotten
+    }
+
+    /// Brings back the folders `forgotten` (what `forget` returned), for
+    /// other Koils too (see `bring_back`).
+    pub fn bring_back(&mut self, forgotten: Vec<Folder>) {
+        self.change(|folders| bring_back(folders, forgotten));
     }
 
     fn change(&mut self, change: impl FnOnce(&mut Vec<Folder>)) {
@@ -136,6 +147,20 @@ pub fn visit(folders: &mut Vec<Folder>, dir: &str, now: u64) {
             folder.rank *= part;
         }
         folders.retain(|f| f.rank >= 1.0);
+    }
+}
+
+/// Puts the folders `forgotten` back in `folders`, as they were. One
+/// visited again since keeps those visits too.
+pub fn bring_back(folders: &mut Vec<Folder>, forgotten: Vec<Folder>) {
+    for old in forgotten {
+        match folders.iter_mut().find(|f| f.path == old.path) {
+            Some(folder) => {
+                folder.rank += old.rank;
+                folder.last = folder.last.max(old.last);
+            }
+            None => folders.push(old),
+        }
     }
 }
 

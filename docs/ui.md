@@ -77,7 +77,9 @@
   settings scroll (`scroller`, a `WheelFlickable`, as a drag selects in a
   field) past
   `maxListHeight` (440 at zoom 1, and never past the screen), with Restore
-  Defaults under them, and Tab scrolls to what it goes to
+  Defaults under them, which asks first (`askToRestore`: a `ConfirmDialog`
+  of the window's own, as the main one's would show behind it), as
+  nothing brings the settings back, and Tab scrolls to what it goes to
   (`onActiveFocusItemChanged`). The pointer on a setting's name (its
   `SettingLabel`'s `HoverHandler`) shows what it does after a moment, in a
   `Tip` under its row (over it, at the view's end; `rowOf`: GridLayout

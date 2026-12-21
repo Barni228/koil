@@ -127,7 +127,7 @@
   `reading`, `ask_koil`; see Waiting), or while the user goes on (`sync`,
   `synced`, `takeSync`; see Changes on disk), mounts a share (`mount`, see Shares), and keeps the
   recent folders (`visited`, `recentFolders`, `recentMatches`,
-  `forgetFolders`; see Recent folders).
+  `forgetFolders`, `bringBackFolders`; see Recent folders).
 - `src/document.rs`: `Document` (QML element): reading and writing files,
   watching the one shown (`watchFile`, see Files changed on disk) and
   telling what else changed it (`Known`), also one kept under the words'
@@ -291,7 +291,8 @@
   another file (the lists were empty).
 - `tests/tst_vim.qml`: qmltestrunner tests for Vim.qml, the find bar and the
   help's search; `tests/tst_shortcuts.qml`, the Shortcuts window with the
-  keys alone.
+  keys alone; `tests/tst_settings.qml`, the Settings window's Restore
+  Defaults.
 - `scripts/`: `bundle-macos.sh` (makes the `.app`), `package-macos.sh` (the
   `.dmg`), `package-windows.ps1` (windeployqt, then the Inno Setup
   installer), `make-icons.sh` (the icons, from `packaging/icon.png`),

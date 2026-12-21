@@ -6715,6 +6715,44 @@ TestCase {
         compare(vim.registerList("\"b"), []);
     }
 
+    // u in :reg's list puts back what was cleared, the last first, but in
+    // a register that holds something else since.
+    function test_bringBackRegisters() {
+        load("one\ntwo");
+        const entry = (text, linewise) => ({ text: text, linewise: linewise, hidden: [] });
+        vim.registers = { "a": entry("A\n", true), "b": entry("b", false), "c": entry("c", false) };
+        vim.clearedRegisters = [];
+        compare(vim.bringBackRegisters(), null);
+        // One that vim fills, or that holds nothing, isn't cleared.
+        vim.clearRegisters([":", "z"]);
+        compare(vim.clearedRegisters.length, 0);
+        vim.clearRegisters(["a", "b"]);
+        vim.clearRegisters(["c"]);
+        compare(vim.registerList("abc"), []);
+        compare(vim.bringBackRegisters(), { back: ["c"], not: [] });
+        compare(vim.registerList("abc").map(row => row.name), ["c"]);
+        keys("\"byy");
+        compare(vim.bringBackRegisters(), { back: ["a"], not: ["b"] });
+        compare(vim.getRegister("a").text, "A\n");
+        verify(vim.getRegister("a").linewise);
+        compare(vim.getRegister("b").text, "one\n");
+        compare(vim.bringBackRegisters(), null);
+        // The clipboard, with the hidden text Koil copied.
+        load("M  a");
+        keys("\"+yy");
+        const text = clipboard.text, hidden = JSON.parse(clipboard.data).hidden;
+        vim.clearRegisters(["+"]);
+        compare(clipboard.text, "");
+        compare(vim.bringBackRegisters(), { back: ["+"], not: [] });
+        compare(clipboard.text, text);
+        compare(JSON.parse(clipboard.data).hidden, hidden);
+        // Not over what another app copied since.
+        vim.clearRegisters(["+"]);
+        clipboard.setClipboardText("other", "");
+        compare(vim.bringBackRegisters(), { back: [], not: ["+"] });
+        compare(clipboard.text, "other");
+    }
+
     // Other apps get the icons; Koil gets the hidden text back.
     function test_clipboard() {
         load("M  a");
