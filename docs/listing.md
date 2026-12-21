@@ -99,7 +99,11 @@
   it go to the text under the rows. A message that changes as it comes
   keeps to one row (`Vim.liveMessage`, `showMessage`'s `live`): a running
   shell command's last line (and the command, until that comes), which
-  would move over the editor with it.
+  would move over the editor with it. Parts of one can be in colors of
+  their own (`Vim.messageLook`, `StatusLine.messageHtml`: rich text with
+  `white-space: pre-wrap`, which keeps its spaces and wraps as plain text
+  does), as an apply's kinds of change are (see Apply and undo); not
+  while it's folded.
   Copy with nothing selected copies the error, all of it, also folded,
   and says "Error copied" (`Vim.copyError`): it did nothing there. Not
   another message, which the mouse selects to copy: Copy pressed by

@@ -425,7 +425,8 @@ pub mod qobject {
         /// Takes back the changes of the lines `picked` (indexes into what
         /// `actions` gave last), and those that need them, changing nothing
         /// on disk (`Koil::discard_only`), then reads the open dir again.
-        /// Returns `{ ok, message }`.
+        /// Returns `{ ok, message, spans }`: how many of each kind it took
+        /// back, its words' places in the message (see `apply`).
         #[qinvokable]
         fn discard(self: Pin<&mut Koil>, picked: &QString) -> QString;
 
@@ -670,8 +671,10 @@ const PREVIEWS: usize = 4;
 struct Unapply {
     /// The apply's time, which tells it apart in the history.
     time: SystemTime,
-    /// How many changes it applied, as the question listed them.
+    /// How many changes it applied, as the question listed them, and how
+    /// many of each kind (see `listing::kinds`), which undoing it says.
     changes: usize,
+    kinds: Vec<(String, usize)>,
     /// What was pending before it.
     pending: Pending,
 }
@@ -1693,7 +1696,8 @@ impl qobject::Koil {
 
     fn apply(mut self: Pin<&mut Self>, picked: &QString, for_good: bool) -> QString {
         let failed = |message: String, lost: Vec<String>| {
-            to_json(&json!({ "ok": false, "message": message, "unapply": null, "forGood": lost }))
+            let failed = json!({ "ok": false, "message": message, "spans": [], "unapply": null, "forGood": lost });
+            to_json(&failed)
         };
         if let Some(busy) = self.busy() {
             return failed(busy, Vec::new());
@@ -1729,22 +1733,24 @@ impl qobject::Koil {
         let mut this = self.rust_mut();
         let this = &mut *this;
         // The apply it made, if it ran anything.
+        // As many as the confirmation listed, not Koil's steps (a swap
+        // takes three), of each kind, and how many are left to apply later.
+        let (changes, kinds) = (actions.len(), listing::action_kinds(&actions));
         let history = this.koil.history();
         let made = (applied.is_ok() && history.len() > had).then(|| history.last());
         let unapply = made.flatten().map(|made| Unapply {
             time: made.time,
-            changes: actions.len(),
+            changes,
+            kinds: kinds.clone(),
             pending,
         });
-        // As many as the confirmation listed, not Koil's steps (a swap
-        // takes three), and how many are left to apply later.
-        let done = match this.koil.changes().len() {
-            0 => "applied".to_string(),
-            left => format!("applied, {left} left"),
+        let left = match this.koil.changes().len() {
+            0 => String::new(),
+            left => format!(", {left} left"),
         };
-        let changes = actions.len();
-        let applied = (applied.map(|report| report_message(Report { changes, ..report }, &done)))
-            .map_err(|e| listing::describe_apply(&this.koil, &e));
+        let applied = (applied
+            .map(|report| counted_message(Report { changes, ..report }, "applied", &kinds, &left)))
+        .map_err(|e| listing::describe_apply(&this.koil, &e));
         // The sizes kept that it changed, before the watcher tells.
         for action in &actions {
             for path in action.removes().into_iter().chain(action.creates()) {
@@ -1753,11 +1759,12 @@ impl qobject::Koil {
         }
         this.history.merge(&mut this.koil);
         web::disk_changed();
-        let (ok, message) = match applied {
-            Ok(message) => (true, message),
-            Err(message) => (false, message),
+        let (ok, (message, spans)) = match applied {
+            Ok(said) => (true, said),
+            Err(message) => (false, (message, Vec::new())),
         };
-        to_json(&json!({ "ok": ok, "message": message, "unapply": unapply, "forGood": [] }))
+        let applied = json!({ "ok": ok, "message": message, "spans": spans, "unapply": unapply, "forGood": [] });
+        to_json(&applied)
     }
 
     fn discard(self: Pin<&mut Self>, picked: &QString) -> QString {
@@ -1767,11 +1774,21 @@ impl qobject::Koil {
         let actions: Vec<Action> = pick(&self.shown, picked);
         let remote = self.reads_remote(&[]);
         let discarded = self.reading(remote, move |koil| {
-            (koil.discard_only(&actions))
-                .map(|report| report_message(report, "discarded"))
-                .map_err(|e| format!("Can't read the listing again: {e}"))
+            let before: Vec<Action> = koil.changes().into_iter().map(|c| c.action).collect();
+            let report = (koil.discard_only(&actions))
+                .map_err(|e| format!("Can't read the listing again: {e}"))?;
+            // Of the kinds it took back, with those that needed one (more
+            // than picked, maybe): what's no longer pending.
+            let left: HashSet<Action> = koil.changes().into_iter().map(|c| c.action).collect();
+            let gone: Vec<Action> = before.into_iter().filter(|a| !left.contains(a)).collect();
+            Ok(counted_message(
+                report,
+                "discarded",
+                &listing::action_kinds(&gone),
+                "",
+            ))
         });
-        outcome(discarded.unwrap_or_else(|| Err(STOPPED.to_string())))
+        said_outcome(discarded.unwrap_or_else(|| Err(STOPPED.to_string())))
     }
 
     fn create_steps(self: Pin<&mut Self>, paths: &QString) -> QString {
@@ -1869,7 +1886,7 @@ impl qobject::Koil {
             Some(Ok(undone)) => undone,
             Some(Err(lost)) => {
                 return undo_outcome(
-                    Ok(String::new()),
+                    Ok((String::new(), Vec::new())),
                     listing::undo_lines(self.koil.current_dir(), &lost),
                 );
             }
@@ -1877,7 +1894,11 @@ impl qobject::Koil {
         };
         let mut rust = self.rust_mut();
         let rust = &mut *rust;
-        let undone = undo_message(&rust.koil, undone);
+        // Of the kinds the undo history listed them as.
+        let kinds = listing::undo_kinds(
+            (steps.iter()).flat_map(|(applied, steps)| steps.iter().map(|&k| &applied.steps[k])),
+        );
+        let undone = undo_message(&rust.koil, undone, &kinds);
         // The sizes kept that it changed, before the watcher tells.
         for (applied, steps) in &steps {
             for path in steps.iter().flat_map(|&k| applied.steps[k].paths()) {
@@ -1896,6 +1917,7 @@ impl qobject::Koil {
         let Some(Unapply {
             time,
             changes,
+            kinds,
             pending,
         }) = from_json(unapply)
         else {
@@ -1924,7 +1946,7 @@ impl qobject::Koil {
             Some(Ok(undone)) => undone,
             Some(Err(lost)) => {
                 return undo_outcome(
-                    Ok(String::new()),
+                    Ok((String::new(), Vec::new())),
                     listing::undo_lines(self.koil.current_dir(), &lost),
                 );
             }
@@ -1932,10 +1954,12 @@ impl qobject::Koil {
         };
         let mut rust = self.rust_mut();
         let rust = &mut *rust;
-        // As many as the question listed, as `apply` says.
+        // As many as the question listed, of the kinds it listed, which
+        // are pending again, as `apply` says.
         let undone = undo_message(
             &rust.koil,
             undone.map(|report| Report { changes, ..report }),
+            &kinds,
         );
         // The sizes kept that it changed, before the watcher tells.
         for path in applied
@@ -2022,12 +2046,26 @@ impl qobject::Koil {
 }
 
 /// What an undo did, `{ ok, message, forGood }` (see `undo`).
-fn undo_outcome(result: Result<String, String>, lost: Vec<String>) -> QString {
-    let (ok, message) = match result {
-        Ok(message) => (true, message),
-        Err(message) => (false, message),
+/// What an undo did, or why it didn't, as QML takes it: `{ ok, message,
+/// spans, forGood }` (see `apply`), with what it would delete for good
+/// (`lost`), to ask first.
+fn undo_outcome(result: Result<(String, Vec<[usize; 2]>), String>, lost: Vec<String>) -> QString {
+    let (ok, (message, spans)) = match result {
+        Ok(said) => (true, said),
+        Err(message) => (false, (message, Vec::new())),
     };
-    to_json(&json!({ "ok": ok && lost.is_empty(), "message": message, "forGood": lost }))
+    let ok = ok && lost.is_empty();
+    to_json(&json!({ "ok": ok, "message": message, "spans": spans, "forGood": lost }))
+}
+
+/// What a discard did, or why it didn't, as QML takes it: `{ ok, message,
+/// spans }` (see `apply`).
+fn said_outcome(result: Result<(String, Vec<[usize; 2]>), String>) -> QString {
+    let (ok, (message, spans)) = match result {
+        Ok(said) => (true, said),
+        Err(message) => (false, (message, Vec::new())),
+    };
+    to_json(&json!({ "ok": ok, "message": message, "spans": spans }))
 }
 
 /// Runs `undo` on `koil` with what of `steps` it would delete for good
@@ -2071,14 +2109,16 @@ fn take_settings(koil: &mut koil_core::Koil, settings: Settings) -> String {
     }
 }
 
-/// What the status line says of an undo: like "3 changes undone", or why
-/// it couldn't.
+/// What the status line says of an undo of the kinds `kinds`: like "3
+/// changes undone (2 TRASH · 1 MOVE)", with where its words are (see
+/// [`counted_message`]), or why it couldn't.
 fn undo_message(
     koil: &koil_core::Koil,
     undone: Result<Report, KoilError>,
-) -> Result<String, String> {
+    kinds: &[(String, usize)],
+) -> Result<(String, Vec<[usize; 2]>), String> {
     match undone {
-        Ok(report) => Ok(report_message(report, "undone")),
+        Ok(report) => Ok(counted_message(report, "undone", kinds, "")),
         Err(KoilError::UndoBlocked { blocked, .. }) => Err(format!(
             "Can't undo: {}",
             blocked.message(|path| listing::shown_in(koil.current_dir(), path))
@@ -2087,12 +2127,39 @@ fn undo_message(
     }
 }
 
-/// Like "3 changes applied", and a warning if there is one.
-fn report_message(report: Report, done: &str) -> String {
-    let changes = match report.changes {
+/// `n` changes, as a report says how many: `1 change`, `3 changes`.
+fn changes_text(n: usize) -> String {
+    match n {
         1 => "1 change".to_string(),
         n => format!("{n} changes"),
-    };
+    }
+}
+
+/// What an apply or undo of `report`'s changes says, of the kinds `kinds`
+/// (see `listing::kinds`): like "3 changes applied (2 MOVE · 1 COPY)",
+/// then `rest` (", 2 left"), and a warning if there is one. With where the
+/// kinds' words are in it, which the status line colors in the colors the
+/// list of changes has them in.
+fn counted_message(
+    report: Report,
+    done: &str,
+    kinds: &[(String, usize)],
+    rest: &str,
+) -> (String, Vec<[usize; 2]>) {
+    if kinds.is_empty() {
+        return (report_message(report, &format!("{done}{rest}")), Vec::new());
+    }
+    let at = listing::utf16_len(&format!("{} {done} (", changes_text(report.changes)));
+    let (counted, spans) = listing::kinds(kinds, at);
+    (
+        report_message(report, &format!("{done} ({counted}){rest}")),
+        spans,
+    )
+}
+
+/// Like "3 changes applied", and a warning if there is one.
+fn report_message(report: Report, done: &str) -> String {
+    let changes = changes_text(report.changes);
     match report.warning {
         Some(warning) => format!("{changes} {done}; {}", warning.message(listing::show_path)),
         None => format!("{changes} {done}"),

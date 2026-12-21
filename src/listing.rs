@@ -2086,14 +2086,67 @@ pub fn actions(koil: &Koil) -> Vec<ActionLine> {
 fn action_text(koil: &Koil, action: &Action) -> String {
     let path = |p: &Path| relative(koil, p);
     let dir = |p: &Path| slashed(path(p), p.is_dir());
+    let word = action_word(action);
     match action {
-        Action::CreateFile(p) => format!("CREATE {}", path(p)),
-        Action::CreateDir(p) => format!("CREATE {}/", path(p)),
-        Action::DeleteFile(p) => format!("DELETE {}", path(p)),
-        Action::DeleteDir(p) => format!("DELETE {}/", path(p)),
-        Action::Rename(s, d) => format!("MOVE   {} -> {}", dir(s), path(d)),
-        Action::Copy(s, d) => format!("COPY   {} -> {}", dir(s), path(d)),
+        Action::CreateFile(p) | Action::DeleteFile(p) => format!("{word} {}", path(p)),
+        Action::CreateDir(p) | Action::DeleteDir(p) => format!("{word} {}/", path(p)),
+        Action::Rename(s, d) | Action::Copy(s, d) => format!("{word:<6} {} -> {}", dir(s), path(d)),
     }
+}
+
+/// The word `action`'s line starts with (see [`action_text`]), which the
+/// GUI colors by the change it stands for.
+fn action_word(action: &Action) -> &'static str {
+    match action {
+        Action::CreateFile(_) | Action::CreateDir(_) => "CREATE",
+        Action::DeleteFile(_) | Action::DeleteDir(_) => "DELETE",
+        Action::Rename(..) => "MOVE",
+        Action::Copy(..) => "COPY",
+    }
+}
+
+/// How many of `actions` there are of each kind, as the words their lines
+/// start with (see [`kinds`]).
+pub fn action_kinds(actions: &[Action]) -> Vec<(String, usize)> {
+    count_kinds(actions.iter().map(action_word))
+}
+
+/// How many of undo `steps` there are of each kind, as the words the undo
+/// history's lines start with (see [`undo_text`], [`kinds`]).
+pub fn undo_kinds<'a>(steps: impl IntoIterator<Item = &'a Undo>) -> Vec<(String, usize)> {
+    count_kinds(steps.into_iter().map(undo_word))
+}
+
+/// How many of each word `words` has, most first (then in the order they
+/// come in), as the undo history's closed groups count their lines' words.
+fn count_kinds<'a>(words: impl IntoIterator<Item = &'a str>) -> Vec<(String, usize)> {
+    let mut counts: Vec<(String, usize)> = Vec::new();
+    for word in words {
+        match counts.iter_mut().find(|(seen, _)| seen == word) {
+            Some((_, count)) => *count += 1,
+            None => counts.push((word.to_string(), 1)),
+        }
+    }
+    // A stable sort keeps the order of those with as many.
+    counts.sort_by_key(|(_, count)| std::cmp::Reverse(*count));
+    counts
+}
+
+/// `counts` (see [`action_kinds`], [`undo_kinds`]) as an apply or undo says
+/// what it did, after how many changes it made: like `5 DELETE · 2 MOVE ·
+/// 1 COPY`. With where each word is in it from `at` on (`[start, length]`,
+/// in UTF-16 units, as Qt counts them), which the status line colors.
+pub fn kinds(counts: &[(String, usize)], at: usize) -> (String, Vec<[usize; 2]>) {
+    let (mut text, mut words) = (String::new(), Vec::new());
+    for (word, count) in counts {
+        if !text.is_empty() {
+            text.push_str(" · ");
+        }
+        text.push_str(&format!("{count} "));
+        words.push([at + utf16_len(&text), utf16_len(word)]);
+        text.push_str(word);
+    }
+    (text, words)
 }
 
 /// What making the new files or copies at `paths` before the other
@@ -2351,13 +2404,24 @@ pub fn history(koil: &Koil) -> Result<HistoryList, String> {
 fn undo_text(dir: &Path, step: &Undo) -> String {
     let path = |p: &Path| shown_in(dir, p);
     let dir_path = |p: &Path| slashed(path(p), p.is_dir());
+    let word = undo_word(step);
     match step {
-        Undo::Trash(p) => format!("TRASH   {}", dir_path(p)),
-        Undo::Restore(t) => format!("RESTORE {}", path(&t.original)),
+        Undo::Trash(p) => format!("{word:<7} {}", dir_path(p)),
+        Undo::Restore(t) => format!("{word} {}", path(&t.original)),
         // What was deleted for good, which can't come back (see
         // `Blocked::message`).
-        Undo::Lost(p) => format!("RESTORE {}", path(p)),
-        Undo::Rename(s, d) => format!("MOVE    {} -> {}", dir_path(s), path(d)),
+        Undo::Lost(p) => format!("{word} {}", path(p)),
+        Undo::Rename(s, d) => format!("{word:<7} {} -> {}", dir_path(s), path(d)),
+    }
+}
+
+/// The word undo `step`'s line starts with (see [`undo_text`]), which the
+/// GUI colors by the change it stands for.
+fn undo_word(step: &Undo) -> &'static str {
+    match step {
+        Undo::Trash(_) => "TRASH",
+        Undo::Restore(_) | Undo::Lost(_) => "RESTORE",
+        Undo::Rename(..) => "MOVE",
     }
 }
 

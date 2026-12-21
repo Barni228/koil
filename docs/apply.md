@@ -25,12 +25,22 @@
   them along with what was applied (a change inside a renamed dir follows
   it, one inside a deleted dir goes with it) and keys each by the path its
   file is at now (`Diff::after_steps`, `Koil::rekey`), so the status line
-  says how many are left ("2 changes applied, 3 left"). Leaving a line
+  says how many are left ("2 changes applied, 3 left"). It says how many
+  of each kind it applied too, as the undo history's closed groups count
+  theirs, most first ("8 changes applied (5 DELETE · 2 MOVE · 1 COPY)",
+  `listing::action_kinds`, `kinds`), each word in its color in the list
+  (`spans`, which `report` gives `Vim.showMessage`): "5D 2M 1C" was shorter, but C is
+  CREATE as much as COPY, and other words ("5 deleted") would be a second
+  name for what the list just said. Leaving a line
   out isn't discarding it: Discard (`d`, `ask`'s `extra`, as Delete from
   History is in the undo history's) takes the picked lines back instead
   (`Koil.discard`, `Koil::discard_only`: the diff without them, and
   without those that need one, which couldn't be applied, so it can
-  discard more than is picked; nothing on disk changes), and shows the
+  discard more than is picked; nothing on disk changes), says how many
+  of each kind it took back, as an apply does ("4 changes discarded (2
+  CREATE · 1 DELETE · 1 MOVE)": what's no longer pending, so those that
+  went with the picked ones too; "discarded" says it did none, as the
+  list's colors are those of changes not made yet), and shows the
   listing again as an edit (`showListing` not `moved`, as the IDs stay),
   which `u` takes back, but only for what the listing shows (another
   dir's changes are gone). With none picked, Yes and Discard are off
@@ -55,8 +65,10 @@
   vim to undo since an apply made from the question (after which vim
   started over), it undoes that apply as if it never ran
   (`undoApplied`): `Koil.apply` gives an `unapply` with it (its time,
-  how many lines it applied, and what was pending before it,
-  koil-core's `Koil::pending`), which main.qml keeps with the listing as
+  how many lines it applied and of which kinds, which the status line
+  says it undid, as they're pending again, "3 changes undone (2 MOVE ·
+  1 COPY)", and what was pending before it, koil-core's
+  `Koil::pending`), which main.qml keeps with the listing as
   it was, its text and vim's buffer (`appliedFrom`, newest last), and
   `Koil.unapply` gives back to `Koil::unapply`, which undoes it while
   changes are pending (only the last apply), and has what was pending
@@ -149,7 +161,10 @@
   `history()` gave, which `Koil` keeps as `shown_steps`, each an apply of
   `shown_history` and one of its steps: `picked_steps`), and is off while one that
   can't be undone is picked (`blockedPicked`); a step koil can see won't run
-  undoes nothing. An apply keeps the steps that weren't undone, under
+  undoes nothing. The status line says how many of each kind it undid,
+  as the list has them ("3 changes undone (2 TRASH · 1 MOVE)",
+  `listing::undo_kinds`), the words in their colors, as an apply's (see
+  Apply and undo). An apply keeps the steps that weren't undone, under
   the same time, and goes once it has none. Delete from History (`d`; `ask`'s `extra`, a button
   on the left, apart from the choices, where the highlight doesn't start,
   so Enter answers it only once it's moved there, and off while none is

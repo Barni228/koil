@@ -3944,6 +3944,36 @@ TestCase {
         keys("<Esc>");
     }
 
+    // An apply's message has the words of its kinds of change in their
+    // colors, while it's shown; any other message is as it is.
+    function test_messageColors() {
+        load("one");
+        const said = "8 changes applied (5 DELETE · 3 MOVE)";
+        const span = (word, kind) => [said.indexOf(word), word.length, kind];
+        vim.showMessage(said, false, [span("DELETE", "delete"), span("MOVE", "rename")]);
+        const view = findChild(statusLine, "message");
+        verify(statusLine.messageHtml.includes(theme.changeColor("delete")), statusLine.messageHtml);
+        verify(statusLine.messageHtml.includes(theme.changeColor("rename")), statusLine.messageHtml);
+        compare(view.getText(0, view.length), said);
+        // its rows as without the colors
+        const rows = statusLine.messageRows;
+        verify(rows > 1, rows);
+        vim.showMessage(said);
+        compare(statusLine.messageRows, rows);
+        // set another way, it's another message
+        vim.message = "3 changes applied";
+        compare(statusLine.messageHtml, "");
+        compare(view.getText(0, view.length), "3 changes applied");
+        vim.showMessage(said, false, [span("MOVE", "rename")]);
+        const plain = "a  <b>x</b> & y";
+        vim.showMessage(plain);
+        compare(statusLine.messageHtml, "");
+        compare(view.getText(0, view.length), plain);
+        vim.showError("Can't");
+        compare(statusLine.messageHtml, "");
+        keys("<Esc>");
+    }
+
     // The mouse selects in the message, for Copy, until the editor's cursor
     // moves; a click only drops what's selected.
     function test_messageMouse() {

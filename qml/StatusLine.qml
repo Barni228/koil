@@ -34,6 +34,22 @@ Pane {
         && bar.vim.message !== bar.vim.liveMessage
     readonly property bool messageWhole: bar.messageShown && (!bar.vim.messageRead || messageView.lineCount === 1)
     readonly property int messageRows: bar.messageWhole ? messageView.lineCount : 0
+    // The message with its parts in their colors (see Vim.messageLook), as
+    // rich text, its spaces kept (pre-wrap, so it still wraps at them), or
+    // "" if it has none.
+    readonly property string messageHtml: {
+        const look = bar.vim.messageLook, text = bar.vim.message;
+        if (!look || look.text !== text)
+            return "";
+        const html = s => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+        let shown = "", at = 0;
+        for (const [start, length, kind] of look.spans) {
+            shown += html(text.slice(at, start)) + "<font color=\"" + bar.theme.changeColor(kind) + "\">"
+                + html(text.slice(start, start + length)) + "</font>";
+            at = start + length;
+        }
+        return "<span style=\"white-space: pre-wrap\">" + shown + html(text.slice(at)) + "</span>";
+    }
 
     // The command line's [from, to) as the status line shows it: in its
     // parts' colors, as styled text (see Txt.partsHtml).
@@ -236,10 +252,10 @@ Pane {
         anchors.bottom: position.bottom
         leftPadding: bar.leftPadding
         theme: bar.theme
-        text: bar.messageShown ? bar.vim.message : ""
+        text: !bar.messageShown ? "" : bar.messageHtml || bar.vim.message
         font: status.font
         color: status.color
-        textFormat: TextEdit.PlainText
+        textFormat: bar.messageHtml ? TextEdit.RichText : TextEdit.PlainText
         wrapMode: TextEdit.Wrap
     }
 

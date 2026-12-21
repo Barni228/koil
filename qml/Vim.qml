@@ -57,6 +57,10 @@ QtObject {
     // last line, see showMessage), which the status line keeps to a row:
     // its rows would move over the editor with it. Another message isn't.
     property string liveMessage: ""
+    // The message's parts in a color of their own, while it's the one they
+    // were given with (see showMessage): `{ text, spans }`, each span
+    // `[start, length, kind]`, a kind of change (see Theme.changeColor).
+    property var messageLook: null
     // :set number and :set relativenumber (the view draws the line numbers),
     // with their defaults.
     property bool number: false
@@ -1206,15 +1210,18 @@ QtObject {
         messageIsError = true;
         messageRead = false;
         liveMessage = "";
+        messageLook = null;
         macroFails();
     }
 
-    // With `live`, it changes as it comes (see liveMessage).
-    function showMessage(text, live) {
+    // With `live`, it changes as it comes (see liveMessage); with `spans`,
+    // parts of it are in their colors (see messageLook).
+    function showMessage(text, live, spans) {
         message = text;
         messageIsError = false;
         messageRead = false;
         liveMessage = live ? text : "";
+        messageLook = spans?.length ? { text: text, spans: spans } : null;
     }
 
     // Copy (`tok`) with nothing selected, while an error is shown: copies

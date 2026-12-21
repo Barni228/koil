@@ -571,6 +571,39 @@ fn test_parse_zipped() {
     assert_eq!(places, [(1, "~/a.zip/b.txt"), (2, "~/a.zip/src/")]);
 }
 
+/// How many of each kind of change an apply or undo made, most first, and
+/// where their words are, from where they start in its message.
+#[test]
+fn test_kinds() {
+    let actions = [
+        Action::DeleteFile("a".into()),
+        Action::Copy("a".into(), "b".into()),
+        Action::Rename("c".into(), "d".into()),
+        Action::DeleteDir("e".into()),
+        Action::Rename("f".into(), "g".into()),
+        Action::DeleteFile("h".into()),
+    ];
+    let (text, words) = kinds(&action_kinds(&actions), 20);
+    assert_eq!(text, "3 DELETE · 2 MOVE · 1 COPY");
+    assert_eq!(words, [[22, 6], [33, 4], [42, 4]]);
+    let utf16: Vec<u16> = text.encode_utf16().collect();
+    let word =
+        |[start, length]: [usize; 2]| String::from_utf16(&utf16[start - 20..][..length]).unwrap();
+    let found: Vec<String> = words.iter().copied().map(word).collect();
+    assert_eq!(found, ["DELETE", "MOVE", "COPY"]);
+    assert_eq!(kinds(&[], 0), (String::new(), Vec::new()));
+    // an undo's, as the undo history lists its steps
+    let steps = [
+        Undo::Rename("d".into(), "c".into()),
+        Undo::Trash("b".into()),
+        Undo::Lost("a".into()),
+        Undo::Trash("i".into()),
+    ];
+    let (text, words) = kinds(&undo_kinds(&steps), 0);
+    assert_eq!(text, "2 TRASH · 1 MOVE · 1 RESTORE");
+    assert_eq!(words, [[2, 5], [12, 4], [21, 7]]);
+}
+
 #[test]
 fn test_update_actions() {
     let (_temp, mut koil) = koil();

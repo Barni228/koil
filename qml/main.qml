@@ -3740,10 +3740,14 @@ ApplicationWindow {
             }, { keywords: changeKeywords, yes: "Delete for Good", cancel: true });
     }
 
-    // Shows what apply or undo did, `{ ok, message }`.
+    // Shows what an apply, undo or discard did, `{ ok, message, spans }`,
+    // or why it failed: the words of the kinds of change an apply or undo
+    // made in their colors (`spans`, see listing::kinds), as in the list
+    // it asked about.
     function report(r) {
+        const kind = ([start, length]) => [start, length, changeKeywords[r.message.slice(start, start + length)]];
         if (r.ok)
-            vim.showMessage(r.message);
+            vim.showMessage(r.message, false, (r.spans || []).map(kind));
         else
             vim.showError(r.message);
     }
