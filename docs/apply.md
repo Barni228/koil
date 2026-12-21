@@ -299,8 +299,8 @@
     takes Koil's place) and merges it, if neither the listing nor Koil
     changed since: an edit stops the reading (`stopSync`,
     `Koil::until`), as it's how the listing it was given changes, and so
-    does any change of Koil (`Current`'s `DerefMut`, so none can be
-    missed). Then it's read again, once the edits stop for a moment:
+    does any change of Koil (`Current`'s `DerefMut` and `set`, so none can
+    be missed). Then it's read again, once the edits stop for a moment:
     someone who keeps editing sees what changed when they pause. One
     that's read while the user is halfway through something is kept until
     they aren't, unless they edit.

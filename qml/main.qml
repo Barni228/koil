@@ -1180,6 +1180,8 @@ ApplicationWindow {
         activate(editorView);
         if (findIn !== dir)
             setField(dir, findIn ? pathView.textArea.text : "");
+        // walked while the first word is typed (see Koil.find)
+        koil.prepareFind(findIn);
         activate(pathView);
         vim.typeAtEnd();
         updatePathSyntax(true);
@@ -1284,8 +1286,15 @@ ApplicationWindow {
         const r = koil.find(t.path, t.words);
         if (r)
             showFound(t.path, t.words, r);
-        else
-            findTimer.restart();
+        else if (!findTimer.running)
+            findTimer.start();
+    }
+
+    // The dir words are found in was walked again (see Koil.prepareFind):
+    // what they find is found again, if it's shown.
+    function findAgain() {
+        if (found)
+            previewFind();
     }
 
     // What Koil found of `words` in `dir` (a listing::Found).
@@ -1297,7 +1306,9 @@ ApplicationWindow {
         pathProblems = r.message ? [{ line: 0, column: 0, severity: "error", message: r.message }] : [];
         foundView.iconColors = Object.assign({}, foundView.iconColors, r.colors);
         foundView.setText(r.text);
-        foundView.flickable.contentY = 0;
+        // found again (see findAgain), where it was scrolled to
+        if (found?.words !== words)
+            foundView.flickable.contentY = 0;
         found = { count: r.count, words: words,
             said: r.message || (r.count ? r.count.toLocaleString(Qt.locale(), "f", 0) + " found" : r.nothing) };
         vim.showMessage(found.said);
@@ -4724,6 +4735,7 @@ ApplicationWindow {
         dirsFirst: vim.dirsFirst
 
         onFound: (dir, words, found) => root.showFound(dir, words, found)
+        onFindIndexed: root.findAgain()
         onChangedOnDisk: root.diskChanged = true
         onSynced: root.syncDone()
         onPreviewRead: (path, preview) => root.previewRead(path, preview)
@@ -4734,8 +4746,10 @@ ApplicationWindow {
         }
     }
 
-    // Says what words being typed find is looked for, once that takes a
-    // while (see previewFind).
+    // Says what words being typed find is looked for, once what they found
+    // hasn't shown for a while (see previewFind): from the first key whose
+    // finds didn't show, so it's said while more keys come, where each key
+    // put it off, and the finds of the words before showed, saying nothing.
     Timer {
         id: findTimer
 

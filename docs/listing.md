@@ -198,15 +198,34 @@
     path an ID. So Esc only has to drop them, and the listing under them
     is read (its edits kept by Koil, or its errors said) once Enter opens
     the words, as any location. `Koil.find` looks for them on a thread,
-    from a copy of koil made once until it changes (`Current::shared`), as
-    it can have a lot of IDs, and each key stops what the one before looks
-    for; what that found stays until the next comes, rather than flicker.
-    One that takes over 300 ms says "Finding" in the status line, its dots
-    coming and going as a dir's size being counted does (`sayFinding`,
-    `dotsTimer`), until something else is said.
-    A home dir of 70,000 paths takes about 100 ms a key, one of 370,000 a
-    third of a second. They aren't limited to 10,000, as the first letters
-    find more, but opening them is, as a pattern is.
+    in koil as it is (`Current::shared`, which is copied only if it
+    changes meanwhile: copying it on the GUI thread at the first key took
+    longer the longer Koil ran), and each key stops what the one before
+    looks for; what that found stays until the next comes, rather than
+    flicker. It looks in a walk of the dir made once (index.rs,
+    `Indexes`, koil-core's `FindIndex`), which `Space f` starts on a
+    thread of its own (`Koil.prepareFind`), so it's mostly done by the
+    first key, which waits for the rest: then a key takes 15 to 40 ms in a
+    home dir of 250,000 paths, where walking it at each key took a third
+    of a second (twice that for words that find many), and as each key
+    stopped the one before, nothing showed until the user stopped typing
+    for that long. The walk is what was on disk then: `Space f` walks it
+    again, unless it was walked in the last 5 s (`FRESH`), and the walk
+    before is used until that's done, and then the words are found again
+    (`findIndexed`, `findAgain`), where `foundView` was scrolled to. Enter
+    walks the dir, as ever. Words about what the walk leaves out (one
+    that starts with a `.`, a name of `findskip`) walk the dir at each key,
+    as before, and so do words in a dir that can't be walked once
+    (`Found::Walk`: one of over 1,000,000 paths, or not a dir, which they
+    then say). Whatever the sort, only the first 300 are listed: every
+    sort but the best match listed all of them, which took seconds.
+    When what they found hasn't shown for 300 ms, the status line says
+    "Finding", timed from the first key whose finds didn't show (each key
+    put it off, so it never showed while the user typed), its dots coming
+    and going as a dir's size being counted does (`findTimer`,
+    `sayFinding`, `dotsTimer`), until something else is said. They aren't
+    limited to 10,000, as the first letters find more, but opening them
+    is, as a pattern is.
   - **Highlights**: what the words are in each name in view is underlined,
     in a color of its own (`theme.matchMark`), as a list's search shows
     what it matched (`Editor.markFound`, its `foundMarks` layer: the text

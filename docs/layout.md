@@ -63,6 +63,10 @@
 - `src/sizes.rs`: `Sizes`, which counts the sizes of dirs on its own
   threads and keeps them (see Kept sizes). Its tests
   (`src/sizes/tests.rs`) use a temp dir.
+- `src/index.rs`: `Indexes`, the walk of the dir words are found in, made
+  on a thread of its own once words are about to be typed (`prepare`), and
+  kept, which finding them as they're typed waits for (`get`; see
+  Finding). Its tests (`src/index/tests.rs`) use a temp dir.
 - `src/cloud.rs`: what iCloud, Google Drive or OneDrive keeps online
   only, which reading would download: telling it (`not_downloaded`), and
   having a thread never do it (`never_download`; see Preview).

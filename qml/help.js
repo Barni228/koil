@@ -1116,7 +1116,8 @@ function sections(help) {
                     + "find in `~/src`, as `-c 'find main *.rs'` does (see `:h -c`)."]
             ],
             note: "What git ignores is found too, unless `gi` hides it. More than 10,000 can't be listed: the "
-                + "first 300 show as you type, so write more of the name."
+                + "first 300 show as you type, so write more of the name. What shows as you type is found in "
+                + "what the folder had when `Space f` was pressed; `Enter` lists what it has now."
                 + (isMac && !web ? " From above `~/Library`, what's in it isn't found, unless `g.` shows hidden "
                     + "entries." : "")
         },

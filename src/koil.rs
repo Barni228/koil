@@ -21,6 +21,7 @@ use crate::archive;
 use crate::convert::{Coalesced, from_json, path_string, paths, to_json};
 use crate::ffi;
 use crate::history::History;
+use crate::index::{self, Indexes};
 use crate::info::{self, Info};
 use crate::link;
 use crate::listing::{self, Hidden, Notes};
@@ -91,6 +92,12 @@ pub mod qobject {
         /// couldn't give at once, as it gives them, on the GUI thread.
         #[qsignal]
         fn found(self: Pin<&mut Koil>, dir: QString, words: QString, found: QString);
+
+        /// The dir given to `prepare_find` was walked again, in place of a
+        /// walk of it that `find` found words in meanwhile, which can find
+        /// them again.
+        #[qsignal]
+        fn find_indexed(self: Pin<&mut Koil>);
 
         /// What `read_preview` read of `path`: a `preview::Preview`, as
         /// JSON, on the GUI thread.
@@ -183,11 +190,17 @@ pub mod qobject {
 
         /// What `words` would find in `dir` (see `listing::Finds`), as
         /// they're typed: the first of it, as `listing::Found`. It's looked
-        /// for on a thread, and if that takes more than a moment, this
-        /// gives "", and `found` gives it later; what was looked for before
-        /// is stopped.
+        /// for on a thread, in the walk of `dir` (see index.rs, which waits
+        /// for it), and if that takes more than a moment, this gives "",
+        /// and `found` gives it later; what was looked for before is
+        /// stopped.
         #[qinvokable]
         fn find(self: Pin<&mut Koil>, dir: &QString, words: &QString) -> QString;
+
+        /// Words are about to be typed to find in `dir`: it's walked for
+        /// `find` (see index.rs), on a thread, unless it just was.
+        #[qinvokable]
+        fn prepare_find(self: Pin<&mut Koil>, dir: &QString);
 
         /// The parts of the words to find in the path field to color, as a
         /// list of `listing::Span` (see `listing::find_syntax`).
@@ -575,6 +588,8 @@ pub struct KoilRust {
     /// apart (by where it's mounted), and what stops the last one.
     finds: Newest<Option<PathBuf>, 1>,
     find_stop: Arc<AtomicBool>,
+    /// The walk of the dir words are found in.
+    indexes: Indexes,
     /// Whether a dir that's watched (see `watch`) is on a share: the one
     /// open, or one with changes made in its listing, which koil asks the
     /// disk about with any other's.
@@ -596,13 +611,12 @@ pub struct KoilRust {
 /// copy hasn't the change.
 #[derive(Default)]
 struct Current {
-    koil: koil_core::Koil,
+    /// Shared with what asks it on other threads (see `shared`), and copied
+    /// only if it changes while they do.
+    koil: Arc<koil_core::Koil>,
     /// What stops the copy's reading, while there's one that can take its
     /// place.
     reading: Option<Arc<AtomicBool>>,
-    /// A copy of it as it is now, to ask on other threads, once one is
-    /// needed (see `shared`).
-    copy: Option<Arc<koil_core::Koil>>,
 }
 
 impl Current {
@@ -610,14 +624,21 @@ impl Current {
     fn copy_to_read(&mut self) -> (koil_core::Koil, Arc<AtomicBool>) {
         self.stop_reading();
         let stop = self.reading.insert(Arc::default());
-        (self.koil.clone(), Arc::clone(stop))
+        ((*self.koil).clone(), Arc::clone(stop))
     }
 
-    /// A copy to ask on another thread, made once for as long as it
-    /// doesn't change, as it can have a lot of paths.
-    fn shared(&mut self) -> Arc<koil_core::Koil> {
-        let copy = (self.copy).get_or_insert_with(|| Arc::new(self.koil.clone()));
-        Arc::clone(copy)
+    /// It as it is now, to ask on another thread, without copying it, as it
+    /// can have a lot of paths: copying it on the GUI thread at the first key
+    /// of words to find after it changed took longer the longer Koil ran.
+    fn shared(&self) -> Arc<koil_core::Koil> {
+        Arc::clone(&self.koil)
+    }
+
+    /// Has `koil` take its place, as a copy that did something gives it
+    /// back.
+    fn set(&mut self, koil: koil_core::Koil) {
+        self.stop_reading();
+        self.koil = Arc::new(koil);
     }
 
     fn stop_reading(&mut self) {
@@ -643,8 +664,7 @@ impl Deref for Current {
 impl DerefMut for Current {
     fn deref_mut(&mut self) -> &mut koil_core::Koil {
         self.stop_reading();
-        self.copy = None;
-        &mut self.koil
+        Arc::make_mut(&mut self.koil)
     }
 }
 
@@ -1085,7 +1105,7 @@ impl qobject::Koil {
                 let result = job(&mut koil, &sizes);
                 (koil, result)
             })?;
-        *self.rust_mut().koil = koil;
+        self.rust_mut().koil.set(koil);
         Some(result)
     }
 
@@ -1200,7 +1220,7 @@ impl qobject::Koil {
         if !rust.koil.is_as_copied() || !rust.waiting.is_empty() {
             return QString::default();
         }
-        *rust.koil = koil;
+        rust.koil.set(koil);
         // Moved, the listing is rendered again.
         if !synced.failed && !synced.moved {
             rust.count_sizes(&mut synced.notes);
@@ -1318,8 +1338,15 @@ impl qobject::Koil {
         let stop = Arc::new(AtomicBool::new(false));
         std::mem::replace(&mut rust.find_stop, Arc::clone(&stop)).store(true, Ordering::Relaxed);
         let (koil, stopped) = (rust.koil.shared(), Arc::clone(&stop));
+        let indexes = rust.indexes.clone();
         let job = move || {
-            let found = listing::find(&koil, &place.0, &place.1, settings, stop);
+            let index = match indexes.get(&koil, &place.0, &settings, &stop) {
+                index::Found::Index(index) => Some(index),
+                index::Found::Walk => None,
+                index::Found::Stopped => return QString::default(),
+            };
+            let (dir, words) = (&place.0, &place.1);
+            let found = listing::find(&koil, index.as_deref(), dir, words, settings, stop);
             found.map_or(QString::default(), |found| to_json(&found))
         };
         // Without threads, on the web.
@@ -1340,6 +1367,16 @@ impl qobject::Koil {
 
     fn stop_find(self: Pin<&mut Self>) {
         self.find_stop.store(true, Ordering::Relaxed);
+    }
+
+    fn prepare_find(self: Pin<&mut Self>, dir: &QString) {
+        let (settings, thread) = (self.settings(), self.qt_thread());
+        let done = move || {
+            let _ = thread.queue(|koil| koil.find_indexed());
+        };
+        let koil = self.koil.shared();
+        self.indexes
+            .prepare(koil, &dir.to_string(), &settings, done);
     }
 
     fn found_marks(&self, words: &QString, names: &QString) -> QString {
@@ -2188,7 +2225,7 @@ mod tests {
         // looking at it changes nothing
         assert!(!current.has_changes());
         assert!(current.is_as_copied() && !stopped(&stop));
-        *current = copy;
+        current.set(copy);
         assert!(!current.is_as_copied());
 
         let (_, stop) = current.copy_to_read();

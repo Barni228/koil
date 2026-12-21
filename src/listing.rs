@@ -18,9 +18,9 @@ use std::time::SystemTime;
 use devicons::Theme;
 use koil_core::apply::Undo;
 use koil_core::{
-    Action, Applied, Conflict, ConflictKind, Edit, Entry, EntryErrorKind, EntryWarning, Id, Koil,
-    KoilError, Location, Metadata, OpenError, Pattern, Settings, SortBy, Undoable, UpdateError,
-    UpdateOpenError, in_drives, with_slashes,
+    Action, Applied, Conflict, ConflictKind, Edit, Entry, EntryErrorKind, EntryWarning, FindIndex,
+    Id, Koil, KoilError, Location, Metadata, OpenError, Pattern, Settings, SortBy, Undoable,
+    UpdateError, UpdateOpenError, in_drives, with_slashes,
 };
 use serde::{Deserialize, Serialize};
 
@@ -1123,16 +1123,22 @@ pub struct Found {
 }
 
 /// What `words` would find in `dir` (as the path field has it, see [`Finds`])
-/// with `settings` (see `Koil::preview_find`), until `stop` is set: then
+/// with `settings` (see `Koil::preview_find`), in `index` if there's one (a
+/// walk of `dir`, see `Koil::preview_find_in`), until `stop` is set: then
 /// it's None.
 pub fn find(
     koil: &Koil,
+    index: Option<&FindIndex>,
     dir: &str,
     words: &str,
     settings: Settings,
     stop: Arc<AtomicBool>,
 ) -> Option<Found> {
-    let preview = koil.preview_find(dir, words, settings, MOST_FOUND, Arc::clone(&stop));
+    let (most, until) = (MOST_FOUND, Arc::clone(&stop));
+    let preview = match index {
+        Some(index) => koil.preview_find_in(index, dir, words, settings, most, until),
+        None => koil.preview_find(dir, words, settings, most, until),
+    };
     let found = match preview {
         _ if stop.load(Ordering::Relaxed) => return None,
         Ok(found) => found,

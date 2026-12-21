@@ -1997,7 +1997,21 @@ fn test_quoted_path_syntax() {
 /// `words` found in the open dir as they're typed, as [`find`] gives them.
 fn found(koil: &Koil, words: &str, settings: &Settings) -> Found {
     let dir = show_path(koil.current_dir());
-    find(koil, &dir, words, settings.clone(), Arc::default()).unwrap()
+    let found = find(koil, None, &dir, words, settings.clone(), Arc::default()).unwrap();
+    // the same from a walk made before
+    let index = koil
+        .find_index(&dir, settings.clone(), Arc::default())
+        .unwrap();
+    let indexed = find(
+        koil,
+        Some(&index),
+        &dir,
+        words,
+        settings.clone(),
+        Arc::default(),
+    );
+    assert_eq!(indexed.unwrap(), found);
+    found
 }
 
 #[test]
@@ -2073,10 +2087,10 @@ fn test_find_many_or_none() {
     assert_eq!(skips.find_skip, ["f00*", "f1*"]);
     assert_eq!(found(&koil, "f", &skips).count, MOST_FOUND + 5 - 110);
     // a dir that's gone, and nobody waiting for it
-    let gone = find(&koil, "gone", "f", settings.clone(), Arc::default()).unwrap();
+    let gone = find(&koil, None, "gone", "f", settings.clone(), Arc::default()).unwrap();
     assert!(gone.message.contains("doesn't exist"), "{}", gone.message);
     let stop = Arc::new(AtomicBool::new(true));
-    assert_eq!(find(&koil, ".", "f", settings, stop), None);
+    assert_eq!(find(&koil, None, ".", "f", settings, stop), None);
 }
 
 #[test]
