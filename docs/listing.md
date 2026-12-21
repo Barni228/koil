@@ -161,7 +161,11 @@
   `Koil.update` takes them apart (`words`, found in `open`, or the field's
   path), and the field shows them apart (`findIn`, the dir, in a label
   before the words, which alone are its text; `fieldTarget` gives both), so
-  editing a search is editing its words. With none typed, the field asks
+  editing a search is editing its words. The label has only the dir's
+  name (`dirName`; `~`, `/` and a drive whole), cut in the middle past a
+  third of the field, and its path is in the window's title and in a tip
+  (but for `~` and the like): the whole path took up to half the field,
+  and left the words little room. With none typed, the field asks
   for what's listed, so an update then opens nothing. Koil's location is
   then the dir (`listedPath`, as `listing::Finds` has it), so the window's
   `location`, which the visits and the title go by, is the dir and the

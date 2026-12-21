@@ -1192,6 +1192,13 @@ ApplicationWindow {
         return findIn || doc.shownPath(koil.currentDir());
     }
 
+    // The name of the dir at `path`, as the find label has it: its last
+    // part, or a root (`/`, `C:/`, `~`) whole.
+    function dirName(path) {
+        const name = path.split("/").filter(part => part).pop() ?? "";
+        return !name || name.endsWith(":") ? path : name;
+    }
+
     // :find words: lists what they find at once.
     function findNow(words) {
         if (!listing) {
@@ -5126,7 +5133,9 @@ ApplicationWindow {
         color: theme.field
         border.color: pathView.textArea.activeFocus ? theme.accent : theme.dark ? "transparent" : "#cecece"
 
-        // Where the words in the field are looked for, while it has those.
+        // Where the words in the field are looked for, while it has those:
+        // the dir's name, its path in a tip (and the window's title), as
+        // the path took the words' room.
         Text {
             id: findLabel
 
@@ -5134,12 +5143,28 @@ ApplicationWindow {
             anchors.left: parent.left
             anchors.leftMargin: 8 * theme.zoom
             anchors.verticalCenter: parent.verticalCenter
-            width: visible ? Math.min(implicitWidth, pathBar.width / 2) : 0
-            text: qsTr("Find in %1:").arg(root.findIn)
+            // Not 0 while hidden (pathView then isn't beside it): coming
+            // from 0, the elided text's width was a binding loop.
+            width: Math.min(implicitWidth, pathBar.width / 3)
+            text: qsTr("Find in %1:").arg(root.dirName(root.findIn))
             textFormat: Text.PlainText
             elide: Text.ElideMiddle
             font: theme.font
             color: theme.dim
+
+            HoverHandler {
+                id: findLabelHover
+            }
+            // Under the bar, level with the option buttons' tips (they're
+            // 22 tall, centered as the label is); none for `~` or `/`,
+            // which the label has whole.
+            Tip {
+                theme: theme
+                visible: findLabelHover.hovered && findLabel.visible && root.dirName(root.findIn) !== root.findIn
+                text: root.findIn
+                plain: true
+                y: Math.round((findLabel.height + 22 * theme.zoom) / 2 + 6 * theme.zoom)
+            }
         }
 
         Editor {

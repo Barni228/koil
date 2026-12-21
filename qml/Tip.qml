@@ -14,6 +14,8 @@ ToolTip {
     property list<string> shortcuts
     // Past this width (if any), the text wraps.
     property real wrapWidth: 0
+    // The text as it is, with no codes (see CodeLabel).
+    property bool plain: false
 
     delay: 600
     leftPadding: 8 * theme.zoom
@@ -44,6 +46,7 @@ ToolTip {
             width: tip.wrapWidth > 0 ? Math.min(implicitWidth, tip.wrapWidth) : implicitWidth
             theme: tip.theme
             markup: tip.text
+            plain: tip.plain
             font.pixelSize: Math.round(12 * tip.theme.zoom)
             color: tip.theme.text
         }

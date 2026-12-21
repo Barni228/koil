@@ -17,10 +17,12 @@ TextEdit {
     required property Theme theme
     property string markup
     property bool links: false
+    // The text as it is, with no codes (a path, which can have a `).
+    property bool plain: false
     signal helpRequested(string topic)
     // How far a code's shade reaches past its text, as in the help.
     readonly property real codePadding: 4 * theme.zoom
-    readonly property var parsed: Txt.parseCode(markup, false)
+    readonly property var parsed: Txt.parseCode(markup, plain)
     // The shades are placed once the text is laid out.
     readonly property var layout: [text, width, contentWidth, contentHeight]
     property var shades: []
@@ -66,7 +68,7 @@ TextEdit {
     activeFocusOnPress: false
     textFormat: TextEdit.RichText
     wrapMode: TextEdit.Wrap
-    text: Txt.codeHtml(parsed, [], false, theme.font.family, codePadding, links ? String(theme.link) : "")
+    text: Txt.codeHtml(parsed, [], plain, theme.font.family, codePadding, links ? String(theme.link) : "")
     Accessible.role: Accessible.StaticText
     Accessible.name: parsed.text
     onLayoutChanged: Qt.callLater(place)

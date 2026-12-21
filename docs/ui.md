@@ -15,7 +15,9 @@
   `shortcuts`, each shown as code, not in the text; other keys, commands
   like `:set wrap` and file names go in its text in backquotes, which
   `CodeLabel` shows as the help does: `Txt.parseCode`, `Txt.codeHtml`, and
-  a shade a line behind each) and `IconButton` for small buttons.
+  a shade a line behind each; with `plain`, the text is shown as it is,
+  for a path, which can have a backquote) and `IconButton` for small
+  buttons.
 - **Settings**: `settings` (a QtCore `Settings` in main.qml) holds the saved
   values. The ones in use are vim's (`fontSize`, `fontFamily`, `number`,
   `relativeNumber`, `syntax`, `wrap`, `visualWhitespace`, `shell`,
