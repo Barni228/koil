@@ -929,8 +929,6 @@ pub struct Updated {
     pub message: String,
 }
 
-/// With `words`, it finds those in `open`, or else in `path` (see `Koil::find`),
-/// if they aren't what's open.
 /// Reads the edited listing into `koil`, then uses `settings`, and then opens
 /// `open` (a dir, relative to the open one) if given, else `path` (the path
 /// field, as written) if it changed, or if the pattern open must be read
@@ -938,7 +936,8 @@ pub struct Updated {
 /// which reads the entries with the settings they were listed with. If
 /// anything fails, `koil` is left as it was. Entries from zips have IDs by
 /// then (see `pasted::Unpacking`): one without would be made empty, so it's
-/// an error.
+/// an error. With `words`, it finds those there (see `Koil::find`), if they
+/// aren't what's open.
 pub fn update(
     koil: &mut Koil,
     path: &str,

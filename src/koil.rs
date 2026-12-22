@@ -2115,7 +2115,6 @@ impl qobject::Koil {
     }
 }
 
-/// What an undo did, `{ ok, message, forGood }` (see `undo`).
 /// What an undo did, or why it didn't, as QML takes it: `{ ok, message,
 /// spans, forGood }` (see `apply`), with what it would delete for good
 /// (`lost`), to ask first.

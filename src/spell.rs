@@ -504,7 +504,7 @@ fn in_fence(text: &[u16]) -> bool {
 fn is_fence(line: &[u16]) -> bool {
     let blanks = line.iter().take_while(|&&u| u == b' ' as u16).count();
     let rest = &line[blanks..];
-    [b'`', b'~']
+    b"`~"
         .iter()
         .any(|&mark| rest.len() > 2 && rest[..3].iter().all(|&u| u == u16::from(mark)))
 }

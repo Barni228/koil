@@ -1145,9 +1145,8 @@ fn pattern_matches(pattern: &str, line: &[u16]) -> Vec<Range<usize>> {
     let line = QString::from(&String::from_utf16_lossy(line));
     let pattern = QString::from(pattern);
     let found = ffi::regex_matches(&line, &pattern, &QString::default(), 0, i32::MAX, i32::MAX);
-    let numbers: Vec<i32> = (found.as_slice().chunks_exact(4))
-        .map(|n| i32::from_ne_bytes([n[0], n[1], n[2], n[3]]))
-        .collect();
+    let (numbers, _) = found.as_slice().as_chunks::<4>();
+    let numbers: Vec<i32> = numbers.iter().map(|&n| i32::from_ne_bytes(n)).collect();
     // How many numbers each match takes, then its start, its end and its
     // groups'.
     let Some((&width, matches)) = numbers.split_first() else {
