@@ -6,7 +6,8 @@
   shows it (a `CodeLabel`), a list under it if it has one, on the
   editor's background in the editor's font, and the choices as buttons
   (`TextButton`s with `keys`: `Yes` `y`, `No` `n`, `Cancel` `c`, and the
-  button apart, `extra`, with its key). Yes and No are named by what they
+  button apart, `extra`, with its key, and a `tip` where its name says too
+  little: `:skips`' Save). Yes and No are named by what they
   do (`ask`'s `yes` and `no`: Apply, Undo, Discard, Save and Don't Save,
   Reload and Keep Mine; a conflict's come with it, `Question`'s `yes` and
   `no` in listing.rs, like Delete and Keep), with the same keys, so a new

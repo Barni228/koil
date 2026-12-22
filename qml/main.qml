@@ -1296,7 +1296,7 @@ ApplicationWindow {
     // :skips: lists the names that finding could skip in the dir it looks in
     // now, besides those it does, as the Settings window does (its
     // showSkips), to skip those picked until Koil quits, as :set findskip+=
-    // does, or with Save, always.
+    // does, or with Save, to keep them in Settings.
     function listSkips() {
         const dir = findDir(), r = JSON.parse(koil.skips(dir, vim.findSkip));
         if (r.message) {
@@ -1316,13 +1316,14 @@ ApplicationWindow {
             // After that, which uses the saved ones alone.
             vim.findSkip = used;
             const what = picked.length === 1 ? "“" + names + "”" : picked.length + " names";
-            vim.showMessage(saves ? "Finding always skips " + what + " now (Find skips in Settings)"
+            vim.showMessage(saves ? "Added " + what + " to Find skips in Settings"
                 : "Finding skips " + what + " until Koil quits. " + Txt.key(":set findskip&") + " goes back to those saved.");
         };
-        confirmDialog.ask("Which names should finding skip until Koil quits? Save skips them always. In “" + dir
+        confirmDialog.ask("Which names should finding skip until Koil quits? Save keeps them in Settings. In “" + dir
             + "” it goes through " + count(r.items) + " files and folders.",
             Txt.skipLines(r.names, count, theme.directory), picked => skip(picked, false), null, null,
-            { yes: "Skip", cancel: true, showRow: true, extra: { label: "Save", key: Qt.Key_S, action: picked => skip(picked, true) } });
+            { yes: "Skip", cancel: true, showRow: true, extra: { label: "Save", key: Qt.Key_S,
+                tip: "Add the picked names to Find skips in Settings", action: picked => skip(picked, true) } });
     }
 
     // The name of the dir at `path`, as the find label has it: its last

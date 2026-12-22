@@ -8980,6 +8980,37 @@ TestCase {
         verify(!confirm.opened);
     }
 
+    // The button apart can have a tip, which shows while the pointer is on
+    // it, also while it's off as nothing is picked.
+    function test_confirmExtraTip() {
+        const ask = tip => {
+            confirm.ask("Skip?", ["A", "B"].map(text => ({ text: text, picked: false })), () => {}, null, null,
+                { cancel: true, showRow: true, extra: { label: "Save", key: Qt.Key_S, action: () => {}, tip: tip } });
+            tryCompare(confirm, "opened", true);
+        };
+        ask("In Settings");
+        const button = findChild(confirm.contentItem, "choice-extra"), tip = findChild(button.parent, "extraTip");
+        waitForRendering(button);
+        verify(!button.enabled);
+        verify(!tip.visible);
+        mouseMove(button);
+        tryCompare(tip, "visible", true);
+        compare(tip.text, "In Settings");
+        mouseMove(button, -40, -40);
+        tryCompare(tip, "visible", false);
+        // On, it's still the button that's clicked.
+        keyClick(Qt.Key_Space);
+        verify(button.enabled);
+        mouseMove(button);
+        tryCompare(tip, "visible", true);
+        mouseClick(button);
+        verify(!confirm.opened);
+        // Without one, none shows.
+        ask(undefined);
+        compare(tip.text, "");
+        confirm.close();
+    }
+
     // Where Yes takes the current row, the boxes show only once one is
     // picked, as empty ones read as if Enter took the picked ones; until
     // then the rows Enter takes are marked. The button apart takes the

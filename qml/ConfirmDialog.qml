@@ -260,10 +260,11 @@ ModalBox {
     // list starts with by the kind of change it stands for (see
     // `keywords`), if it's one of them; `showRow`, to highlight the current
     // line to pick from at once; `extra`, a button apart from the
-    // choices, `{ label, key, action }`, which `key` (a letter's, like
+    // choices, `{ label, key, action, tip }`, which `key` (a letter's, like
     // Qt.Key_D, shown on it) clicks too, and whose action runs as an
     // answer's would, with the picked lines; with lines to pick from, it's
-    // off while none are;
+    // off while none are; `tip`, if any, shows while the pointer is on it,
+    // also while it's off;
     // `cancel`, to name No Cancel when it has nothing to do (a list to pick
     // from, where No would read as leaving them out); `yes` and `no`, what
     // Yes and No are named, by what they do ("Apply", "Don't Save"), with
@@ -1110,9 +1111,32 @@ ModalBox {
                     visible: dialog.picks.items.length > 0 && !dialog.picks.single
                     modelData: ({ label: dialog.picks.allPicked ? qsTr("Select None") : qsTr("Select All"), keys: "a", answer: "all" })
                 }
-                Choice {
+                // In an item of its own, which the pointer is on while the
+                // button is off too, as a control that's off isn't told.
+                Item {
+                    id: extraItem
+
                     visible: dialog.extra !== null
-                    modelData: ({ label: dialog.extra?.label ?? "", keys: dialog.extraKeys, answer: "extra" })
+                    implicitWidth: extraButton.implicitWidth
+                    implicitHeight: extraButton.implicitHeight
+
+                    HoverHandler {
+                        id: extraHover
+                    }
+                    Choice {
+                        id: extraButton
+
+                        anchors.fill: parent
+                        modelData: ({ label: dialog.extra?.label ?? "", keys: dialog.extraKeys, answer: "extra" })
+                    }
+                    Tip {
+                        objectName: "extraTip"
+                        theme: dialog.theme
+                        visible: extraHover.hovered && text !== ""
+                        text: dialog.extra?.tip ?? ""
+                        x: Math.round((extraItem.width - width) / 2)
+                        y: extraItem.height + 6 * dialog.zoom
+                    }
                 }
 
                 // How many are picked, once any is where the boxes start

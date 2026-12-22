@@ -1112,8 +1112,9 @@ function sections(help) {
                     + "you look for them."],
                 ["`:skips`", "List the names worth leaving out in the dir it looks in, to pick from: those git "
                     + "ignores, and those several folders have, by how much is in them. `y` leaves the picked ones "
-                    + "out until Koil quits (`:set findskip&` goes back to those saved), and `s` always. The "
-                    + "button in Settings lists those of your home folder, to leave out always. `gsi` sorts the listing by how much is in each folder."],
+                    + "out until Koil quits (`:set findskip&` goes back to those saved), and `s` adds them to those "
+                    + "in Settings, whose button lists the ones of your home folder. `gsi` sorts the listing by how "
+                    + "much is in each folder."],
                 ["`\"my file\"`", "Quotes keep a space in a word, and make `-`, `*` and `/` plain (`\"-x\"`)."],
                 ["`/bob`  `.env`", "A name that starts with `bob`; a hidden one, also while `g.` doesn't show them."],
                 ["highlights", "What the words are in each name is underlined, as a list's search shows what "

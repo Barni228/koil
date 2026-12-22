@@ -304,11 +304,12 @@
       `:set` is to Settings: a find is slow in one dir, where some names are
       worth skipping only for now, and everything in the Settings window
       is saved. So its Skip adds to the names in use (`vim.findSkip`), and it
-      leaves out those, not the saved ones. The button apart, Save, adds to
-      both, each to its own, as `changeSetting` alone would have the saved
-      ones take the place of those skipped for now. The user waits for it
-      (`Koil.skips`, `in_work`), until Esc, as a list that came up later
-      would take the keys typed meanwhile. What's found then, listed or as
+      leaves out those, not the saved ones. The button apart, Save (to
+      Settings, as the question and its tip say), adds to both, each to its
+      own, as `changeSetting` alone would have the saved ones take the place
+      of those skipped for now. The user waits for it (`Koil.skips`,
+      `in_work`), until Esc, as a list that came up later would take the
+      keys typed meanwhile. What's found then, listed or as
       it's typed, is found again without them (`onFindSkipChanged`).
       It has no Space key: it's rare, and a shortcut can run it.
     - `:set findskip+=` and `-=` add names and take them out, as vim's do in
