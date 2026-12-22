@@ -24,7 +24,9 @@
   black in its rich text. The Repeater deletes old texts some time after
   `shownSections` changes, so a text takes marks only if search went
   through its text (an old one has a new one's key). It must keep the keys
-  while it's open, or it stays open with no key reaching it to close it:
+  while it's open, or it stays open with no key reaching it to close it
+  (it did when it was closed by a click while a search was typed, and
+  opened again, so `clearSearch` gives them back from the hidden field):
   Find, Replace and Find Next/Previous go to its search (`root.find`,
   `root.findNext`), the menu's items that open, save or edit something
   are off while it or a question is open (`boxOpen`), syncing waits (it

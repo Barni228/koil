@@ -8196,6 +8196,24 @@ TestCase {
         tryCompare(help, "opened", false);
     }
 
+    // Closed while a search is typed (by a click outside it), it has the
+    // keys when it opens again, not the field, which is hidden then.
+    function test_helpClosedSearching() {
+        help.show("");
+        tryCompare(help, "opened", true);
+        keys("/ab");
+        compare(help.searchKind, "/");
+        help.close();
+        tryCompare(help, "opened", false);
+        help.show("");
+        tryCompare(help, "opened", true);
+        compare(help.searchKind, "");
+        keys("j");
+        compare(help.current, 1);
+        keys("<Esc>");
+        tryCompare(help, "opened", false);
+    }
+
     // A title too long for its rows (a shell command on many paths) loses
     // its middle, so the text under it still has room; a short one doesn't.
     function test_helpLongHeading() {

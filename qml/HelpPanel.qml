@@ -902,6 +902,9 @@ ModalBox {
         matchIndex = -1;
         searchMessage = "";
         searchFailed = false;
+        // The search's field kept them if the help was closed (by a click
+        // outside it) while one was typed, and then no key did anything.
+        scroller.focus = true;
     }
 
     // How tall it may be, and the room between the output's frame and its
