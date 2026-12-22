@@ -185,7 +185,10 @@ TestCase {
         ];
         app.ran = [];
         app.showOwnShortcuts = false;
+        app.web = false;
         doc.files = {};
+        doc.downloaded = [];
+        doc.picked = "";
         win.removed = [];
         win.open();
         tryVerify(hasKeys);
@@ -193,6 +196,13 @@ TestCase {
     }
 
     function cleanup() {
+        drop.close();
+        // Its window is done closing only once the events are gone
+        // through, and it gives the keys to the window it was in (this
+        // TestCase's) then: after the next test opened `win`, without this,
+        // whose keys went nowhere (offscreen, where nothing else is slow
+        // enough to hide it). It has to be done before `win` closes too.
+        wait(0);
         win.close();
     }
 
@@ -658,13 +668,6 @@ TestCase {
         tryVerify(() => drop.view.itemAtIndex(1) !== null);
         const row = drop.view.itemAtIndex(1) as DropOption;
         compare(row.text, "b");
-        drop.close();
-        // Its window is done closing only once the events are gone
-        // through, and it gives the keys to the window it was in (this
-        // TestCase's) then: after the next test opened `win`, without this,
-        // whose keys went nowhere (offscreen, where nothing else is slow
-        // enough to hide it).
-        wait(0);
     }
 
     // Export asks which to export, all picked at first: Space picks the

@@ -117,7 +117,14 @@ A line a file; `docs/layout.md` says what each has, by function.
   for what it needs (`tryVerify`, `waitForRendering` before a key that
   goes by what's in view, `wait(0)` after closing a popup with a window of
   its own, which gives the keys to the window it was in) and scroll to
-  what it clicks, as a click reaches only what shows. Windows' offscreen
+  what it clicks, as a click reaches only what shows. A test must pass
+  alone and in any order, also after one that failed halfway:
+  tst_vim.qml's `cleanup` puts back all of vim's properties, so a new one
+  needs nothing, but what a test sets elsewhere (the find bar, a popup, a
+  stand-in) goes there too, and a signal is connected with `listen`. Nor
+  may it need the machine to be fast: its vim's `chunkTime` and
+  `flashTime` are 10 s, so a macro is done with its last key (a test of
+  the chunks sets its own). Windows' offscreen
   has no fonts at all (`Qt.fontFamilies()` is empty: every character is
   a box as wide as the font's size), so a test that measures text in a
   view too narrow for that skips there (tst_vim.qml's `needFonts`), and

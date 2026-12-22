@@ -354,7 +354,16 @@ TestCase {
 
         editor: editor
         clipboard: clipboard
+        // Longer than any test takes, on a slow machine too: a macro or a
+        // :g is done with the key that runs it, and what was yanked still
+        // shows when the test looks. The tests of the chunks and of the
+        // flash's end set their own.
+        chunkTime: 10000
+        flashTime: 10000
     }
+
+    // The app's, for the tests of runs that take it many chunks.
+    readonly property int appChunkTime: 50
 
     // The saved settings :settings changes (see test_settingsCommand), as
     // main.qml's: `saved` holds them, and vim's are used at once.
@@ -538,6 +547,13 @@ TestCase {
         theme: theme
     }
 
+    // Another, for a test that sets what it can't put back.
+    Component {
+        id: confirmComponent
+
+        ConfirmDialog {}
+    }
+
     // The preview pane, at the window's right edge, as main.qml puts it,
     // showing nothing.
     Component {
@@ -678,60 +694,86 @@ TestCase {
         }
     }
 
-    property int defaultChunkTime
-    property real defaultCharWidth
-    property real defaultLineHeight
-    property int defaultSideScrollOff
-    property int defaultPreviewMargin
+    // What vim starts with, as JSON by its name: its state and its settings.
+    property var vimStart: ({})
 
     function initTestCase() {
-        defaultChunkTime = vim.chunkTime;
-        defaultPreviewMargin = vim.previewMargin;
-        defaultCharWidth = vim.charWidth;
-        defaultLineHeight = vim.lineHeight;
-        defaultSideScrollOff = vim.sideScrollOff;
+        const start = {};
+        for (const name in vim) {
+            const value = vim[name];
+            if (typeof value !== "function" && !(value instanceof QtObject))
+                start[name] = JSON.stringify(value);
+        }
+        vimStart = start;
     }
 
-    // Back to the editor, after a test that switched buffers.
+    // Puts back what vim started with, all of it or only `names`.
+    function restoreVim(names) {
+        for (const name of names || Object.keys(vimStart)) {
+            const value = vim[name];
+            if (!(value instanceof QtObject) && JSON.stringify(value) === vimStart[name])
+                continue;
+            try {
+                vim[name] = JSON.parse(vimStart[name]);
+            } catch (e) {
+                // It's read-only: it follows from the others.
+            }
+        }
+    }
+
+    // Connects `f` to `signal`, until stopListening or the test's end.
+    property var listening: []
+    function listen(signal, f) {
+        signal.connect(f);
+        listening = listening.concat([{ signal: signal, f: f }]);
+    }
+    function stopListening() {
+        for (const l of listening)
+            l.signal.disconnect(l.f);
+        listening = [];
+    }
+
+    // Each test starts with what the first did, whichever ran before it and
+    // wherever they failed. Otherwise a test can pass only after another,
+    // and fail when it's run alone (as scripts/qml-tests.sh runs one that
+    // failed), and one that fails fails those after it (vim left locked
+    // failed 150). So what a test sets here needn't be put back by it, but
+    // what isn't vim's has to be here.
     function cleanup() {
+        stopListening();
+        confirm.afterAction = null;
+        confirm.close();
+        confirm.helpDelay = 300;
+        help.close();
+        tryVerify(() => !confirm.visible && !help.visible);
+        help.system = null;
+        help.lastPattern = "";
+        help.searchHistory = [];
         if (vim.running)
             vim.stopRun();
-        vim.chunkTime = defaultChunkTime;
-        vim.charWidth = defaultCharWidth;
-        vim.lineHeight = defaultLineHeight;
-        vim.sideScrollOff = defaultSideScrollOff;
-        vim.previewMargin = defaultPreviewMargin;
+        if (findBar.active)
+            findBar.close();
+        findBar.query = "";
+        findBar.replacement = "";
+        findBar.replaceShown = false;
+        findBar.matchCase = false;
+        findBar.wholeWord = false;
+        findBar.useRegex = true;
         if (vim.editor !== editor)
             switchTo(editor, null);
-        vim.commandWindow = "";
+        editor.text = "";
+        vim.reset([]);
+        vim.yankTimer.stop();
+        restoreVim();
+        vim.clipboard = clipboard;
         findShortcut.enabled = false;
-        vim.flickable = null;
-        vim.wrap = false;
         (wrapView.contentItem as Flickable).contentY = 0;
         (wrapView.contentItem as Flickable).bottomMargin = 0;
         narrow.height = 30;
         (narrow.contentItem as Flickable).bottomMargin = 0;
         (narrow.contentItem as Flickable).rightMargin = 0;
-        vim.regexEngine = null;
-        vim.singleLine = false;
-        vim.tabIsKey = false;
-        vim.finds = false;
-        vim.linePrefixes = false;
-        vim.bangEntries = "";
-        vim.fileName = "";
-        vim.autoPairs = true;
-        vim.autoIndent = true;
-        vim.readOnly = false;
-        vim.scratchpad = false;
-        vim.nextMisspelled = null;
-        vim.commandKeys = {};
-        vim.visualCommandKeys = {};
-        vim.ownKeys = [];
-        vim.keyFilter = null;
-        vim.shortcuts = [];
-        vim.completer = null;
-        vim.wordSources = null;
-        vim.lineHistory = null;
+        statusLine.width = 300;
+        theme.readPalette();
     }
 
     // Makes vim edit `to` (the editor, `other` or `narrowText`, scrolled by
@@ -1073,14 +1115,14 @@ TestCase {
 
     // A macro that runs itself last (until j fails) doesn't stack up, and
     // one that runs itself more than that fails, once it ran a thousand
-    // times, in chunks (see Batches and runs), more than one if the
-    // machine is slow.
+    // times, in chunks (see Batches and runs).
     function test_recursiveMacro() {
         load("1\n1\n1");
         keys("qa<C-a>j@aq@a");
         compare(render(), "2\n2\n2");
         compare(vim.running, null);
         load("1");
+        vim.chunkTime = appChunkTime;
         keys("qa@a<C-a>q@a");
         tryCompare(vim, "running", null);
         compare(vim.message, "E223: recursive mapping");
@@ -1187,9 +1229,7 @@ TestCase {
         keys("<C-r>");
         compare(render(), "d");
         // So does @: with a count (here at once, in one chunk).
-        vim.chunkTime = defaultChunkTime;
-        vim.charWidth = defaultCharWidth;
-        vim.sideScrollOff = defaultSideScrollOff;
+        restoreVim(["chunkTime", "charWidth", "sideScrollOff"]);
         load("x");
         const size = vim.fontSize;
         keys(":set fs+=1<CR>3@:");
@@ -1435,9 +1475,8 @@ TestCase {
         vim.registers.a = { text: "x-", linewise: false, hidden: [] };
         let seen = "";
         const f = () => seen = editor.text;
-        vim.keyCommand.connect(f);
+        listen(vim.keyCommand, f);
         keys("@a");
-        vim.keyCommand.disconnect(f);
         compare(seen, "bc");
     }
 
@@ -2626,6 +2665,7 @@ TestCase {
             lines.push("a" + i);
         const text = lines.join("\n");
         load(text);
+        vim.chunkTime = appChunkTime;
         keys(":%norm Ax<CR>");
         tryCompare(vim, "running", null, 60000);
         compare(editor.text, lines.map(l => l + "x").join("\n"));
@@ -2663,6 +2703,7 @@ TestCase {
         loadListing(spec.join("\n"));
         const all = shown(s => s).join("\n");
         compare(render(), all);
+        vim.chunkTime = appChunkTime;
         const each = (ks, want) => {
             keys(ks);
             tryCompare(vim, "running", null, 60000);
@@ -3518,7 +3559,7 @@ TestCase {
     function test_macroWaits() {
         load("a\nb\nc\nd");
         const wait = () => vim.waiting = "Running";
-        vim.shellRequested.connect(wait);
+        listen(vim.shellRequested, wait);
         keys("qq:!x<CR>");
         vim.endWait(false);
         keys("jxq");
@@ -3535,7 +3576,6 @@ TestCase {
         verify(!vim.running);
         compare(editor.text, "a\n\n\nd");
         compare(vim.message, "Interrupted");
-        vim.shellRequested.disconnect(wait);
     }
 
     // What a command shows as vim's wait ends (:_!'s output, in the
@@ -3549,7 +3589,7 @@ TestCase {
             vim.reset([]);
             vim.replaceWhole("p\nq\nr");
         };
-        vim.shellRequested.connect(wait);
+        listen(vim.shellRequested, wait);
         keys("qq:_!x<CR>");
         vim.endWait(false, shown);
         keys("jxq");
@@ -3560,7 +3600,6 @@ TestCase {
         verify(!vim.running);
         compare(editor.text, "p\n\nr");
         verify(vim.message !== "Interrupted");
-        vim.shellRequested.disconnect(wait);
     }
 
     // Cmd+V in the command line types the clipboard's text at its cursor,
@@ -5284,23 +5323,23 @@ TestCase {
     // Shortcuts and macros that run only each other fail, as vim's
     // recursive mappings do, but one that runs a command and then itself
     // goes on until a command fails. Each runs a thousand times first, in
-    // chunks (see Batches and runs), more than one if the machine is busy.
+    // chunks (see Batches and runs).
     function test_recursiveShortcuts() {
         load("1\n1\n1");
         vim.shortcuts = [
             { keys: "s", macro: "ys", label: "s", normal: true, visual: false },
             { keys: "ys", macro: "s", label: "ys", normal: true, visual: false }
         ];
+        vim.chunkTime = appChunkTime;
         keys("s");
         tryCompare(vim, "running", null);
         compare(vim.message, "E223: recursive mapping");
-        compare(vim.running, null);
         compare(vim.typeahead.length, 0);
         compare(editor.text, "1\n1\n1");
         vim.shortcuts = [{ keys: " n", macro: "<C-a>j n", label: "Space n", normal: true, visual: false }];
         keys(" n");
+        tryCompare(vim, "running", null);
         compare(editor.text, "2\n2\n2");
-        compare(vim.running, null);
         compare(vim.message, "");
         // a macro that only runs itself, and one a shortcut runs that runs
         // the shortcut
@@ -6178,10 +6217,10 @@ TestCase {
             if (name === "find")
                 vim.typeAtEnd();
         };
-        vim.keyCommand.connect(type);
+        listen(vim.keyCommand, type);
         vim.setRegister("a", " fxy<Tab>", false);
         keys("@a");
-        vim.keyCommand.disconnect(type);
+        stopListening();
         compare([other.text, vim.mode], ["abxy", "normal"]);
         keys(".");
         compare(other.text, "abx");
@@ -6693,7 +6732,7 @@ TestCase {
         load("one\ntwo\tx");
         let shown = null;
         const show = names => shown = names;
-        vim.registersRequested.connect(show);
+        listen(vim.registersRequested, show);
         vim.lastInsert = "";
         vim.lastSearch = null;
         vim.history = { ":": [], "/": [], "<": [] };
@@ -6709,7 +6748,6 @@ TestCase {
         keys(":di z<CR>");
         compare(shown, null);
         compare(vim.message, "Nothing in those registers");
-        vim.registersRequested.disconnect(show);
         // The clipboard is listed once, as "+, also asked for as "*.
         const clipboard = vim.clipboard;
         vim.clipboard = { clipboardData: () => "", clipboardText: () => "clip" };
@@ -7395,7 +7433,9 @@ TestCase {
         load("one two\nthree\nfour");
         keys("yy");
         compare(yanked(), JSON.stringify([{ start: 0, end: 8 }]));
+        vim.flashTime = 1;
         tryCompare(vim, "yanked", null);
+        restoreVim(["flashTime"]);
         keys("wyiw");
         compare(yanked(), JSON.stringify([{ start: 4, end: 7 }]));
         keys("x");
@@ -7428,7 +7468,7 @@ TestCase {
     function test_yankFlashMacro() {
         load("a\nb");
         keys("qayyq");
-        tryCompare(vim, "yanked", null);
+        vim.yanked = null;
         keys("@a");
         compare(vim.yanked, null);
         vim.shortcuts = [{ keys: " y", macro: "yy", label: "Space y", normal: true, visual: false }];
@@ -8246,12 +8286,13 @@ TestCase {
             Object.assign({ reset: false, drop: 0, kept: kept, lines: lines, colors: [], cut: 0 }, more);
         let stops = 0, scratches = 0;
         const stop = () => stops++, scratch = () => scratches++;
-        help.stopRequested.connect(stop);
-        help.scratchRequested.connect(scratch);
+        listen(help.stopRequested, stop);
+        listen(help.scratchRequested, scratch);
         help.showRunning(":!make", Date.now());
         tryCompare(help, "opened", true);
         verify(help.running);
-        compare(help.outputStatus, "Running");
+        // For how long too, once it's a second.
+        verify(/^Running( · \d+s)?$/.test(help.outputStatus), help.outputStatus);
         // the lines after those that stay take the place of the others: the
         // line being written
         help.addOutput(out(0, ["one", "two", "10%"]));
@@ -8299,7 +8340,6 @@ TestCase {
         keys("<Esc>");
         tryCompare(help, "opened", false);
         compare(stops, 2);
-        help.stopRequested.disconnect(stop);
 
         // One that's done, with how it ended, whose output _ asks to put
         // in the scratchpad (see main.qml's outputToScratch).
@@ -8322,7 +8362,6 @@ TestCase {
         verify(!help.output);
         keys("_");
         compare(scratches, 1);
-        help.scratchRequested.disconnect(scratch);
         keys("<Esc>");
         tryCompare(help, "opened", false);
         help.lastPattern = "";
@@ -9145,6 +9184,8 @@ TestCase {
     // scrolls with them instead.
     function test_confirmPages() {
         const ctrl = isMac ? Qt.MetaModifier : Qt.ControlModifier;
+        // One of its own, as setting its pageRows is for good.
+        const confirm = createTemporaryObject(confirmComponent, tc, { theme: theme });
         const lines = [];
         for (let i = 0; i < 400; i++)
             lines.push({ text: "MOVE a" + i + " -> b" + i, needs: [] });
@@ -10045,6 +10086,8 @@ TestCase {
     // first), and the question stays open; a list of text has neither.
     function test_confirmHelp() {
         helpRequests.clear();
+        // Longer than a slow machine takes to let the key go.
+        confirm.helpDelay = 10000;
         confirm.ask("Apply?", [{ text: "MOVE a -> b", needs: [] }, { text: "TRASH c", needs: [] }], () => {});
         tryCompare(confirm, "opened", true);
         compare(confirm.helpTopic, "pick");
@@ -10057,6 +10100,7 @@ TestCase {
         tryCompare(helpRequests, "count", 1);
         compare(helpRequests.signalArguments[0][0], "pick");
         // Held, it's asked for a moment later.
+        confirm.helpDelay = 1;
         keyPress(Qt.Key_Question, Qt.ShiftModifier);
         tryCompare(helpRequests, "count", 2);
         keyRelease(Qt.Key_Question, Qt.ShiftModifier);
@@ -10069,7 +10113,7 @@ TestCase {
         // Not while its search is typed, which takes the key.
         keyClick(Qt.Key_Slash);
         keyClick(Qt.Key_Question, Qt.ShiftModifier);
-        wait(350);
+        wait(50);
         compare(helpRequests.count, 3);
         compare(confirm.picks.filter, "?");
         keyClick(Qt.Key_Escape);
@@ -10078,7 +10122,7 @@ TestCase {
         tryCompare(confirm, "opened", true);
         verify(!button.visible);
         keyClick(Qt.Key_Question, Qt.ShiftModifier);
-        wait(350);
+        wait(50);
         compare(helpRequests.count, 3);
         verify(confirm.opened);
         confirm.answer("cancel");

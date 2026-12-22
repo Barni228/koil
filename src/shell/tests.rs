@@ -819,10 +819,14 @@ mod running {
         // what it writes is told as it comes: a progress bar as \r wrote it
         // last, and in the end all of it, as `output` has it
         let temp = tempfile::tempdir().unwrap();
+        // it goes on once its last line was told, which makes a file named
+        // like it, as a busy machine may take longer than any sleep here to
+        // tell it (or after ten seconds at least, so that it ends anyway)
         let request = |input: Option<&str>| Request {
             shell: "/bin/sh".into(),
             command:
-                r"printf 'one\nhalf\r'; sleep 0.4; printf 'most\r'; sleep 0.4; printf '\ndone\n\n'"
+                r"told() { n=0; until [ -e $1 ] || [ $n = 1000 ]; do sleep 0.01; n=$((n+1)); done; }
+                printf 'one\nhalf\r'; told half; printf 'most\r'; told most; printf '\ndone\n\n'"
                     .into(),
             cwd: temp.path().into(),
             input: input.map(String::from),
@@ -835,6 +839,9 @@ mod running {
         let ran = started.finish(&running, |output| {
             apply(&mut shown, &output);
             last.push(shown.last().cloned().unwrap_or_default());
+            if let Some(line @ ("half" | "most")) = last.last().map(String::as_str) {
+                std::fs::write(temp.path().join(line), "").unwrap();
+            }
             told.push(output);
         });
         // the shell's printf writes a line at a time, and a read may get

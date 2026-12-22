@@ -96,9 +96,10 @@ const SMALL: usize = 100;
 /// How long `want` waits for the dirs it starts counting, so small ones are
 /// known at once, at most, and with none counted for `QUIET`: the others
 /// take long. The counting is on other threads, so a disk that doesn't
-/// answer never keeps Koil waiting longer.
-const WAIT: Duration = Duration::from_millis(40);
-const QUIET: Duration = Duration::from_millis(8);
+/// answer never keeps Koil waiting longer. The tests wait for as long as it
+/// takes, as those threads may not even start in that time on a busy machine.
+const WAIT: Duration = Duration::from_millis(if cfg!(test) { 10_000 } else { 40 });
+const QUIET: Duration = Duration::from_millis(if cfg!(test) { 10_000 } else { 8 });
 
 /// More dirs to watch in one dir than this, and that one is watched
 /// instead: notify goes through every dir watched for each change on macOS.

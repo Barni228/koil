@@ -213,9 +213,10 @@ ModalBox {
     readonly property string helpTopic: picks.items.length ? "pick" : ""
     signal helpRequested(string topic)
 
-    // Asks for the help: after `?`, once the key is up, or a moment later,
-    // as a window opened while it's down gets its release (see main.qml's
-    // openShortcuts).
+    // Asks for the help: after `?`, once the key is up, or a moment later
+    // (`helpDelay` ms), as a window opened while it's down gets its release
+    // (see main.qml's openShortcuts).
+    property int helpDelay: 300
     function askHelp(afterKey) {
         if (!helpTopic)
             return;
@@ -230,7 +231,7 @@ ModalBox {
     Timer {
         id: helpAfterKey
 
-        interval: 300
+        interval: dialog.helpDelay
         onTriggered: {
             if (dialog.opened)
                 dialog.askHelp(false);
