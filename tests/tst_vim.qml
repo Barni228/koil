@@ -3862,11 +3862,11 @@ TestCase {
     // press on them; one that changes as it comes keeps to its row.
     function test_messageRows() {
         load("one\ntwo");
-        const long = "Can't open `" + "a/long path/".repeat(20) + "`: Permission denied";
+        const tooLong = "Can't open `" + "a/long path/".repeat(20) + "`: Permission denied";
         vim.showError("Can't");
         compare(statusLine.messageRows, 1);
         const h = statusLine.rowHeight;
-        vim.showError(long);
+        vim.showError(tooLong);
         verify(statusLine.messageRows > 1, statusLine.messageRows);
         // the status line stays a row high
         compare(statusLine.rowHeight, h);
@@ -3881,24 +3881,24 @@ TestCase {
         compare(statusLine.messageRows, 0);
         keys("<Esc>");
         compare(vim.message, "");
-        vim.showMessage(long);
+        vim.showMessage(tooLong);
         compare(statusLine.messageRows, n);
-        vim.showMessage(long, true);
+        vim.showMessage(tooLong, true);
         compare(statusLine.messageRows, 0);
         // another message takes its place as it does any other
-        vim.showMessage(long);
+        vim.showMessage(tooLong);
         compare(statusLine.messageRows, n);
         keys("<Esc>");
         // in insert and visual mode, which keep it, a key folds it, and
         // another message is whole again
         for (const mode of ["i", "v"]) {
             keys(mode);
-            vim.showError(long);
+            vim.showError(tooLong);
             compare(statusLine.messageRows, n);
             keys(mode === "i" ? "x" : "l");
-            compare(vim.message, long);
+            compare(vim.message, tooLong);
             compare(statusLine.messageRows, 0);
-            vim.showMessage(long);
+            vim.showMessage(tooLong);
             compare(statusLine.messageRows, n);
             keys("<Esc>");
         }
@@ -4042,8 +4042,9 @@ TestCase {
     // The mouse selects in the message, for Copy, until the editor's cursor
     // moves; a click only drops what's selected.
     function test_messageMouse() {
+        needFonts();
         load("one\ntwo");
-        const long = "Can't open `" + "a/long path/".repeat(20) + "`: Permission denied";
+        const tooLong = "Can't open `" + "a/long path/".repeat(20) + "`: Permission denied";
         // One that shows, as the TestCase, and so what's in it, doesn't.
         const bar = createTemporaryObject(statusLineComponent, tc.Window.contentItem,
             { y: 250, width: 300, vim: vim, theme: theme });
@@ -4078,7 +4079,7 @@ TestCase {
         vim.setCursor(0);
         // on the rows over the editor, also by a double click, which takes
         // a word
-        vim.showError(long);
+        vim.showError(tooLong);
         const n = bar.messageRows;
         verify(n > 1, n);
         drag(1, 60, y - 1.5 * h);
@@ -4092,7 +4093,7 @@ TestCase {
         mouseClick(bar, 20, y - 2 * h);
         mouseClick(bar, bar.width - 4, y - 1.5 * h);
         compare(bar.messageRows, n);
-        compare(vim.message, long);
+        compare(vim.message, tooLong);
         keys("<Esc>");
         compare(bar.messageRows, 0);
     }
@@ -8497,8 +8498,9 @@ TestCase {
         // From a list (About), the help takes its place.
         help.showPlain("About", { title: "", intro: "`:h` shows the help.", rows: [] });
         verify(!help.folds);
-        tryVerify(() => (link = helpLinks(help.contentItem).find(l => l.topic === "")) !== undefined);
+        // Found once it's laid out, which makes the links anew.
         waitForRendering(help.contentItem);
+        tryVerify(() => (link = helpLinks(help.contentItem).find(l => l.topic === "")) !== undefined);
         mouseClick(link);
         verify(help.folds);
         compare(unfolded(), []);
@@ -8519,8 +8521,8 @@ TestCase {
         helpRequests.clear();
         confirm.ask("Apply them (see `:h pick`)?", [{ text: "MOVE a -> b", needs: [] }], () => {});
         tryCompare(confirm, "opened", true);
-        tryVerify(() => (link = helpLinks(confirm.contentItem).find(l => l.topic === "pick")) !== undefined);
         waitForRendering(confirm.contentItem);
+        tryVerify(() => (link = helpLinks(confirm.contentItem).find(l => l.topic === "pick")) !== undefined);
         mouseClick(link);
         compare(helpRequests.count, 1);
         compare(helpRequests.signalArguments[0][0], "pick");

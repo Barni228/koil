@@ -986,8 +986,12 @@ TestCase {
         return null;
     }
 
-    // Presses the list's row `from`, and moves the pointer by `rows` rows.
+    // Presses the list's row `from`, scrolled to if it's out of view (the
+    // list is short where the hint under it wraps, as without fonts), and
+    // moves the pointer by `rows` rows.
     function dragRow(list, from, rows) {
+        list.positionViewAtIndex(from, ListView.Contain);
+        tryVerify(() => list.itemAtIndex(from) !== null);
         const y = list.itemAtIndex(from).y - list.contentY + list.rowHeight / 2;
         mousePress(list, 60, y);
         for (let i = 1; i <= 10; i++)
