@@ -25,6 +25,7 @@ mod remote;
 mod save;
 mod shell;
 mod sizes;
+mod skips;
 mod spell;
 mod syntax;
 mod system;

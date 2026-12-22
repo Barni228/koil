@@ -67,6 +67,10 @@
   on a thread of its own once words are about to be typed (`prepare`), and
   kept, which finding them as they're typed waits for (`get`; see
   Finding). Its tests (`src/index/tests.rs`) use a temp dir.
+- `src/skips.rs`: `skips`, the names that finding could leave out, with
+  how much is in their folders, which the Settings window lists (see
+  Skipping in Finding). Its tests (`src/skips/tests.rs`) are of `suggest`,
+  which takes the dirs as koil-core gives them, and one of a temp dir.
 - `src/cloud.rs`: what iCloud, Google Drive or OneDrive keeps online
   only, which reading would download: telling it (`not_downloaded`), and
   having a thread never do it (`never_download`; see Preview).
@@ -120,7 +124,8 @@
   `sort` and `sortReverse` (and `findSort`, `findSortReverse` and
   `findSkip`) are properties, bound to vim's `:set` options. It finds what
   words being typed find (`find`, `found`, `stopFind`, `findRegex`; see
-  Finding).
+  Finding), and the names that could skip (`findSkips`, `skipsFound`,
+  `stopSkips`).
   It also watches the disk (`watch`, `changedOnDisk`; see Changes on disk),
   counts dirs' sizes (`sizes`, `dirSizes`; see Sorting), applies and
   reads the disk on a thread of its own (`waiting`, `with_koil`,

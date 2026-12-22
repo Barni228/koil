@@ -45,7 +45,8 @@ A line a file; `docs/layout.md` says what each has, by function.
 - `src/listing.rs`: the listing as text, without Qt; most of Koil's logic.
 - `src/history.rs` (undo history's file), `recent.rs` (the recent
   folders' file), `info.rs` (`K`), `shell.rs`,
-  `sizes.rs` (dirs' sizes, on threads), `index.rs` (the walk words
+  `sizes.rs` (dirs' sizes, on threads), `skips.rs` (the names finding
+  could leave out), `index.rs` (the walk words
   are found in as they're typed), `cloud.rs` (what isn't
   downloaded, which mustn't be read), `syntax.rs`, `spell.rs`
   (spell checking), `link.rs`,

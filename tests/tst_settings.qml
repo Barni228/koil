@@ -7,7 +7,8 @@ import QtTest
 
 import "../qml"
 
-// The Settings window's Restore Defaults, which asks first.
+// The Settings window's Restore Defaults, which asks first, and the names
+// it suggests for Find skips.
 //   QT_QPA_PLATFORM=offscreen qmltestrunner -input tests
 TestCase {
     id: tc
@@ -134,6 +135,21 @@ TestCase {
         }
         function loadFontFamilies() {
         }
+        // The dirs names to skip were looked for in, and how many times that
+        // was stopped.
+        property var skipsIn: []
+        property int skipsStopped: 0
+        function findDir() {
+            return "~/src";
+        }
+        function findSkips(dir) {
+            skipsIn = skipsIn.concat([dir]);
+        }
+        function stopSkips() {
+            skipsStopped++;
+        }
+        function openHelp(topic) {
+        }
     }
 
     // Document, as far as the window needs it.
@@ -163,6 +179,8 @@ TestCase {
     }
 
     function init() {
+        app.skipsIn = [];
+        app.skipsStopped = 0;
         win.restoreDefaults();
         win.open();
         tryVerify(hasKeys);
@@ -229,6 +247,78 @@ TestCase {
         verify(!restore.enabled);
         press(Qt.Key_Escape);
         verify(!win.visible);
+    }
+
+    // Find skips' button looks for names in the dir listed, and lists them
+    // to pick from: those picked go after the ones it has.
+    function test_suggestSkips() {
+        const dialog = win.confirm;
+        saved.findSkip = "backups, *.tmp,";
+        win.suggestSkips();
+        compare(app.skipsIn, ["~/src"]);
+        compare(win.skipsNote(), "Looking through “~/src”…");
+        const names = [
+            { name: "target", items: 24592, folders: 2, ignored: true, biggest: "koil/target" },
+            { name: "site-packages", items: 864, folders: 1, ignored: true, biggest: "tts/Lib/site-packages" },
+            { name: "images", items: 500, folders: 12, ignored: false, biggest: "web/images" }
+        ];
+        win.showSkips({ items: 30000, names: names, message: "" });
+        tryCompare(dialog, "opened", true);
+        compare(win.skipsNote(), "");
+        const count = n => n.toLocaleString(Qt.locale(), "f", 0);
+        compare(dialog.text, "Which names should finding skip? In “~/src” it goes through " + count(30000) + " files and folders.");
+        const big = count(24592), pad = text => text.padStart(big.length);
+        compare(dialog.picks.items.map(item => item.text), [
+            "target         " + big + " items\n2 folders, ignored by git",
+            "site-packages  " + pad("864") + " items\n1 folder, ignored by git",
+            "images         " + pad("500") + " items\n12 folders, most in web/images"
+        ]);
+        // None is picked, so Enter has nothing to skip.
+        press(Qt.Key_Return);
+        verify(dialog.opened);
+        compare(dialog.picks.pickedCount, 0);
+        press(Qt.Key_Space);
+        press(Qt.Key_J);
+        press(Qt.Key_J);
+        press(Qt.Key_Space);
+        press(Qt.Key_Y);
+        tryCompare(dialog, "opened", false);
+        compare(saved.findSkip, "backups, *.tmp, target, images");
+        verify(win.visible);
+    }
+
+    // What there's nothing to list for is said under the field, and names
+    // found once the window closed, or as it asks something else, aren't
+    // listed.
+    function test_noSkips() {
+        const none = { items: 3, names: [], message: "" };
+        const some = { items: 300, names: [{ name: "out", items: 200, folders: 1, ignored: true, biggest: "out" }], message: "" };
+        win.suggestSkips();
+        win.showSkips(none);
+        verify(win.skipsNote().startsWith("No name stands out in “~/src”."), win.skipsNote());
+        win.suggestSkips();
+        win.showSkips({ items: 0, names: [], message: "It can't be read" });
+        compare(win.skipsNote(), "It can't be read");
+        verify(!win.confirm.opened);
+        compare(saved.findSkip, "");
+
+        saved.wrap = true;
+        win.suggestSkips();
+        win.askToRestore();
+        tryCompare(win.confirm, "opened", true);
+        win.showSkips(some);
+        verify(win.confirm.text.startsWith("Restore"));
+        press(Qt.Key_Escape);
+        tryCompare(win.confirm, "opened", false);
+
+        win.suggestSkips();
+        const stopped = app.skipsStopped;
+        win.close();
+        compare(app.skipsStopped, stopped + 1);
+        win.showSkips(some);
+        verify(!win.confirm.opened);
+        win.open();
+        compare(win.skipsNote(), "");
     }
 
     // Closed with the question open, the window opens without it.

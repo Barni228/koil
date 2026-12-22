@@ -27,7 +27,7 @@ Window {
     id: win
 
     // main.qml's window: the defaults, the fonts, the shells,
-    // changeSetting.
+    // changeSetting, the names to skip (findSkips).
     required property var app
     // The saved settings: fontSize, fontFamily, number, relativeNumber,
     // syntax, wrap, visualWhitespace, colorScheme, dirsFirst, findSkip, previewWidth,
@@ -39,6 +39,9 @@ Window {
     // main.qml's Document, for the folder picked (a var, so this file needs
     // no `import Koil`).
     required property var document
+    // main.qml's System, for a question's list (its search); none in the
+    // tests.
+    property var system: null
 
     readonly property real zoom: theme.zoom
     readonly property color textColor: theme.windowText
@@ -73,6 +76,11 @@ Window {
     property string commandStatus: ""
     property bool changingCommand: false
     property string commandError: ""
+
+    // The dir that names to skip are looked for in, while they are (see
+    // suggestSkips), and why none are listed once they were.
+    property string skipsIn: ""
+    property string skipsError: ""
 
     // How tall the settings get before they scroll: about half of them at
     // a time, and never past the screen.
@@ -130,6 +138,60 @@ Window {
             return qsTr("`/usr/local/bin/koil` is another program.");
         return qsTr("Lets `koil` in a terminal open Koil.");
     }
+    // What the Find skips row says under its field, if anything.
+    function skipsNote() {
+        return skipsIn ? qsTr("Looking through “%1”…").arg(skipsIn) : skipsError;
+    }
+    // Find skips' button: looks for the names that finding could skip, in
+    // the dir it looks in now (see skips.rs), which showSkips then lists.
+    function suggestSkips() {
+        // What's typed there is saved as it loses the keys, and left out.
+        skipInput.focus = false;
+        skipsError = "";
+        skipsIn = app.findDir();
+        app.findSkips(skipsIn);
+    }
+    function stopSkips() {
+        skipsIn = "";
+        app.stopSkips();
+    }
+    // Lists the names found (a skips::Skips), to pick those that Find skips
+    // gets.
+    function showSkips(skips) {
+        const dir = skipsIn;
+        skipsIn = "";
+        // Something else was asked meanwhile.
+        if (!dir || confirmDialog.opened)
+            return;
+        if (skips.message || !skips.names.length) {
+            skipsError = skips.message
+                || qsTr("No name stands out in “%1”. `gsi` in the listing shows which folders have the most in them.").arg(dir);
+            return;
+        }
+        const count = n => n.toLocaleString(Qt.locale(), "f", 0);
+        // In columns, but for a name too long for them, as the window is
+        // narrow, and what tells whether to skip it under each: that git
+        // ignores it, or else where most of it is.
+        const nameWidth = Math.max(...skips.names.map(s => s.name.length).filter(length => length <= 16), 0);
+        const itemsWidth = Math.max(...skips.names.map(s => count(s.items).length));
+        const lines = skips.names.map(s => ({
+            text: s.name.padEnd(nameWidth) + "  " + count(s.items).padStart(itemsWidth) + " " + qsTr("items") + "\n"
+                + (s.folders === 1 ? qsTr("1 folder") : qsTr("%1 folders").arg(count(s.folders))) + ", "
+                + (s.ignored ? qsTr("ignored by git") : qsTr("most in %1").arg(s.biggest)),
+            lead: { length: s.name.length, color: theme.directory },
+            searchIn: [[0, s.name.length]],
+            picked: false
+        }));
+        confirmDialog.ask(qsTr("Which names should finding skip? In “%1” it goes through %2 files and folders.")
+            .arg(dir).arg(count(skips.items)), lines, picked => skipNames(picked.map(i => skips.names[i].name)), null, null,
+            { yes: qsTr("Skip"), cancel: true, showRow: true });
+    }
+    // Adds `names` to those Find skips has.
+    function skipNames(names) {
+        const had = settings.findSkip.split(",").map(name => name.trim()).filter(name => name);
+        app.changeSetting("findSkip", had.concat(names).join(", "));
+    }
+
     // What the Shell environment row says under it: off, the files that
     // the shell :! runs in reads as a login shell (see shell.rs's
     // `command`), by its name.
@@ -242,8 +304,11 @@ Window {
 
     // Closed with its question open, which wouldn't be asked anew.
     onVisibleChanged: {
-        if (!visible)
-            confirmDialog.close();
+        if (visible)
+            return;
+        confirmDialog.close();
+        stopSkips();
+        skipsError = "";
     }
 
     onActiveChanged: {
@@ -298,6 +363,8 @@ Window {
 
         isMac: win.app.isMac
         theme: win.theme
+        system: win.system
+        onHelpRequested: topic => win.app.openHelp(topic)
     }
 
     // A small button with an icon, which Tab reaches.
@@ -866,7 +933,7 @@ Window {
 
                 SettingLabel {
                     text: qsTr("Find skips")
-                    about: qsTr("The folders and files that finding by words (`Space f`) leaves out, with what's in them: their whole names, between commas, where a `*` is any text. One you look for by its name is found all the same. In the listing, `gsi` shows which folders have the most in them. `:set findskip` changes it until Koil quits.")
+                    about: qsTr("The folders and files that finding by words (`Space f`) leaves out, with what's in them: their whole names, between commas, where a `*` is any text. One you look for by its name is found all the same. The button lists names worth skipping, by how much is in their folders, in the folder Koil shows: those git ignores, and those several folders have. `:set findskip` changes it until Koil quits.")
                 }
                 Rectangle {
                     Layout.fillWidth: true
@@ -880,7 +947,7 @@ Window {
                         id: skipInput
 
                         x: 8 * win.zoom
-                        width: parent.width - 2 * x
+                        width: parent.width - x - skipsButton.width - 4 * win.zoom
                         height: parent.height
                         clip: true
                         text: win.settings.findSkip
@@ -906,9 +973,38 @@ Window {
                             verticalAlignment: Text.AlignVCenter
                         }
                     }
+                    SettingButton {
+                        id: skipsButton
+
+                        anchors.right: parent.right
+                        anchors.rightMargin: 2 * win.zoom
+                        anchors.verticalCenter: parent.verticalCenter
+                        iconPath: "M2 4 H14 M2 8 H6.5 M2 12 H6 M13 9.75 A2.5 2.5 0 1 0 8 9.75 A2.5 2.5 0 1 0 13 9.75 Z M12.3 11.6 L14.3 13.6"
+                        tip: qsTr("Suggest Names to Skip")
+                        enabled: !win.skipsIn
+                        onClicked: win.suggestSkips()
+                    }
                 }
                 Reset {
                     key: "findSkip"
+                }
+
+                Item {
+                    visible: win.skipsNote() !== ""
+                }
+                CodeLabel {
+                    visible: win.skipsNote() !== ""
+                    Layout.fillWidth: true
+                    Layout.preferredWidth: 0
+                    Layout.topMargin: -4 * win.zoom
+                    theme: win.theme
+                    markup: win.skipsNote()
+                    font.pixelSize: Math.round(12 * win.zoom)
+                    color: win.textColor
+                    opacity: 0.6
+                }
+                Item {
+                    visible: win.skipsNote() !== ""
                 }
 
                 // Not on the web, which has no preview pane.

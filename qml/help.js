@@ -229,7 +229,7 @@ function sections(help) {
                     + "Default: the one in Settings (on)."],
                 ["`findskip`", "The folders and files `Space f` leaves out, with what's in them (see `:h find`): "
                     + "whole names, between commas, where a `*` is any text, like `:set findskip=node_modules,*.tmp`. "
-                    + "`gsi` shows which folders have the most in them. Default: the one in Settings (none)."],
+                    + "Default: the one in Settings (none), where a button lists the ones worth it."],
                 ...(web ? [] : [["`previewwidth`  `pvw`", "How much of the window's width the preview pane "
                     + "takes, in percent, 10 to 90 (see `:h preview`). Default: the one in Settings (40), which "
                     + "dragging the pane's edge changes."]]),
@@ -1108,7 +1108,9 @@ function sections(help) {
                     + "`.rs` files with `koil` in their name or path."],
                 ["`-target`", "Leave out what's named `target` (all of its name; `-*test*` a part of it), and "
                     + "everything in it. `:set findskip` (and Settings) has names to leave out always, but when "
-                    + "you look for them: ones with a lot in them, which `gsi` in the listing shows."],
+                    + "you look for them. The button in Settings (" + (isMac ? "`⌘,`" : "`Space ,`") + ") lists the "
+                    + "ones worth it in the folder Koil shows, to pick from: those git ignores, and those several "
+                    + "folders have, by how much is in them. `gsi` sorts the listing by that."],
                 ["`\"my file\"`", "Quotes keep a space in a word, and make `-`, `*` and `/` plain (`\"-x\"`)."],
                 ["`/bob`  `.env`", "A name that starts with `bob`; a hidden one, also while `g.` doesn't show them."],
                 ["highlights", "What the words are in each name is underlined, as a list's search shows what "

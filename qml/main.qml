@@ -1283,6 +1283,16 @@ ApplicationWindow {
         return findIn || koil.shownDir();
     }
 
+    // Looks for the names that finding in `dir` could skip, for the
+    // Settings window (see SettingsWindow.suggestSkips), which stopSkips
+    // stops.
+    function findSkips(dir) {
+        koil.findSkips(dir, settings.findSkip);
+    }
+    function stopSkips() {
+        koil.stopSkips();
+    }
+
     // The name of the dir at `path`, as the find label has it: its last
     // part, or a root (`/`, `C:/`, `~`) whole.
     function dirName(path) {
@@ -4939,6 +4949,7 @@ ApplicationWindow {
 
         onFound: (dir, words, found) => root.showFound(dir, words, found)
         onFindIndexed: root.findAgain()
+        onSkipsFound: skips => settingsWindow.showSkips(JSON.parse(skips))
         onChangedOnDisk: root.diskChanged = true
         onSynced: root.syncDone()
         onPreviewRead: (path, preview) => root.previewRead(path, preview)
@@ -5876,6 +5887,7 @@ ApplicationWindow {
         settings: settings
         theme: theme
         document: doc
+        system: system
     }
 
     ShortcutsWindow {

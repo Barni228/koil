@@ -30,6 +30,7 @@ use crate::pasted::Pasted;
 use crate::preview;
 use crate::recent::{self, Recent};
 use crate::sizes::{Measure, SizeOf, Sizes};
+use crate::skips::{self, Skips};
 use crate::work::{self, BLOCKS_FOR, Newest};
 use crate::{cloud, remote, shell, web};
 
@@ -99,6 +100,11 @@ pub mod qobject {
         /// them again.
         #[qsignal]
         fn find_indexed(self: Pin<&mut Koil>);
+
+        /// What `find_skips` was asked for last: a `skips::Skips`, as JSON,
+        /// on the GUI thread.
+        #[qsignal]
+        fn skips_found(self: Pin<&mut Koil>, skips: QString);
 
         /// What `read_preview` read of `path`: a `preview::Preview`, as
         /// JSON, on the GUI thread.
@@ -202,6 +208,17 @@ pub mod qobject {
         /// `find` (see index.rs), on a thread, unless it just was.
         #[qinvokable]
         fn prepare_find(self: Pin<&mut Koil>, dir: &QString);
+
+        /// Looks for the names that finding in `dir` (as the path field has
+        /// it) could skip, besides those in `skip` (between commas, as
+        /// `findSkip`, in place of it), on a thread: `skips_found` gives
+        /// them. What it looked for before is stopped.
+        #[qinvokable]
+        fn find_skips(self: Pin<&mut Koil>, dir: &QString, skip: &QString);
+
+        /// What `find_skips` looks for isn't waited for any more.
+        #[qinvokable]
+        fn stop_skips(self: Pin<&mut Koil>);
 
         /// The parts of the words to find in the path field to color, as a
         /// list of `listing::Span` (see `listing::find_syntax`).
@@ -603,6 +620,8 @@ pub struct KoilRust {
     find_stop: Arc<AtomicBool>,
     /// The walk of the dir words are found in.
     indexes: Indexes,
+    /// What stops looking for names to skip (see `find_skips`).
+    skips_stop: Arc<AtomicBool>,
     /// Whether a dir that's watched (see `watch`) is on a share: the one
     /// open, or one with changes made in its listing, which koil asks the
     /// disk about with any other's.
@@ -1405,6 +1424,42 @@ impl qobject::Koil {
         let koil = self.koil.shared();
         self.indexes
             .prepare(koil, &dir.to_string(), &settings, done);
+    }
+
+    fn find_skips(mut self: Pin<&mut Self>, dir: &QString, skip: &QString) {
+        self.as_mut().stop_skips();
+        let settings = Settings {
+            find_skip: listing::names_between_commas(&skip.to_string()),
+            ..self.settings()
+        };
+        let stop = Arc::new(AtomicBool::new(false));
+        self.as_mut().rust_mut().skips_stop = Arc::clone(&stop);
+        let (koil, dir) = (self.koil.shared(), dir.to_string());
+        let stopped = Arc::clone(&stop);
+        let job = move || {
+            let found = skips::skips(&koil, &dir, settings, stop);
+            to_json(&found.unwrap_or_else(|error| Skips {
+                message: listing::describe_open(&error),
+                ..Skips::default()
+            }))
+        };
+        // Without threads, on the web.
+        if cfg!(target_os = "emscripten") {
+            return self.skips_found(job());
+        }
+        let thread = self.qt_thread();
+        std::thread::spawn(move || {
+            let found = job();
+            let _ = thread.queue(move |koil| {
+                if !stopped.load(Ordering::Relaxed) {
+                    koil.skips_found(found);
+                }
+            });
+        });
+    }
+
+    fn stop_skips(self: Pin<&mut Self>) {
+        self.skips_stop.store(true, Ordering::Relaxed);
     }
 
     fn found_marks(&self, words: &QString, names: &QString) -> QString {

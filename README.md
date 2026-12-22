@@ -59,7 +59,8 @@ until you apply, and your edits stay while you go through other dirs.
   matches come first, as you type, with the words highlighted. `Enter`
   lists them, to open, or to rename, delete or copy all at once as in any
   listing, and `Esc` goes back. `gr` turns the words into a regex. Settings
-  has names to always leave out (`:set findskip=node_modules,backups`).
+  has names to always leave out (`:set findskip=node_modules,backups`), and
+  a button that lists the ones worth it, by how much is in their folders.
   `:find koil *.rs` lists what words find at once (in a shortcut too), and
   so does `koil ~/src --find '*.rs'`.
 - **Drives on Windows**: `-` in a drive's root (`C:/`) lists the drives, at

@@ -266,7 +266,37 @@
     until something else is listed: a folder sorted by date would give the
     best match last, and one sorted by the best match means nothing.
   - **Skipping**: `:set findskip` (Settings' Find skips) has the names never
-    looked in, between commas, as vim's wildignore.
+    looked in, between commas, as vim's wildignore. The button in its field
+    (`suggestSkips` in SettingsWindow.qml, `Koil.findSkips`, skips.rs) lists
+    the ones worth it, a question with a list to pick from, whose Skip adds
+    the picked ones to those saved. They're looked for in the dir `Space f`
+    would look in (`findDir`), which the question names, and with what it
+    would go through (`:set hidden` and `gitignore`, but Settings' own
+    names), as what takes long is different in each dir. koil-core's `find_dirs` walks it (every dir, and how many
+    entries it has, with no limit: over 1,000,000 paths, which `Space f`
+    can't walk once, is where it's needed most), on a thread, stopped if
+    the window closes: 0.5 s for a home dir of 135,000 paths, both walks.
+    - *Which names* (`suggest`): counting every name gave `stuff` and
+      `Programing` first, as they hold everything, then `target`, `debug` and
+      `deps`, each in the one before. So first those of the dirs that git
+      ignores (what a second walk, with `gitignore`, leaves out) and that
+      have most of what's in the name's dirs, as something made those, then
+      those that two dirs or more have: a name is what's skipped, wherever
+      it is, and one dir with a lot in it is what `gsi` shows. One is left
+      out if more than half of it is in the dirs of those before it
+      (`Folder::left`), and of the second kind, also if another in it has
+      most of it (`narrowest`): `site-packages`, not the `lib` it's in,
+      which is a name of sources elsewhere. A dir in one of the same name
+      isn't counted again.
+    - A name is as `findskip` reads it: in lowercase, which ignores case, if
+      it's written in several ways, and none with a comma or a `*`.
+    - Each says how much is in its dirs, how many they are, and that git
+      ignores them, or else where the one with the most is, as `core` or
+      `toolchains` says little by itself: under it, and wrapped, as the
+      window is narrow, which cut that off on one line.
+      None is picked at first: skipped by mistake, a name is quietly not
+      found any more. The counts aren't added up as they're picked, as one
+      name's dirs can be in another's.
 - **Path history** (`pathHistory` in main.qml, `vim.lineHistory`): every
   location the listing shows goes last in the history (`onLocationChanged`,
   so from the field, Enter, `-`, Open Folder, or the open dir renamed on
