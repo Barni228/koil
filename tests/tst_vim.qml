@@ -9401,12 +9401,22 @@ TestCase {
             for (const c of text)
                 keyClick(c);
         };
-        // After a taller list, laid out.
-        confirm.ask("Apply?", Array.from({ length: 30 }, (_, i) => ({ text: "line " + i })), () => {});
+        // After a taller list, laid out, and again after one as tall that
+        // started with a search, which doesn't change the ListView's height.
+        const tall = Array.from({ length: 30 }, (_, i) => ({ text: "line " + i }));
+        confirm.ask("Apply?", tall, () => {});
         tryCompare(confirm, "opened", true);
         const list = findChild(confirm.contentItem, "confirmList");
         tryVerify(() => list.height > 5 * confirm.rowStep && confirm.restHeight === list.height);
         const taller = confirm.restHeight;
+        confirm.answer("cancel");
+        confirm.ask("Go?", tall, () => {}, null, null, { cancel: true, cut: true, search: true });
+        tryCompare(confirm, "opened", true);
+        verify(confirm.restHeight > taller);
+        confirm.answer("cancel");
+        confirm.ask("Apply?", tall, () => {});
+        tryCompare(confirm, "opened", true);
+        tryVerify(() => list.height === taller && confirm.restHeight === taller);
         keyClick(Qt.Key_Escape);
         ask();
         verify(confirm.picks.filtering);

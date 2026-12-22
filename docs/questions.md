@@ -161,7 +161,9 @@
   without a search, which the search holds, as tall as all its lines
   take (`restHeight` = `listHeight`, exact for lines on one line,
   `cut`): it isn't laid out yet, and never without a search after, so
-  `restHeight` would be the last question's, a taller list's. As it
+  `restHeight` would be the last question's, a taller list's. Any other
+  question starts with the list's own height, as one as tall as the last
+  doesn't change it, and `restHeight` stayed that one's `listHeight`. As it
   changes, the cursor goes to the first line that has it (`setFilter`),
   as such a list is best first, and Enter answers Yes with that line
   (the list's `entered`): it can't in a list to pick several from, as

@@ -356,6 +356,9 @@ ModalBox {
             list.scrollTo(y);
             showRow();
         });
+        // The list's, should it be as tall as the last question's: its height
+        // doesn't change then, and restHeight may be that one's search's (below).
+        restHeight = list.height;
         open();
         // Once it's open, which gives the search's field the keys. The
         // list is as tall with no search as all its lines take (each line
