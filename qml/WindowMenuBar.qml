@@ -159,7 +159,7 @@ MenuBar {
             visible: !menus.app.web
             height: visible ? implicitHeight : 0
             action: Action {
-                text: qsTr("&Close Window")
+                text: qsTr("Close &Window")
                 enabled: menus.app.canCloseWindow
                 shortcut: "Ctrl+Shift+W"
                 onTriggered: menus.app.close()
