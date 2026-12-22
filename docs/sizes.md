@@ -59,8 +59,8 @@
   Preview) it only says so, as what it has would be fetched. A dir's size
   (not a link's: the counts don't follow links) is counted by `Sizes`, by
   the listing's measure (`measure`, as it counts by one at a time; by the
-  other one too if it's kept), as `Koil.info` adds it to what it asks
-  for (`inspected`, which `want_sizes` adds to every `want`, render's
+  others too if they're kept, how many items it has being one, see
+  Items), as `Koil.info` adds it to what it asks for (`inspected`, which `want_sizes` adds to every `want`, render's
   and sync's, so they don't stop it) and watches it (`watch`). While it's
   counted (`counting`), main.qml's `infoTimer` has `Koil.infoAgain` give
   it again every 300 ms, as `sizeTimer` does the notes, until it's done
@@ -77,8 +77,9 @@
   options, visible while vim's `pendingKeys` end in `gs`), and a key picks
   one: `gsn` name, `gsv` natural (`a2` before `a10`), `gse` extension,
   `gss` size (biggest first; a dir's is counted, see below), `gsd` size
-  on disk (koil-core's `SortBy::Disk`; a dir's counted too), `gsm`
-  modified, `gsc` created (not on the web, which keeps no creation
+  on disk (koil-core's `SortBy::Disk`; a dir's counted too), `gsi` items
+  (most first; how many files and folders are in a dir, counted too, see
+  Items), `gsm` modified, `gsc` created (not on the web, which keeps no creation
   times: Rust's std reads none there), `gsa` accessed (newest first), shifted the
   other way round (`gsS`). What words find has `gsb` too, the best match,
   and a sort of its own (`sortedBy`, see Finding). They're `commandKeys` of three keys
@@ -174,6 +175,22 @@
   the user is halfway through something (it waits), nor if the update
   would fail on errors or open a path typed in the field (the next update
   sorts it).
+- **Items** (`gsi`, `Measure::Items`, koil-core's `SortBy::Items`): how
+  many entries a dir has in it, and in the dirs in it (`1,204,331 items`),
+  to tell which ones make a walk slow, to leave out of finding (see
+  Skipping in Finding): a size doesn't, as `node_modules` can be small, and
+  a video big. It's counted as a size is, by the same threads, kept and
+  stale alike (all this says of sizes goes for it), but that it's what a
+  walk finds: each path is one, so a file with hard links counts as often as
+  it's there, hidden ones too, and what git ignores and `findskip` has.
+  An entry is counted by the dir it's in (`read`), not the dir itself, so
+  an empty one has `0 items`. Only the dirs' metadata is read, for their
+  device, so it's quicker than a size where files' costs a read each
+  (`lstat` on Unix). A link to a dir, which isn't followed, has no note
+  (`Unreadable`), as `0 items` would say it's empty. Files have none
+  either, and go after the dirs by name, also with Folders first off,
+  where the dirs not counted yet stay before them. The watcher skips
+  writes to files (`writes` in `Koil.watch`), as they change no count.
 - **Kept sizes** (sizes.rs): a count finds the size of every dir in the
   dir counted on its way (each done once the dirs in it are), and keeps
   them (`kept`, but those that can't be read, and small ones), so a dir

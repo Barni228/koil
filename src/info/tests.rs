@@ -8,6 +8,7 @@ fn shown(path: &Path, size: Option<DirSize>, disk: Option<DirSize>) -> Info {
     let size_of = |measure| match measure {
         Measure::Size => size,
         Measure::Disk => disk,
+        Measure::Items => None,
     };
     read(path).show(size_of, Measure::Size)
 }
@@ -86,6 +87,38 @@ fn a_dir() {
     let info = shown(path, Some(DirSize::Unreadable), None);
     assert!(!info.counting);
     assert_eq!(row(&info.text, "Size").as_deref(), Some("Can't be counted"));
+}
+
+#[test]
+fn a_dirs_items() {
+    let dir = tempfile::tempdir().unwrap();
+    // counted by its items, with its size as it was counted before, and not
+    // its size on disk, which wasn't
+    let shown = |items: DirSize, counted| {
+        let size_of = |measure| match measure {
+            Measure::Size => Some(DirSize::Counted(5)),
+            Measure::Disk => None,
+            Measure::Items => Some(items),
+        };
+        read(dir.path()).show(size_of, counted)
+    };
+    let info = shown(DirSize::Counted(1_204_331), Measure::Items);
+    assert!(!info.counting);
+    assert_eq!(
+        row(&info.text, "Items").as_deref(),
+        Some("1,204,331 in all")
+    );
+    assert_eq!(row(&info.text, "Size").as_deref(), Some("5 bytes"));
+    assert_eq!(row(&info.text, "On disk"), None);
+    let info = shown(DirSize::Counting(1234), Measure::Items);
+    assert!(info.counting);
+    assert_eq!(row(&info.text, "Items").as_deref(), Some("1,234 so far..."));
+    // counted by size, they show only if they're known
+    let info = shown(DirSize::Counted(3), Measure::Size);
+    assert_eq!(row(&info.text, "Items").as_deref(), Some("3 in all"));
+    let info = shown(DirSize::Counting(3), Measure::Size);
+    assert!(!info.counting);
+    assert_eq!(row(&info.text, "Items"), None);
 }
 
 #[test]

@@ -31,7 +31,7 @@
   opens (`file_at`), what Enter opens (`target_on_line`), which lines are
   copies (`copies`, read into a copy of the Koil: `with_listing`) and the
   copies of a file to make before it changes (`copies_of`), what's shown after
-  each line when sorted by size or a date (`notes`), and whatever it's
+  each line when sorted by size, items or a date (`notes`), and whatever it's
   sorted by, a link's target and the files that can be run (`looks`), what changed on
   disk as edits to the text and questions (`sync`, `resolve`, `merge`),
   what the scratchpad shows of the entries pasted in it (`pasted_looks`),

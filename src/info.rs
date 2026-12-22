@@ -140,7 +140,8 @@ struct Row {
 #[derive(Debug)]
 enum Value {
     Text(Text),
-    /// A dir's size by a measure, as far as it's known when it's shown.
+    /// A dir's size by a measure (or how many items are in it), as far as
+    /// it's known when it's shown.
     DirSize(Measure),
 }
 
@@ -156,7 +157,7 @@ impl Entry {
     }
 
     /// What `K` shows of it, a dir's size by `counted` as `size_of` knows
-    /// it, and by the other measure if it's counted too, which isn't shown
+    /// it, and by each other measure if it's counted too, which isn't shown
     /// otherwise.
     pub fn show(&self, size_of: impl Fn(Measure) -> Option<DirSize>, counted: Measure) -> Info {
         let mut counting = false;
@@ -164,12 +165,12 @@ impl Entry {
             let text = match &row.value {
                 Value::Text(text) => text.clone(),
                 Value::DirSize(measure) if *measure == counted => {
-                    let (text, busy) = dir_size(size_of(counted));
+                    let (text, busy) = dir_size(counted, size_of(counted));
                     counting |= busy;
                     text
                 }
                 Value::DirSize(measure) => match size_of(*measure) {
-                    Some(DirSize::Counted(bytes)) => size_text(bytes),
+                    Some(DirSize::Counted(size)) => measured(*measure, size),
                     _ => return None,
                 },
             };
@@ -286,7 +287,12 @@ pub fn read(path: &Path) -> Entry {
         let space = space_rows(space).into_iter();
         rows.extend(space.map(|(label, text)| row(label, text)));
     } else if kind.is_dir() && !online {
-        for (label, measure) in [("Size", Measure::Size), ("On disk", Measure::Disk)] {
+        let sizes = [
+            ("Size", Measure::Size),
+            ("On disk", Measure::Disk),
+            ("Items", Measure::Items),
+        ];
+        for (label, measure) in sizes {
             let value = Value::DirSize(measure);
             rows.push(Row { label, value });
         }
@@ -535,20 +541,28 @@ fn space_rows(space: Space) -> Rows {
     ]
 }
 
-/// A dir's size (see [`Entry::show`]), as far as it's counted (`size`),
-/// and whether it's still being counted.
-fn dir_size(size: Option<DirSize>) -> (Text, bool) {
+/// A dir's size by `measure` (see [`Entry::show`]), as far as it's counted
+/// (`size`), and whether it's still being counted.
+fn dir_size(measure: Measure, size: Option<DirSize>) -> (Text, bool) {
+    let short = |size| match measure {
+        Measure::Size | Measure::Disk => short_size(size),
+        Measure::Items => Text::of(grouped(size), Kind::Number),
+    };
     match size {
-        Some(DirSize::Counted(bytes)) => (size_text(bytes), false),
-        Some(DirSize::Counting(bytes @ 1..)) => {
-            (short_size(bytes).and(" so far...", Kind::Busy), true)
-        }
-        Some(DirSize::Stale(bytes)) => (
-            short_size(bytes).and(", counting again...", Kind::Busy),
-            true,
-        ),
+        Some(DirSize::Counted(size)) => (measured(measure, size), false),
+        Some(DirSize::Counting(size @ 1..)) => (short(size).and(" so far...", Kind::Busy), true),
+        Some(DirSize::Stale(size)) => (short(size).and(", counting again...", Kind::Busy), true),
         Some(DirSize::Counting(_)) | None => (Text::of("Counting...", Kind::Busy), true),
         Some(DirSize::Unreadable) => (Text::of("Can't be counted", Kind::Error), false),
+    }
+}
+
+/// A dir's size by `measure`, counted: as [`size_text`] has it, or how many
+/// items are in it, `1,234 in all`, as the Contains row has its own.
+fn measured(measure: Measure, size: u64) -> Text {
+    match measure {
+        Measure::Size | Measure::Disk => size_text(size),
+        Measure::Items => Text::of(grouped(size), Kind::Number).and(" in all", Kind::Muted),
     }
 }
 

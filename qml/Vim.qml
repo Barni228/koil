@@ -217,7 +217,7 @@ QtObject {
     property string previewer: "auto"
     property string defaultPreviewer: "auto"
     property bool hasPreviewer: false
-    readonly property var sorts: ["name", "natural", "extension", "size", "disk", "modified", "created", "accessed"]
+    readonly property var sorts: ["name", "natural", "extension", "size", "disk", "items", "modified", "created", "accessed"]
     // Keys that run one of Koil's commands in normal mode instead of what
     // they do in vim, as { keys: name }, like { "-": "parent" }: " " is
     // Space and "<CR>" Enter. Only at the start of a command, so "d-" still

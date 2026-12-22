@@ -1,5 +1,5 @@
 //! The sizes of dirs, counted on other threads, so the listing can show them
-//! when it's sorted by size or size on disk (see `listing::notes`) without
+//! when it's sorted by size, size on disk or items (see `listing::notes`) without
 //! Koil waiting for them (but a moment, for small ones). Once a dir is
 //! counted, its size is kept, and so are those of the dirs in it (but small
 //! ones, see `SMALL`), until something changes in it on disk (see
@@ -63,6 +63,11 @@ pub enum Measure {
     /// The space they take on disk (see `koil_core::disk_size`), the dirs'
     /// own too, as `du` counts. On Windows every file is opened for it.
     Disk,
+    /// Not a size: how many entries are in it, and in the dirs in it, each
+    /// path once, so a file with hard links as often as it's there, as a
+    /// walk finds it. A link to a dir isn't followed, so it has none to
+    /// tell (`DirSize::Unreadable`).
+    Items,
 }
 
 impl Measure {
@@ -114,7 +119,7 @@ struct State {
     /// The sizes kept, by each measure (see `Measure::index`): of every dir
     /// counted, and of every dir in it, but those that can't be read and
     /// small ones (see `Dir::keep`).
-    kept: [BTreeMap<PathBuf, Kept>; 2],
+    kept: [BTreeMap<PathBuf, Kept>; 3],
     /// The dirs counted, whose sizes are kept with those of the dirs in
     /// them, or which are asked for, which `watches` watches.
     roots: BTreeSet<PathBuf>,
@@ -932,6 +937,7 @@ fn read(job: &Job) -> Read {
         read.own = Some(size(job.measure, || job.path.clone(), &meta));
         // A link to a dir: the link's size, as a file's.
         if !meta.is_dir() {
+            read.unreadable = job.measure == Measure::Items;
             return read;
         }
         read.device = device(&meta);
@@ -942,6 +948,14 @@ fn read(job: &Job) -> Read {
     };
     for entry in entries.flatten() {
         read.entries += 1;
+        if job.measure == Measure::Items {
+            read.bytes += 1;
+            // Only a dir's metadata is needed, for its device: reading
+            // every file's takes most of the time a size does.
+            if !entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+                continue;
+            }
+        }
         // Of a link itself.
         let Ok(meta) = entry.metadata() else {
             continue;
@@ -982,12 +996,14 @@ fn is_data_volume(dir: &Path) -> bool {
 
 /// The size of a file as `measure` counts it (with `Measure::Disk`, a dir's
 /// own too), whose metadata is `meta`, at the path `path` gives (only read
-/// for the size on disk, on Windows).
+/// for the size on disk, on Windows). None by `Measure::Items`, as the dir
+/// it's in counts it (see `read`).
 fn size(measure: Measure, path: impl FnOnce() -> PathBuf, meta: &fs::Metadata) -> u64 {
     match measure {
         Measure::Size if meta.is_dir() => 0,
         Measure::Size => meta.len(),
         Measure::Disk => koil_core::disk_size(&path(), meta).unwrap_or(0),
+        Measure::Items => 0,
     }
 }
 

@@ -273,7 +273,7 @@
   sizes are kept (see Stale sizes), changing only the watches that
   changed, at once (`paths_mut`: on macOS each change restarts the
   FSEvents stream), and only if the dirs did. Its thread
-  skips reads, writes (unless sorted by size or a date, see Sorting) and
+  skips reads, writes (unless sorted by a size or a date, see Sorting) and
   events `Watched::affects` says can't matter (`Filter::matters`), but
   not a `chmod` that makes a file listed one that can be run, or one that
   can't any more (see Colors): it comes as a change of metadata, as a

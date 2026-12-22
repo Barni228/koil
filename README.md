@@ -17,7 +17,7 @@ until you apply, and your edits stay while you go through other dirs.
 | `[` `]`        | Back and forward through the dirs you stopped in (`Cmd+[` `Cmd+]` on macOS too) |
 | `Tab`          | Go between the listing and the path field over it                               |
 | `g.` `gi` `gr` | Toggle hidden files, hiding what git ignores, and reading the path as a regex   |
-| `gs`           | Change the sort order (by size, size on disk, last modified, natural, and more) |
+| `gs`           | Change the sort order (by size, size on disk, items inside, last modified, and more) |
 | `_`            | The scratchpad                                                                  |
 | `Space f`      | Find files by words in their names, as you type (`Space F`: in your home folder) |
 | `Space r`      | Show the entry (in a file, the file) in Finder or Explorer                      |
@@ -164,7 +164,9 @@ until you apply, and your edits stay while you go through other dirs.
 - **Problems**, like a name written twice or one Windows can't use, are
   underlined as you type. Errors block applying.
 - **Sizes**: sorted by size, each line shows its entry's, and dirs' are
-  counted in the background (the `...` animation), then sorted.
+  counted in the background (the `...` animation), then sorted. So is how
+  many files and folders each dir has in it (`gsi`), which tells what to
+  leave out of finding.
 - **Shell commands** run in the open dir, in the shell from Settings (Git
   Bash, say, on Windows). `%` is the entry on the line (or the open file),
   quoted, like vim's: `:!mv % old/`, and `!` types `:! %` for it. `!` in

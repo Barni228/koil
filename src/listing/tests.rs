@@ -1512,6 +1512,50 @@ fn test_dir_sizes() {
 }
 
 #[test]
+fn test_dir_items() {
+    let (_temp, mut koil) = koil();
+    let root = koil.current_dir().to_path_buf();
+    for dir in ["target", "one", "more"] {
+        fs::create_dir(root.join(dir)).unwrap();
+    }
+    fs::write(root.join("notes"), "x".repeat(1234)).unwrap();
+    let sizes = DirSizes::from([
+        (root.join("one"), DirSize::Counted(1)),
+        (root.join("target"), DirSize::Counted(1_204_331)),
+        (root.join("more"), DirSize::Counting(5000)),
+    ]);
+    // also sorted together, the files go last, as they have none
+    for dirs_first in [true, false] {
+        koil.set_settings(Settings {
+            sort: Sort {
+                by: SortBy::Items,
+                reverse: false,
+                dirs_first,
+            },
+            ..Settings::default()
+        })
+        .unwrap();
+        assert_eq!(size_dirs(&koil).len(), 4);
+        let rendered = super::render(&koil, &sizes);
+        assert_eq!(
+            rendered.names,
+            ["target/", "one/", "dir/", "more/", "file.rs", "notes"]
+        );
+        let info = |name| rendered.notes.infos.get(&id_text(&koil, name)).cloned();
+        assert_eq!(
+            ["target", "one", "dir", "more", "notes"].map(info),
+            [
+                Some("1,204,331 items".into()),
+                Some("1 item".into()),
+                Some("...".into()),
+                Some("5,000 items...".into()),
+                None
+            ]
+        );
+    }
+}
+
+#[test]
 fn test_dir_sizes_with_files() {
     let (_temp, mut koil) = koil();
     let root = koil.current_dir().to_path_buf();

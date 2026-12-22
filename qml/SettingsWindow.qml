@@ -866,7 +866,7 @@ Window {
 
                 SettingLabel {
                     text: qsTr("Find skips")
-                    about: qsTr("The folders and files that finding by words (`Space f`) leaves out, with what's in them: their whole names, between commas, where a `*` is any text. One you look for by its name is found all the same. `:set findskip` changes it until Koil quits.")
+                    about: qsTr("The folders and files that finding by words (`Space f`) leaves out, with what's in them: their whole names, between commas, where a `*` is any text. One you look for by its name is found all the same. In the listing, `gsi` shows which folders have the most in them. `:set findskip` changes it until Koil quits.")
                 }
                 Rectangle {
                     Layout.fillWidth: true

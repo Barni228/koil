@@ -173,8 +173,9 @@ function sections(help) {
                 ["`gs`", "Sort: shows by what, then a key picks it, like `gss` by size (biggest first) and "
                     + "`gsS` the other way round, or `gsd` by size on disk (what files take up: less if "
                     + "compressed, a whole block if small" + (isWindows
-                        ? "; slower, as every file is opened" : "") + "). Dirs stay first. By a size or a "
-                    + "date, each line shows it after its end. A dir's size is counted in the background, "
+                        ? "; slower, as every file is opened" : "") + "), or `gsi` by how many files and "
+                    + "folders are in each folder, at any depth. Dirs stay first. By a size, items or a "
+                    + "date, each line shows it after its end. What a dir has is counted in the background, "
                     + "its dots coming and going until it is; once all are, the dirs are sorted by them."],
                 [isMac ? "`⇧⌘O`" : "`Ctrl+Shift+O`", "Open a folder (`" + cmdKey + "O`: a file)."]
             ].concat(web ? [] : [
@@ -219,15 +220,16 @@ function sections(help) {
                     + "can look around, as a search's (see `:h search`): `,*(?<!\\.min)\\.js`. One that starts "
                     + "with `(?!…)` leaves dirs out, unsearched: `(?!(.*/)?target/).*\\.rs`."],
                 ["`sort`", "What the listing is sorted by (see `:h gs`), like `:set sort=size`: `name`, "
-                    + "`natural`, `extension`, `size`, `disk`, `modified`, `created` or `accessed`. Default "
+                    + "`natural`, `extension`, `size`, `disk`, `items`, `modified`, `created` or `accessed`. Default "
                     + "`name`. While it's what words find, its own: `match`, the best first, until something "
                     + "else is listed (see `:h find`)."],
                 ["`sortreverse`  `sr`", "Sort the other way round."],
                 ["`dirsfirst`  `df`", "Folders before files, else sorted with them. Sorted by size, a folder "
-                    + "goes after the files until its size is counted. Default: the one in Settings (on)."],
+                    + "goes after the files until its size is counted; by `items`, folders always go first. "
+                    + "Default: the one in Settings (on)."],
                 ["`findskip`", "The folders and files `Space f` leaves out, with what's in them (see `:h find`): "
                     + "whole names, between commas, where a `*` is any text, like `:set findskip=node_modules,*.tmp`. "
-                    + "Default: the one in Settings (none)."],
+                    + "`gsi` shows which folders have the most in them. Default: the one in Settings (none)."],
                 ...(web ? [] : [["`previewwidth`  `pvw`", "How much of the window's width the preview pane "
                     + "takes, in percent, 10 to 90 (see `:h preview`). Default: the one in Settings (40), which "
                     + "dragging the pane's edge changes."]]),
@@ -817,7 +819,8 @@ function sections(help) {
                 ["`g.`  `gi`  `gr`", "In the listing: toggle hidden files, hiding what git ignores, and "
                     + "reading the path as a regex."],
                 ["`gs`", "In the listing: sort, by the key after it: `n` name, `v` natural, `e` extension, "
-                    + "`s` size, `d` size on disk, `m` modified, `c` created, `a` accessed (`gss` by size). "
+                    + "`s` size, `d` size on disk, `i` items inside, `m` modified, `c` created, `a` accessed "
+                    + "(`gss` by size). "
                     + "Shifted, the other way round (`gsS`)."]
             ]
         },
@@ -1105,7 +1108,7 @@ function sections(help) {
                     + "`.rs` files with `koil` in their name or path."],
                 ["`-target`", "Leave out what's named `target` (all of its name; `-*test*` a part of it), and "
                     + "everything in it. `:set findskip` (and Settings) has names to leave out always, but when "
-                    + "you look for them."],
+                    + "you look for them: ones with a lot in them, which `gsi` in the listing shows."],
                 ["`\"my file\"`", "Quotes keep a space in a word, and make `-`, `*` and `/` plain (`\"-x\"`)."],
                 ["`/bob`  `.env`", "A name that starts with `bob`; a hidden one, also while `g.` doesn't show them."],
                 ["highlights", "What the words are in each name is underlined, as a list's search shows what "

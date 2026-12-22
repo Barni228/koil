@@ -51,9 +51,9 @@ ApplicationWindow {
     property var pendingLines: []
     property var executableLines: []
     property var entryLines: []
-    // What the listing shows after each entry's line, by its ID: its size
-    // or a date, when it's sorted by one (see Editor.infos). Sorted by
-    // size, `busyInfos` has the dirs whose sizes are being counted (see
+    // What the listing shows after each entry's line, by its ID: its size,
+    // a date or how many items are in it, when it's sorted by one (see
+    // Editor.infos). Sorted by size or items, `busyInfos` has the dirs whose sizes are being counted (see
     // pollSizes), whose notes show `infoDots` of their three dots, as
     // K's box does a dir's size it counts (see dotsTimer).
     property var infos: ({})
@@ -93,6 +93,8 @@ ApplicationWindow {
         // Windows has no size on disk in a dir's listing, so every file is
         // opened for it (see disk_size in koil-core).
         { key: "d", by: "disk", label: Qt.platform.os === "windows" ? qsTr("Size on Disk (slower)") : qsTr("Size on Disk"), first: qsTr("Largest first"), other: qsTr("Smallest first") },
+        // How many files and folders are in a folder, at any depth.
+        { key: "i", by: "items", label: qsTr("Items Inside"), first: qsTr("Most first"), other: qsTr("Fewest first") },
         { key: "m", by: "modified", label: qsTr("Modified"), first: qsTr("Newest first"), other: qsTr("Oldest first") },
         { key: "c", by: "created", label: qsTr("Created"), first: qsTr("Newest first"), other: qsTr("Oldest first") },
         { key: "a", by: "accessed", label: qsTr("Accessed"), first: qsTr("Newest first"), other: qsTr("Oldest first") }

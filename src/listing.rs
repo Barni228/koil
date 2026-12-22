@@ -141,11 +141,13 @@ fn render_entries(koil: &Koil, sizes: &dyn SizeOf, entries: &[Entry]) -> Rendere
 }
 
 /// What dirs' sizes count when the listing is sorted by `by` (see
-/// sizes.rs), None if it isn't sorted by a size.
+/// sizes.rs), None if it isn't sorted by a size, or by how many items
+/// they have.
 pub fn measure(by: SortBy) -> Option<Measure> {
     match by {
         SortBy::Size => Some(Measure::Size),
         SortBy::Disk => Some(Measure::Disk),
+        SortBy::Items => Some(Measure::Items),
         _ => None,
     }
 }
@@ -491,7 +493,7 @@ fn hidden_attribute(_path: &Path) -> bool {
 
 /// The dirs whose sizes the listing of what `koil` has open shows (see
 /// [`notes`]), to count before it's rendered: none unless it's sorted by
-/// size or size on disk.
+/// size, size on disk or items.
 pub fn size_dirs(koil: &Koil) -> Vec<PathBuf> {
     if measure(koil.sort().by).is_none() {
         return Vec::new();
@@ -503,8 +505,9 @@ pub fn size_dirs(koil: &Koil) -> Vec<PathBuf> {
 }
 
 /// What the listing is sorted by, for each of `ids` (see `Koil::metadata`):
-/// a file's size (or size on disk), a dir's as far as `sizes` has it, or
-/// when it was modified, created or accessed. None when it's sorted by name.
+/// a file's size (or size on disk), a dir's as far as `sizes` has it (or how
+/// many items are in it, which a file has none of), or when it was modified,
+/// created or accessed. None when it's sorted by name.
 pub fn notes(koil: &Koil, sizes: &dyn SizeOf, ids: impl IntoIterator<Item = Id>) -> Notes {
     let mut notes = Notes::default();
     let by = koil.sort().by;
@@ -520,17 +523,15 @@ pub fn notes(koil: &Koil, sizes: &dyn SizeOf, ids: impl IntoIterator<Item = Id>)
         let Some(meta) = koil.metadata(id) else {
             continue;
         };
-        let dir = (measure(by).is_some() && meta.is_dir)
-            .then(|| koil.path_of(id))
-            .flatten();
-        let info = match dir {
-            Some(dir) => {
+        let counted = measure(by).filter(|_| meta.is_dir);
+        let info = match counted.zip(koil.path_of(id)) {
+            Some((measure, dir)) => {
                 notes.dirs.push((id, dir.to_path_buf()));
                 let size = sizes.size_of(dir);
                 if !matches!(size, Some(DirSize::Counted(_) | DirSize::Unreadable)) {
                     notes.busy.push(key.clone());
                 }
-                dir_info(size)
+                dir_info(measure, size)
             }
             None => match time_of(by, &meta) {
                 Some(time) => {
@@ -572,18 +573,28 @@ fn time_of(by: SortBy, meta: &Metadata) -> Option<SystemTime> {
     }
 }
 
-/// A dir's size, as far as it's counted (`size`, None before it starts),
-/// with `COUNTING` after it until it is (or what it was, while it's counted
-/// again). None if it can't be read.
-fn dir_info(size: Option<DirSize>) -> Option<String> {
+/// A dir's size by `measure`, as far as it's counted (`size`, None before it
+/// starts), with `COUNTING` after it until it is (or what it was, while it's
+/// counted again). None if it can't be read.
+fn dir_info(measure: Measure, size: Option<DirSize>) -> Option<String> {
+    let show = |size| match measure {
+        Measure::Size | Measure::Disk => show_size(size),
+        Measure::Items => show_items(size),
+    };
     match size {
-        Some(DirSize::Counted(bytes)) => Some(show_size(bytes)),
-        Some(DirSize::Counting(bytes @ 1..) | DirSize::Stale(bytes)) => {
-            Some(format!("{}{COUNTING}", show_size(bytes)))
+        Some(DirSize::Counted(size)) => Some(show(size)),
+        Some(DirSize::Counting(size @ 1..) | DirSize::Stale(size)) => {
+            Some(format!("{}{COUNTING}", show(size)))
         }
         Some(DirSize::Counting(_)) | None => Some(COUNTING.to_string()),
         Some(DirSize::Unreadable) => None,
     }
+}
+
+/// How many items a dir has: `1 item`, `1,204,331 items`.
+fn show_items(n: u64) -> String {
+    let items = if n == 1 { "item" } else { "items" };
+    format!("{} {items}", crate::info::grouped(n))
 }
 
 /// `bytes` as people read a size, with a KB of 1000 bytes, as macOS counts:

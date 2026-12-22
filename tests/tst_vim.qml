@@ -2167,7 +2167,9 @@ TestCase {
         compare([vim.sort, vim.sortReverse], ["size", true]);
         keys(":set sort?<CR>");
         compare(vim.message, "  sort=size");
-        keys(":set sort=big<CR>");
+        keys(":set sort=items<CR>");
+        compare(vim.sort, "items");
+        keys(":set sort=size<CR>:set sort=big<CR>");
         verify(vim.messageIsError);
         compare(vim.sort, "size");
         // What words find is sorted apart, the best first.

@@ -10,7 +10,8 @@ use cxx_qt::{CxxQtThread, CxxQtType, Threading};
 use cxx_qt_lib::{QString, QStringList};
 use koil_core::apply::Undo;
 use koil_core::{
-    Action, Applied, Conflict, Id, KoilError, Pattern, Pending, Report, Settings, Sort, Watched,
+    Action, Applied, Conflict, Id, KoilError, Pattern, Pending, Report, Settings, Sort, SortBy,
+    Watched,
 };
 use notify::event::ModifyKind;
 use notify::{EventKind, RecommendedWatcher, RecursiveMode, Watcher};
@@ -1179,9 +1180,11 @@ impl qobject::Koil {
         if rust.watcher.is_none() {
             rust.watcher = DiskWatcher::new(thread, rust.sizes.clone());
         }
+        let by = rust.koil.sort().by;
         let filter = Filter {
             watched: rust.koil.watched(),
-            writes: rust.koil.sort().by.reads_metadata(),
+            // Writing a file changes no dir's number of items.
+            writes: by.reads_metadata() && by != SortBy::Items,
             files: rust.files.clone(),
             hides: !rust.koil.settings().show_hidden,
         };

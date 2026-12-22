@@ -244,7 +244,7 @@
   breaks only at spaces and after a `-` or `/`, and broke after the
   prefix's spaces, which left the icon of a long `snake_case` or dotted
   name alone: nothing lets its breaks be changed, which is why Koil lays
-  the text out itself (see Text layout). With notes (sorted by size or a
+  the text out itself (see Text layout). With notes (sorted by size, items or a
   date) no row reaches into the notes' room on the right (`noteRoom`,
   `rightMargin`), so each note fits after its line, lined up as in a
   table. The hover box and K's box always wrap so, as the editor would

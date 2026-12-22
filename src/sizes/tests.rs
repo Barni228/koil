@@ -337,6 +337,62 @@ fn test_watches() {
     assert_eq!(sizes.watches(), &dirs[1..]);
 }
 
+#[test]
+fn test_counts_items() {
+    let temp = tree();
+    let root = temp.path();
+    let (a, d, empty) = (root.join("a"), root.join("a/d"), root.join("empty"));
+    let sizes = Sizes::default();
+    sizes.want(
+        [a.clone(), empty.clone(), root.join("gone")],
+        Measure::Items,
+    );
+    let items = |dir: &Path| counted_by(&sizes, dir, Measure::Items);
+    // the files and the dirs in it, at any depth, hidden ones too, not itself
+    assert_eq!(items(&a), Some(DirSize::Counted(7)));
+    assert_eq!(items(&empty), Some(DirSize::Counted(0)));
+    assert_eq!(items(&root.join("gone")), Some(DirSize::Unreadable));
+    // kept for the dirs in it, as if they were counted on their own, and
+    // apart from their sizes
+    assert!(!sizes.want([d.clone()], Measure::Items));
+    assert_eq!(items(&d), Some(DirSize::Counted(2)));
+    assert_eq!(known(&sizes, &d), None);
+    sizes.want([a.clone()], Measure::Size);
+    assert_eq!(counted(&sizes, &a), Some(DirSize::Counted(123)));
+    // one it's added to, kept, has it once
+    sizes.want([root.to_path_buf()], Measure::Items);
+    assert_eq!(items(root), Some(DirSize::Counted(9)));
+    // a file added makes it stale, and it's counted again
+    fs::write(d.join("new"), "").unwrap();
+    sizes.changed(&d.join("new"));
+    sizes.want([root.to_path_buf()], Measure::Items);
+    assert_eq!(items(root), Some(DirSize::Counted(10)));
+}
+
+/// Each path is an item, also of a file with others (hard links), and a
+/// link to a dir is one, without what's in it.
+#[cfg(unix)]
+#[test]
+fn test_items_of_links() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    let dir = root.join("dir");
+    for d in ["x/in", "y/in"] {
+        fs::create_dir_all(dir.join(d)).unwrap();
+    }
+    fs::write(dir.join("x/same"), "").unwrap();
+    fs::hard_link(dir.join("x/same"), dir.join("y/same")).unwrap();
+    let link = root.join("link");
+    std::os::unix::fs::symlink(&dir, &link).unwrap();
+    std::os::unix::fs::symlink(&dir, dir.join("up")).unwrap();
+    let sizes = Sizes::default();
+    sizes.want([dir.clone(), link.clone()], Measure::Items);
+    let items = |dir: &Path| counted_by(&sizes, dir, Measure::Items);
+    assert_eq!(items(&dir), Some(DirSize::Counted(7)));
+    // it says nothing, rather than that there's nothing in it
+    assert_eq!(items(&link), Some(DirSize::Unreadable));
+}
+
 #[cfg(unix)]
 #[test]
 fn test_links_not_followed() {
