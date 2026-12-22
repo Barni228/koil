@@ -698,7 +698,7 @@
     details, as of a file without a thumbnail, but only what the disk has,
     its type by its extension, its size and when it was modified, and
     "Status: Not downloaded". Told by its flags (macOS's `SF_DATALESS`; on
-    Windows the attributes of one that's recalled, untried), also a
+    Windows the attributes of one that's recalled, tried with OneDrive), also a
     folder's, whose entries would be fetched to be listed. The system isn't
     asked about it either, as it reads a sound to say what it knows of it.
     Nor for a thumbnail or an icon, though of the one file tried (a small
@@ -792,8 +792,8 @@
     (`Preview::detailed`). A cover is shown in place of the icon, twice as
     big (`Preview::cover`), still as the system's thumbnail, so it's
     decoded outside Koil. On Windows a sound has one only if it has a
-    cover, so it's asked for to know (the shell keeps it; untried, as is
-    all of a sound's cover there). On macOS Quick Look has one of every
+    cover, so it's asked for to know (the shell keeps it; tried with an MP3,
+    in some 20 ms, 200 the first time). On macOS Quick Look has one of every
     sound, a gray note unless it finds a cover, so that's asked of
     AVFoundation, which finds one just where Quick Look does (an MP3's, an
     M4A's, an AIFF's, but not a FLAC's). Its title, artist, album and
@@ -802,7 +802,9 @@
     MP3's and a raw AAC's length AVFoundation's, as AudioToolbox guesses it
     by the first packets if the file doesn't say it (61 s of 77), and the
     other way round for an Ogg (67.6 s of 65). Its bit rate is its bytes by
-    its length.
+    its length, and on Windows too where the system says none (an Opus) or
+    more than the file has (an Ogg's is what it unpacks to, 706 kbps of
+    14; `bits_a_second`).
   - An app on macOS, which is a folder, has its details rather than its
     entries (only `Contents/`): its version and copyright, as Finder's Get
     Info has them, and its size. It's one if it's called `.app` and has an

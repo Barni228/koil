@@ -485,7 +485,10 @@ fn details(
         ("Artist", artist.clone()),
         ("Album", album.clone()),
         ("Length", length(*duration)),
-        ("Bit rate", kbps(*bitrate)),
+        (
+            "Bit rate",
+            kbps(bits_a_second(*bitrate, *duration, meta.len())),
+        ),
         ("Company", company.clone()),
         ("Version", version.clone()),
         ("Copyright", copyright.clone()),
@@ -513,6 +516,21 @@ fn length(ms: f64) -> String {
             let minutes = seconds / 60;
             format!("{}:{:02}:{:02}", minutes / 60, minutes % 60, seconds % 60)
         }
+    }
+}
+
+/// The bits a second a sound of `size` bytes, `ms` milliseconds long, takes:
+/// what the system `said`, unless it said nothing, or more than the file
+/// has, as Windows says what an Ogg unpacks to (706 kbps, of 14).
+fn bits_a_second(said: f64, ms: f64, size: u64) -> f64 {
+    if ms < 1.0 {
+        return said;
+    }
+    let has = size as f64 * 8000.0 / ms;
+    // Some more, as a length can be a guess.
+    match said < 1.0 || said > has * 1.1 {
+        true => has,
+        false => said,
     }
 }
 

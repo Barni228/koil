@@ -327,6 +327,24 @@ fn known_by_macos() {
     assert_eq!((sound.duration, sound.bitrate), (1000.0, 64_000.0));
 }
 
+/// What Windows says of a sound (see fileProperties in native.h).
+#[cfg(windows)]
+#[test]
+fn known_by_windows() {
+    use cxx_qt_lib::QString;
+    let dir = tempfile::tempdir().unwrap();
+    // A second of silence: 8000 samples, 8 bits each.
+    let wav = dir.path().join("a.wav");
+    let mut bytes = b"RIFF\x64\x1f\0\0WAVEfmt \x10\0\0\0\x01\0\x01\0".to_vec();
+    bytes.extend(b"\x40\x1f\0\0\x40\x1f\0\0\x01\0\x08\0data\x40\x1f\0\0");
+    bytes.extend([128; 8000]);
+    fs::write(&wav, bytes).unwrap();
+    let json = crate::ffi::file_properties(&QString::from(&*wav.to_string_lossy()));
+    let sound: Properties = serde_json::from_str(&json.to_string()).unwrap();
+    assert!(sound.sound && !sound.cover && !sound.app);
+    assert_eq!((sound.duration, sound.bitrate), (1000.0, 64_000.0));
+}
+
 /// What macOS and Windows say is a sound, also one that can't be read.
 #[cfg(any(target_os = "macos", windows))]
 #[test]
@@ -354,6 +372,12 @@ fn sound_details() {
     assert_eq!(kbps(0.0), "");
     assert_eq!(kbps(320_000.0), "320 kbps");
     assert_eq!(kbps(127_900.0), "128 kbps");
+    // An MP3's with a cover, which isn't its sound's.
+    assert_eq!(bits_a_second(128_000.0, 65_000.0, 5_000_000), 128_000.0);
+    // Windows' of an Ogg, and of an Opus.
+    assert_eq!(kbps(bits_a_second(705_600.0, 65_000.0, 113_188)), "14 kbps");
+    assert_eq!(kbps(bits_a_second(0.0, 65_006.5, 673_089)), "83 kbps");
+    assert_eq!(bits_a_second(0.0, 0.0, 1000), 0.0);
 }
 
 /// What the system gives, as native.cpp writes it.
