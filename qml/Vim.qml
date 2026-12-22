@@ -397,6 +397,8 @@ QtObject {
     // :emptytrash: Koil asks to delete what's in its trash for good (the web
     // version's, which nothing else empties).
     signal emptyTrashRequested()
+    // :skips: Koil lists the names finding could skip (:set findskip).
+    signal skipsRequested()
     // The keys read the "+ register (see asyncClipboard): Koil asks the
     // browser for its clipboard, then calls clipboardReady.
     signal clipboardWanted()
@@ -8079,6 +8081,7 @@ QtObject {
                     : showError("E471: Argument required") },
             { names: /^emptyt(?:r|ra|ras|rash)?$/, full: ["emptytrash"], leaves: true,
                 run: () => outside(() => emptyTrashRequested()) },
+            { names: /^skips?$/, full: ["skips"], leaves: true, run: () => outside(() => skipsRequested()) },
             { names: /^(?:reg(?:i|is|ist|iste|ister|isters)?|di(?:s|sp|spl|spla|splay)?)$/,
                 full: ["registers", "display"], takesArg: true, run: arg => showRegisters(arg) },
             { names: /^norm(?:a|al)?!?$/, full: ["normal"], takesArg: true, takesRange: true,
@@ -8486,12 +8489,12 @@ QtObject {
     // the word there, read as setOptions reads it (\ escapes a blank), is
     // an option's name, full or short, after a no or inv for one that's on
     // or off, completed to its full name, or after a name and its =, the
-    // option's value: one of its values (sort's, theme's), a font, or else
-    // what it is, as vim's Tab puts it in, once nothing is written.
+    // option's value: one of its values (sort's, theme's), a font, a name
+    // to take out of a list (findskip-=), or else what it is, as vim's Tab puts it in, once nothing is written.
     function optionCompletions(before, args, saved) {
         const word = /(?:\\.|\S)*$/.exec(before.slice(args))[0], at = before.length - word.length;
         const known = optionsFor(saved);
-        const setting = /^([a-z]+)[-+^]?[=:]/.exec(word);
+        const setting = /^([a-z]+)([-+^]?)[=:]/.exec(word);
         if (setting) {
             const o = known.find(x => x.name === setting[1] || x.short === setting[1]);
             const part = word.slice(setting[0].length);
@@ -8501,6 +8504,9 @@ QtObject {
                 values = [];
             } else if (o.values) {
                 values = o.values;
+            } else if (o.list && setting[2]) {
+                // Those it has, to take out.
+                values = setting[2] === "-" ? Txt.namesIn(saved ? savedSettings.value(o.property) : vim[o.property]) : [];
             } else if (o.property === "fontFamily") {
                 fontFamiliesNeeded();
                 values = fontFamilies;
@@ -9479,7 +9485,7 @@ QtObject {
             values: finds ? ["match"].concat(sorts) : sorts },
         { name: "sortreverse", short: "sr", property: finds ? "findSortReverse" : "sortReverse", default: false },
         { name: "dirsfirst", short: "df", property: "dirsFirst", default: defaultDirsFirst },
-        { name: "findskip", property: "findSkip", default: defaultFindSkip },
+        { name: "findskip", property: "findSkip", default: defaultFindSkip, list: true },
         { name: "autosave", short: "as", property: "autoSave", default: defaultAutoSave },
         { name: "autopairs", short: "ap", property: "autoPairs", default: defaultAutoPairs },
         { name: "autoindent", short: "ai", property: "autoIndent", default: defaultAutoIndent },
@@ -9521,7 +9527,9 @@ QtObject {
     // (multiplies), "fs" or "fs?" (shows it) and "fs&", and for a string
     // option "gfn=Fira\ Code" (a backslash escapes a space or a backslash,
     // as in vim, and stays before anything else, as in a Windows path;
-    // empty is the default) or "sort=size", "gfn", "gfn?" and "gfn&". No
+    // empty is the default) or "sort=size", "gfn", "gfn?" and "gfn&", and
+    // for a list of names (`list`), "findskip+=a,b" and "findskip-=a", which
+    // add names and take them out. No
     // args lists the options that aren't at their default. With `saved`,
     // :settings: the same for the saved settings (see savedSettings), which
     // it uses now too, where & is Koil's own default; an option it doesn't
@@ -9562,7 +9570,8 @@ QtObject {
             const prefix = m[1] || "", suffix = m[3] || "", op = m[4] || "";
             const isNumber = typeof o.default === "number", isString = typeof o.default === "string";
             if (prefix && (suffix || isNumber || isString) || op && !isNumber && !isString
-                    || (isNumber || isString) && suffix === "!" || isString && op.length > 1) {
+                    || (isNumber || isString) && suffix === "!"
+                    || isString && op.length > 1 && !(o.list && op[0] !== "^")) {
                 showError("E474: Invalid argument: " + w);
                 return;
             }
@@ -9579,7 +9588,9 @@ QtObject {
                 change(o, value);
             } else if (isString && o.property !== "fontFamily") {
                 // The shell, the names find skips, or the dir Koil starts in.
-                change(o, m[5].replace(/\\([\\ ])/g, "$1") || defaultOf(o));
+                const value = m[5].replace(/\\([\\ ])/g, "$1");
+                change(o, op[0] === "+" ? Txt.addNames(valueOf(o), value) : op[0] === "-" ? Txt.dropNames(valueOf(o), value)
+                    : value || defaultOf(o));
             } else if (isString) {
                 const value = m[5].replace(/\\([\\ ])/g, "$1");
                 if (value)

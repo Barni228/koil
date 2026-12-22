@@ -2183,3 +2183,39 @@ function addHighlight(t, spans, start, end, current) {
         s = e + 1;
     }
 }
+
+// The names in `names`, a list between commas (:set findskip).
+function namesIn(names) {
+    return names.split(",").map(name => name.trim()).filter(name => name);
+}
+
+// The list `names` with those of the list `more` it hasn't after its own, or
+// without those of `less`: as :set findskip+= and -= do. With a space after
+// each comma, unless it's written without.
+function addNames(names, more) {
+    const had = namesIn(names);
+    const added = namesIn(more).filter((name, i, all) => !had.includes(name) && all.indexOf(name) === i);
+    return had.concat(added).join(/,\S/.test(names) ? "," : ", ");
+}
+function dropNames(names, less) {
+    const dropped = namesIn(less);
+    return namesIn(names).filter(name => !dropped.includes(name)).join(/,\S/.test(names) ? "," : ", ");
+}
+
+// The lines of a list to pick from of `names` that finding could skip (each a
+// skips::Name), each name in `color`, with how much is in its folders, as
+// `count` writes a number. In columns, but for a name too long for them, as
+// the Settings window is narrow, and what tells whether to skip it under each:
+// that git ignores it, or else where most of it is.
+function skipLines(names, count, color) {
+    const nameWidth = Math.max(...names.map(s => s.name.length).filter(length => length <= 16), 0);
+    const itemsWidth = Math.max(...names.map(s => count(s.items).length));
+    return names.map(s => ({
+        text: s.name.padEnd(nameWidth) + "  " + count(s.items).padStart(itemsWidth) + " items\n"
+            + (s.folders === 1 ? "1 folder" : count(s.folders) + " folders") + ", "
+            + (s.ignored ? "ignored by git" : "most in " + s.biggest),
+        lead: { length: s.name.length, color: color },
+        searchIn: [[0, s.name.length]],
+        picked: false
+    }));
+}

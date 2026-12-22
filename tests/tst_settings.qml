@@ -135,15 +135,11 @@ TestCase {
         }
         function loadFontFamilies() {
         }
-        // The dirs names to skip were looked for in, and how many times that
-        // was stopped.
-        property var skipsIn: []
+        // How many times names to skip were looked for, and that was stopped.
+        property int skipsFound: 0
         property int skipsStopped: 0
-        function findDir() {
-            return "~/src";
-        }
-        function findSkips(dir) {
-            skipsIn = skipsIn.concat([dir]);
+        function findSkips() {
+            skipsFound++;
         }
         function stopSkips() {
             skipsStopped++;
@@ -179,7 +175,7 @@ TestCase {
     }
 
     function init() {
-        app.skipsIn = [];
+        app.skipsFound = 0;
         app.skipsStopped = 0;
         win.restoreDefaults();
         win.open();
@@ -249,14 +245,14 @@ TestCase {
         verify(!win.visible);
     }
 
-    // Find skips' button looks for names in the dir listed, and lists them
-    // to pick from: those picked go after the ones it has.
+    // Find skips' button looks for names in the home dir, and lists them to
+    // pick from: those picked go after the ones it has.
     function test_suggestSkips() {
         const dialog = win.confirm;
         saved.findSkip = "backups, *.tmp,";
         win.suggestSkips();
-        compare(app.skipsIn, ["~/src"]);
-        compare(win.skipsNote(), "Looking through “~/src”…");
+        compare(app.skipsFound, 1);
+        compare(win.skipsNote(), "Looking through your home folder…");
         const names = [
             { name: "target", items: 24592, folders: 2, ignored: true, biggest: "koil/target" },
             { name: "site-packages", items: 864, folders: 1, ignored: true, biggest: "tts/Lib/site-packages" },
@@ -266,7 +262,7 @@ TestCase {
         tryCompare(dialog, "opened", true);
         compare(win.skipsNote(), "");
         const count = n => n.toLocaleString(Qt.locale(), "f", 0);
-        compare(dialog.text, "Which names should finding skip? In “~/src” it goes through " + count(30000) + " files and folders.");
+        compare(dialog.text, "Which names should finding skip? In your home folder it goes through " + count(30000) + " files and folders.");
         const big = count(24592), pad = text => text.padStart(big.length);
         compare(dialog.picks.items.map(item => item.text), [
             "target         " + big + " items\n2 folders, ignored by git",
@@ -295,7 +291,7 @@ TestCase {
         const some = { items: 300, names: [{ name: "out", items: 200, folders: 1, ignored: true, biggest: "out" }], message: "" };
         win.suggestSkips();
         win.showSkips(none);
-        verify(win.skipsNote().startsWith("No name stands out in “~/src”."), win.skipsNote());
+        verify(win.skipsNote().startsWith("No name stands out in your home folder."), win.skipsNote());
         win.suggestSkips();
         win.showSkips({ items: 0, names: [], message: "It can't be read" });
         compare(win.skipsNote(), "It can't be read");

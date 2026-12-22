@@ -216,6 +216,11 @@ pub mod qobject {
         #[qinvokable]
         fn find_skips(self: Pin<&mut Koil>, dir: &QString, skip: &QString);
 
+        /// The same for the user to wait for: a `skips::Skips`, once
+        /// they're found, whose `message` says if Esc stopped it.
+        #[qinvokable]
+        fn skips(self: Pin<&mut Koil>, dir: &QString, skip: &QString) -> QString;
+
         /// What `find_skips` looks for isn't waited for any more.
         #[qinvokable]
         fn stop_skips(self: Pin<&mut Koil>);
@@ -976,6 +981,29 @@ impl KoilRust {
         self.sizes.want(dirs, self.measure())
     }
 
+    /// What finds the names that finding in `dir` could skip, besides those
+    /// in `skip` (see `find_skips`), on any thread, until `stop` is set: a
+    /// `skips::Skips`, as JSON.
+    fn skips_in(
+        &self,
+        dir: &QString,
+        skip: &QString,
+        stop: Arc<AtomicBool>,
+    ) -> impl FnOnce() -> QString + Send + use<> {
+        let settings = Settings {
+            find_skip: listing::names_between_commas(&skip.to_string()),
+            ..self.settings()
+        };
+        let (koil, dir) = (self.koil.shared(), dir.to_string());
+        move || {
+            let found = skips::skips(&koil, &dir, settings, stop);
+            to_json(&found.unwrap_or_else(|error| Skips {
+                message: listing::describe_open(&error),
+                ..Skips::default()
+            }))
+        }
+    }
+
     /// The dirs whose sizes the listing shows (see `sized`).
     fn sized_dirs(&self) -> Vec<PathBuf> {
         (self.sized.iter())
@@ -1428,21 +1456,9 @@ impl qobject::Koil {
 
     fn find_skips(mut self: Pin<&mut Self>, dir: &QString, skip: &QString) {
         self.as_mut().stop_skips();
-        let settings = Settings {
-            find_skip: listing::names_between_commas(&skip.to_string()),
-            ..self.settings()
-        };
-        let stop = Arc::new(AtomicBool::new(false));
-        self.as_mut().rust_mut().skips_stop = Arc::clone(&stop);
-        let (koil, dir) = (self.koil.shared(), dir.to_string());
-        let stopped = Arc::clone(&stop);
-        let job = move || {
-            let found = skips::skips(&koil, &dir, settings, stop);
-            to_json(&found.unwrap_or_else(|error| Skips {
-                message: listing::describe_open(&error),
-                ..Skips::default()
-            }))
-        };
+        let stopped = Arc::new(AtomicBool::new(false));
+        self.as_mut().rust_mut().skips_stop = Arc::clone(&stopped);
+        let job = self.skips_in(dir, skip, Arc::clone(&stopped));
         // Without threads, on the web.
         if cfg!(target_os = "emscripten") {
             return self.skips_found(job());
@@ -1456,6 +1472,19 @@ impl qobject::Koil {
                 }
             });
         });
+    }
+
+    fn skips(mut self: Pin<&mut Self>, dir: &QString, skip: &QString) -> QString {
+        let stop = Arc::new(AtomicBool::new(false));
+        let job = self.skips_in(dir, skip, Arc::clone(&stop));
+        let found = self.as_mut().in_work("Looking", (BLOCKS_FOR, true), job);
+        found.unwrap_or_else(|| {
+            stop.store(true, Ordering::Relaxed);
+            to_json(&Skips {
+                message: STOPPED.to_string(),
+                ..Skips::default()
+            })
+        })
     }
 
     fn stop_skips(self: Pin<&mut Self>) {

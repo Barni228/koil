@@ -4,6 +4,8 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 
+import "text.js" as Txt
+
 // The Settings window (Cmd+,): font, font size, line numbers, syntax
 // colors, word wrap, whitespace in the selection, whether brackets close
 // themselves, whether new lines are indented, spell checking, theme, whether folders
@@ -77,9 +79,9 @@ Window {
     property bool changingCommand: false
     property string commandError: ""
 
-    // The dir that names to skip are looked for in, while they are (see
-    // suggestSkips), and why none are listed once they were.
-    property string skipsIn: ""
+    // Whether names to skip are looked for (see suggestSkips), and why none
+    // are listed once they were.
+    property bool findingSkips: false
     property string skipsError: ""
 
     // How tall the settings get before they scroll: about half of them at
@@ -140,58 +142,43 @@ Window {
     }
     // What the Find skips row says under its field, if anything.
     function skipsNote() {
-        return skipsIn ? qsTr("Looking through “%1”…").arg(skipsIn) : skipsError;
+        return findingSkips ? qsTr("Looking through your home folder…") : skipsError;
     }
-    // Find skips' button: looks for the names that finding could skip, in
-    // the dir it looks in now (see skips.rs), which showSkips then lists.
+    // Find skips' button: looks for the names that finding could skip in the
+    // home dir (see skips.rs), as what's saved here is skipped everywhere,
+    // which showSkips then lists.
     function suggestSkips() {
         // What's typed there is saved as it loses the keys, and left out.
         skipInput.focus = false;
         skipsError = "";
-        skipsIn = app.findDir();
-        app.findSkips(skipsIn);
+        findingSkips = true;
+        app.findSkips();
     }
     function stopSkips() {
-        skipsIn = "";
+        findingSkips = false;
         app.stopSkips();
     }
     // Lists the names found (a skips::Skips), to pick those that Find skips
     // gets.
     function showSkips(skips) {
-        const dir = skipsIn;
-        skipsIn = "";
+        const asked = findingSkips;
+        findingSkips = false;
         // Something else was asked meanwhile.
-        if (!dir || confirmDialog.opened)
+        if (!asked || confirmDialog.opened)
             return;
         if (skips.message || !skips.names.length) {
             skipsError = skips.message
-                || qsTr("No name stands out in “%1”. `gsi` in the listing shows which folders have the most in them.").arg(dir);
+                || qsTr("No name stands out in your home folder. `gsi` in the listing shows which folders have the most in them.");
             return;
         }
         const count = n => n.toLocaleString(Qt.locale(), "f", 0);
-        // In columns, but for a name too long for them, as the window is
-        // narrow, and what tells whether to skip it under each: that git
-        // ignores it, or else where most of it is.
-        const nameWidth = Math.max(...skips.names.map(s => s.name.length).filter(length => length <= 16), 0);
-        const itemsWidth = Math.max(...skips.names.map(s => count(s.items).length));
-        const lines = skips.names.map(s => ({
-            text: s.name.padEnd(nameWidth) + "  " + count(s.items).padStart(itemsWidth) + " " + qsTr("items") + "\n"
-                + (s.folders === 1 ? qsTr("1 folder") : qsTr("%1 folders").arg(count(s.folders))) + ", "
-                + (s.ignored ? qsTr("ignored by git") : qsTr("most in %1").arg(s.biggest)),
-            lead: { length: s.name.length, color: theme.directory },
-            searchIn: [[0, s.name.length]],
-            picked: false
-        }));
-        confirmDialog.ask(qsTr("Which names should finding skip? In “%1” it goes through %2 files and folders.")
-            .arg(dir).arg(count(skips.items)), lines, picked => skipNames(picked.map(i => skips.names[i].name)), null, null,
+        const lines = Txt.skipLines(skips.names, count, theme.directory);
+        confirmDialog.ask(qsTr("Which names should finding skip? In your home folder it goes through %1 files and folders.")
+            .arg(count(skips.items)), lines,
+            picked => app.changeSetting("findSkip", Txt.addNames(settings.findSkip, picked.map(i => skips.names[i].name).join(","))),
+            null, null,
             { yes: qsTr("Skip"), cancel: true, showRow: true });
     }
-    // Adds `names` to those Find skips has.
-    function skipNames(names) {
-        const had = settings.findSkip.split(",").map(name => name.trim()).filter(name => name);
-        app.changeSetting("findSkip", had.concat(names).join(", "));
-    }
-
     // What the Shell environment row says under it: off, the files that
     // the shell :! runs in reads as a login shell (see shell.rs's
     // `command`), by its name.
@@ -933,7 +920,7 @@ Window {
 
                 SettingLabel {
                     text: qsTr("Find skips")
-                    about: qsTr("The folders and files that finding by words (`Space f`) leaves out, with what's in them: their whole names, between commas, where a `*` is any text. One you look for by its name is found all the same. The button lists names worth skipping, by how much is in their folders, in the folder Koil shows: those git ignores, and those several folders have. `:set findskip` changes it until Koil quits.")
+                    about: qsTr("The folders and files that finding by words (`Space f`) leaves out, with what's in them: their whole names, between commas, where a `*` is any text. One you look for by its name is found all the same. The button lists names worth skipping in your home folder, by how much is in their folders: those git ignores, and those several folders have. `:skips` lists those of the folder you're in. `:set findskip` changes it until Koil quits.")
                 }
                 Rectangle {
                     Layout.fillWidth: true
@@ -981,7 +968,7 @@ Window {
                         anchors.verticalCenter: parent.verticalCenter
                         iconPath: "M2 4 H14 M2 8 H6.5 M2 12 H6 M13 9.75 A2.5 2.5 0 1 0 8 9.75 A2.5 2.5 0 1 0 13 9.75 Z M12.3 11.6 L14.3 13.6"
                         tip: qsTr("Suggest Names to Skip")
-                        enabled: !win.skipsIn
+                        enabled: !win.findingSkips
                         onClicked: win.suggestSkips()
                     }
                 }

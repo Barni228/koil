@@ -269,13 +269,14 @@
     looked in, between commas, as vim's wildignore. The button in its field
     (`suggestSkips` in SettingsWindow.qml, `Koil.findSkips`, skips.rs) lists
     the ones worth it, a question with a list to pick from, whose Skip adds
-    the picked ones to those saved. They're looked for in the dir `Space f`
-    would look in (`findDir`), which the question names, and with what it
-    would go through (`:set hidden` and `gitignore`, but Settings' own
-    names), as what takes long is different in each dir. koil-core's `find_dirs` walks it (every dir, and how many
-    entries it has, with no limit: over 1,000,000 paths, which `Space f`
-    can't walk once, is where it's needed most), on a thread, stopped if
-    the window closes: 0.5 s for a home dir of 135,000 paths, both walks.
+    the picked ones to those saved. They're looked for in the home dir, as
+    what's saved is skipped everywhere (it was the dir listed at first,
+    which had nothing to do with the window), with what finding there goes
+    through (`:set hidden` and `gitignore`, but Settings' own names).
+    koil-core's `find_dirs` walks it (every dir, and how many entries it
+    has, with no limit: over 1,000,000 paths, which `Space f` can't walk
+    once, is where it's needed most), on a thread, stopped if the window
+    closes: 0.5 s for a home dir of 135,000 paths, both walks.
     - *Which names* (`suggest`): counting every name gave `stuff` and
       `Programing` first, as they hold everything, then `target`, `debug` and
       `deps`, each in the one before. So first those of the dirs that git
@@ -297,6 +298,23 @@
       None is picked at first: skipped by mistake, a name is quietly not
       found any more. The counts aren't added up as they're picked, as one
       name's dirs can be in another's.
+    - *Until Koil quits*: `:skips` (`listSkips` in main.qml, vim's
+      `skipsRequested`) is the same list (`Txt.skipLines`) over the listing,
+      of the dir `Space f` would look in (`findDir`), which it names, as
+      `:set` is to Settings: a find is slow in one dir, where some names are
+      worth skipping only for now, and everything in the Settings window
+      is saved. So its Skip adds to the names in use (`vim.findSkip`), and it
+      leaves out those, not the saved ones. The button apart, Save, adds to
+      both, each to its own, as `changeSetting` alone would have the saved
+      ones take the place of those skipped for now. The user waits for it
+      (`Koil.skips`, `in_work`), until Esc, as a list that came up later
+      would take the keys typed meanwhile. What's found then, listed or as
+      it's typed, is found again without them (`onFindSkipChanged`).
+      It has no Space key: it's rare, and a shortcut can run it.
+    - `:set findskip+=` and `-=` add names and take them out, as vim's do in
+      a list between commas (an option's `list`; `Txt.addNames`,
+      `Txt.dropNames`), and Tab after `-=` lists those it has. Other texts
+      (`shell`) have neither.
 - **Path history** (`pathHistory` in main.qml, `vim.lineHistory`): every
   location the listing shows goes last in the history (`onLocationChanged`,
   so from the field, Enter, `-`, Open Folder, or the open dir renamed on

@@ -1283,14 +1283,46 @@ ApplicationWindow {
         return findIn || koil.shownDir();
     }
 
-    // Looks for the names that finding in `dir` could skip, for the
+    // Looks for the names that finding in the home dir could skip, for the
     // Settings window (see SettingsWindow.suggestSkips), which stopSkips
     // stops.
-    function findSkips(dir) {
-        koil.findSkips(dir, settings.findSkip);
+    function findSkips() {
+        koil.findSkips("~", settings.findSkip);
     }
     function stopSkips() {
         koil.stopSkips();
+    }
+
+    // :skips: lists the names that finding could skip in the dir it looks in
+    // now, besides those it does, as the Settings window does (its
+    // showSkips), to skip those picked until Koil quits, as :set findskip+=
+    // does, or with Save, always.
+    function listSkips() {
+        const dir = findDir(), r = JSON.parse(koil.skips(dir, vim.findSkip));
+        if (r.message) {
+            vim.showError(r.message);
+            return;
+        }
+        if (!r.names.length) {
+            vim.showMessage("No name stands out in “" + dir + "”. " + Txt.key("gsi") + " shows which folders have the most in them.");
+            return;
+        }
+        const count = n => n.toLocaleString(Qt.locale(), "f", 0);
+        const skip = (picked, saves) => {
+            const names = picked.map(i => r.names[i].name).join(",");
+            const used = Txt.addNames(vim.findSkip, names);
+            if (saves)
+                changeSetting("findSkip", Txt.addNames(settings.findSkip, names));
+            // After that, which uses the saved ones alone.
+            vim.findSkip = used;
+            const what = picked.length === 1 ? "“" + names + "”" : picked.length + " names";
+            vim.showMessage(saves ? "Finding always skips " + what + " now (Find skips in Settings)"
+                : "Finding skips " + what + " until Koil quits. " + Txt.key(":set findskip&") + " goes back to those saved.");
+        };
+        confirmDialog.ask("Which names should finding skip until Koil quits? Save skips them always. In “" + dir
+            + "” it goes through " + count(r.items) + " files and folders.",
+            Txt.skipLines(r.names, count, theme.directory), picked => skip(picked, false), null, null,
+            { yes: "Skip", cancel: true, showRow: true, extra: { label: "Save", key: Qt.Key_S, action: picked => skip(picked, true) } });
     }
 
     // The name of the dir at `path`, as the find label has it: its last
@@ -5285,6 +5317,7 @@ ApplicationWindow {
         onEditRequested: (path, force) => root.edit(path, force)
         onSaveAsRequested: (path, force) => root.saveAsPath(path, force)
         onEmptyTrashRequested: root.emptyTrash()
+        onSkipsRequested: root.listSkips()
         // On the web, `"+` and `"*` wait for the browser's clipboard (see
         // Vim.asyncClipboard).
         asyncClipboard: root.web
@@ -5329,7 +5362,12 @@ ApplicationWindow {
         // Not as they're put back, once something else is listed.
         onFindSortChanged: if (root.finds) root.settingChanged()
         onFindSortReverseChanged: if (root.finds) root.settingChanged()
-        onFindSkipChanged: if (root.finds) root.settingChanged()
+        onFindSkipChanged: {
+            if (root.finds)
+                root.settingChanged();
+            else if (root.found || root.findRequest)
+                Qt.callLater(root.previewFind); // once koil has it
+        }
         onModeChanged: if (root.findIn) Qt.callLater(root.dropEmptyFind)
         onDirsFirstChanged: root.settingChanged()
         // The text without the preview can change while the editor's

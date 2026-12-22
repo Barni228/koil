@@ -373,7 +373,7 @@ TestCase {
         property var saved: ({})
 
         function saves(property) {
-            return ["fontSize", "number", "wrap", "shell", "colorScheme"].includes(property);
+            return ["fontSize", "number", "wrap", "shell", "colorScheme", "findSkip"].includes(property);
         }
         function moreOptions() {
             return [{ name: "startdir", property: "startDir", default: "", blank: "~" }];
@@ -489,6 +489,13 @@ TestCase {
 
         target: vim
         signalName: "saveAsRequested"
+    }
+
+    SignalSpy {
+        id: skipsCommands
+
+        target: vim
+        signalName: "skipsRequested"
     }
 
     SignalSpy {
@@ -2475,6 +2482,49 @@ TestCase {
         compare(emptyTrashCommands.count, 2);
         keys(":emptytrash x<CR>");
         compare(vim.message, "E492: Not an editor command: emptytrash x");
+    }
+
+    // :skips asks Koil to list the names finding could skip.
+    function test_skipsCommand() {
+        load("a");
+        skipsCommands.clear();
+        keys(":skips<CR>:skip<CR>");
+        compare(skipsCommands.count, 2);
+        keys(":skips x<CR>");
+        compare(vim.message, "E492: Not an editor command: skips x");
+    }
+
+    // :set findskip+= adds names to those it has, and -= takes them out,
+    // as vim's do in a list between commas; not a text that's no list.
+    function test_setNames() {
+        load("a");
+        keys(":set findskip+=target<CR>");
+        compare(vim.findSkip, "target");
+        keys(":set findskip+=my\\ files,target,*.tmp<CR>");
+        compare(vim.findSkip, "target, my files, *.tmp");
+        keys(":set findskip-=<Tab>");
+        compare(vim.commandCompletion.options.map(o => o.name), ["target", "my\\ files", "*.tmp"]);
+        keys("<Esc><Esc>:set findskip-=my<Tab>");
+        compare(vim.commandLine, ":set findskip-=my\\ files");
+        keys("<CR>");
+        compare(vim.findSkip, "target, *.tmp");
+        // One it hasn't is no mistake, and as it's written, so it stays.
+        keys(":set findskip-=other findskip=a,b<CR>:set findskip+=c<CR>");
+        compare(vim.findSkip, "a,b,c");
+        keys(":set findskip-=a,b,c<CR>");
+        compare(vim.findSkip, "");
+        verify(!vim.messageIsError);
+        keys(":set findskip^=a<CR>");
+        compare(vim.message, "E474: Invalid argument: findskip^=a");
+        keys(":set shell+=a<CR>");
+        compare(vim.message, "E474: Invalid argument: shell+=a");
+        // The saved ones too, which it then uses.
+        vim.savedSettings = savedStore;
+        savedStore.saved = { findSkip: "backups" };
+        vim.findSkip = "other";
+        keys(":settings findskip+=target<CR>");
+        compare([savedStore.saved.findSkip, vim.findSkip], ["backups, target", "backups, target"]);
+        vim.savedSettings = null;
     }
 
     // In a browser (asyncClipboard), a key that reads the "+ register waits
