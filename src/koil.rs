@@ -336,6 +336,11 @@ pub mod qobject {
         #[qinvokable]
         fn current_dir(self: &Koil) -> QString;
 
+        /// The same as Koil shows it (see `listing::show_path`), which on
+        /// Windows has `/`.
+        #[qinvokable]
+        fn shown_dir(self: &Koil) -> QString;
+
         /// The file `:e` opens for `location` (see `listing::file_at`):
         /// `{ path, message }`, `path` "" if it isn't one, which is then
         /// listed, and `message` why there's none to tell: the user
@@ -1646,6 +1651,10 @@ impl qobject::Koil {
 
     fn current_dir(&self) -> QString {
         path_string(self.koil.current_dir())
+    }
+
+    fn shown_dir(&self) -> QString {
+        QString::from(listing::show_path(self.koil.current_dir()).as_str())
     }
 
     fn file_at(mut self: Pin<&mut Self>, location: &QString) -> QString {

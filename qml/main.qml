@@ -1278,7 +1278,7 @@ ApplicationWindow {
     // Where Space f finds: where the field's words are looked for, or the
     // dir listed.
     function findDir() {
-        return findIn || doc.shownPath(koil.currentDir());
+        return findIn || koil.shownDir();
     }
 
     // The name of the dir at `path`, as the find label has it: its last
@@ -5755,7 +5755,7 @@ ApplicationWindow {
                     id: dropLabel
 
                     padding: 10 * theme.zoom
-                    text: root.webDragging ? qsTr("Import into “%1”").arg(doc.shownPath(koil.currentDir()))
+                    text: root.webDragging ? qsTr("Import into “%1”").arg(koil.shownDir())
                         : qsTr("Open “%1”").arg(dropArea.name)
                     font.pixelSize: Math.round(13 * theme.zoom)
                     color: theme.text
