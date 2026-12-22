@@ -2924,7 +2924,7 @@ ApplicationWindow {
         const request = JSON.stringify({
             shell: vim.shell || systemShell,
             command: command,
-            cwd: koil.currentDir(),
+            cwd: shellDir(),
             file: file,
             cfile: cfile ? found : none,
             input: filter ? vim.filterInput(range.first, last, lines) : null,
@@ -3167,6 +3167,14 @@ ApplicationWindow {
             vim.showError(title + " (" + exit + ")");
         else
             vim.showMessage(title);
+    }
+
+    // The dir shell commands run in: the one Koil has open, or if it has
+    // none yet, as with a file opened from the command line, the file's
+    // (shown, or kept under the scratchpad).
+    function shellDir() {
+        const file = filePath || keptFiles()[0]?.path;
+        return koil.currentDir() || (file ? doc.dirOf(file) : doc.homeDir());
     }
 
     // Copies what's selected in K's box or the status line's error, which

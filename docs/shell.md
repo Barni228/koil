@@ -5,7 +5,9 @@
   completion): `:!cmd` runs `cmd` in the shell (`:set shell`, a vim
   setting the Settings window saves; empty for `System.defaultShell`:
   `$SHELL`, or `%ComSpec%` on Windows, as vim's) in the dir koil has open
-  (`Koil.currentDir`, also while a file is, as vim's cwd), with nothing on
+  (`Koil.currentDir`, also while a file is, as vim's cwd; `shellDir`: the
+  file's own dir if Koil has none open yet, as with one opened from the
+  command line, where every command failed), with nothing on
   its stdin. `%` in it is, as in vim, the file (relative to that dir if
   it's in it), but in the listing the entry on the cursor's line, where
   its ID is on disk, as for Space r (`listing::paths_on_lines`; a new
