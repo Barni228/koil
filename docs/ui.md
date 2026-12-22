@@ -19,7 +19,13 @@
   for a path, which can have a backquote) and `IconButton` for small
   buttons.
 - **Settings**: `settings` (a QtCore `Settings` in main.qml) holds the saved
-  values. The ones in use are vim's (`fontSize`, `fontFamily`, `number`,
+  values. One that isn't saved yet, as a new version has, makes Qt save all
+  of them (`QQmlSettings`' `load`), but with the values they have at that
+  point, before those declared after it are loaded: so an update to one
+  with a new setting reset the user's shortcuts and Start in, though only
+  from the second start on, as the first had loaded them.
+  `Component.onCompleted` there has Qt take them all again, once they're
+  loaded, before it writes them. The ones in use are vim's (`fontSize`, `fontFamily`, `number`,
   `relativeNumber`, `syntax`, `wrap`, `visualWhitespace`, `shell`,
   `dirsFirst`, `findSkip` (see Finding), `autoSave`, `autoPairs` (see Auto pairs), `autoIndent` (see
   Auto-indent), `spell`, `spellCode` and `spellNames` (see Spelling),

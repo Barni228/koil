@@ -4773,6 +4773,12 @@ ApplicationWindow {
     Settings {
         id: settings
 
+        // Once one of these isn't saved yet (a new version's), Qt saves them
+        // all, but as they are when it finds that, while it's still loading
+        // them: those after it here were reset, the shortcuts among them.
+        // Any one's change has it take them all again, as they are now.
+        Component.onCompleted: startDirChanged()
+
         property int fontSize: root.defaultFontSize
         property string fontFamily: root.defaultFontFamily
         property string colorScheme: "system"

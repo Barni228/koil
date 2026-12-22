@@ -1,5 +1,6 @@
 pragma ComponentBehavior: Bound
 
+import QtCore
 import QtQuick
 import QtQuick.Controls
 import QtTest
@@ -25,6 +26,53 @@ TestCase {
 
         palette: editor.palette
         font: editor.font
+    }
+
+    // The settings a version of Koil saves, and those the next one does,
+    // which has one more, before the others, as main.qml's has them. In a
+    // file of their own, each run apart in it.
+    readonly property url savedFile: StandardPaths.writableLocation(StandardPaths.TempLocation) + "/koil-tst-settings.ini"
+    readonly property string savedRun: "run" + Date.now()
+    Component {
+        id: olderSettings
+
+        Settings {
+            location: tc.savedFile
+            category: tc.savedRun
+            property string startDir: ""
+            property string shortcuts: "[]"
+        }
+    }
+    Component {
+        id: newerSettings
+
+        Settings {
+            location: tc.savedFile
+            category: tc.savedRun
+            property bool spell: false
+            property string startDir: ""
+            property string shortcuts: "[]"
+            Component.onCompleted: startDirChanged()
+        }
+    }
+
+    // A new version's setting doesn't reset those saved before, which Qt's
+    // Settings did the next time Koil started (see main.qml's).
+    function test_newSetting() {
+        const started = component => {
+            const s = component.createObject(tc);
+            const values = [s.startDir, s.shortcuts];
+            return { settings: s, values: values, quit: () => { s.destroy(); wait(0); } };
+        };
+        const older = started(olderSettings);
+        older.settings.startDir = "~/src";
+        older.settings.shortcuts = "[1]";
+        older.quit();
+        for (let i = 0; i < 3; i++) {
+            const newer = started(newerSettings);
+            compare(newer.values, ["~/src", "[1]"], "start " + i);
+            newer.quit();
+        }
     }
 
     // The saved settings, those the window shows.
