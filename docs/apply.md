@@ -280,7 +280,9 @@
   write's new time does, so for a file listed (`Filter::files`, from
   `listing::looks`, by its path) the thread reads its permissions again
   (`listing::runs`), which costs a write one `lstat`, and only a change of
-  what its name shows syncs. Then it
+  what its name shows syncs. Windows tells a write as it does a change of
+  attributes (`ModifyKind::Any`), so there only one that hides a file
+  listed, or may show one that wasn't, does. Then it
   queues `changedOnDisk` once per burst (`queued`). `syncTimer` then syncs
   (`syncListing`) 100 ms later, and not again for four times as long as
   the last sync took (a pattern's walk can be slow; `scheduleSync`); not

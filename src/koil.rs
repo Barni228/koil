@@ -734,6 +734,9 @@ struct Filter {
     /// Every file listed, and whether it can be run, which its name shows
     /// (see `listing::Looks`).
     files: Arc<HashMap<PathBuf, bool>>,
+    /// Whether hidden entries aren't shown, which a file's attributes make
+    /// it on Windows.
+    hides: bool,
 }
 
 impl Filter {
@@ -754,6 +757,15 @@ impl Filter {
                 })
             }
             EventKind::Modify(ModifyKind::Data(_)) if !self.writes => false,
+            // Windows tells a write and a change of attributes alike: only
+            // one that hides what's listed, or may show what wasn't, matters.
+            EventKind::Modify(ModifyKind::Any) if cfg!(windows) && !self.writes => {
+                self.hides
+                    && (event.paths.iter()).any(|path| match self.files.contains_key(path) {
+                        true => listing::hidden(path),
+                        false => self.watched.affects(path) && !listing::hidden(path),
+                    })
+            }
             _ => event.need_rescan() || event.paths.iter().any(|p| self.watched.affects(p)),
         }
     }
@@ -1166,6 +1178,7 @@ impl qobject::Koil {
             watched: rust.koil.watched(),
             writes: rust.koil.sort().by.reads_metadata(),
             files: rust.files.clone(),
+            hides: !rust.koil.settings().show_hidden,
         };
         let dirs = filter.watched.dirs.iter();
         rust.on_share = remote::any_network(dirs.map(|(dir, _)| dir.as_path()));
@@ -2249,6 +2262,48 @@ mod tests {
         assert!(current.is_as_copied());
         current.stop_reading();
         assert!(!current.is_as_copied() && stopped(&second));
+    }
+
+    /// Windows tells a write as it tells a change of attributes: only one
+    /// that hides what's listed, or shows what wasn't, matters, and with
+    /// hidden entries shown, none does.
+    #[cfg(windows)]
+    #[test]
+    fn writes_on_windows() {
+        let dir = tempfile::tempdir().unwrap();
+        // As koil-core has it, which the paths told are compared with.
+        let root = dunce::canonicalize(dir.path()).unwrap();
+        let (listed, other) = (root.join("listed"), root.join("other"));
+        for file in [&listed, &other] {
+            fs::write(file, "").unwrap();
+        }
+        let attrib = |flag: &str, path: &Path| {
+            let mut command = std::process::Command::new("attrib");
+            assert!(command.arg(flag).arg(path).status().unwrap().success());
+        };
+        let event = |kind, path: &Path| notify::Event::new(kind).add_path(path.to_path_buf());
+        let modify = EventKind::Modify(ModifyKind::Any);
+        let mut koil = koil_core::Koil::default();
+        koil.open(&root).unwrap();
+        let filter = |hides, writes| Filter {
+            watched: koil.watched(),
+            writes,
+            files: Arc::new(HashMap::from([(listed.clone(), false)])),
+            hides,
+        };
+        attrib("+h", &other);
+        assert!(!filter(true, false).matters(&event(modify, &listed)));
+        assert!(!filter(true, false).matters(&event(modify, &other)));
+        // Sorted by size, a write changes what's shown.
+        assert!(filter(true, true).matters(&event(modify, &listed)));
+        // Files that come and go always matter.
+        let create = EventKind::Create(notify::event::CreateKind::Any);
+        assert!(filter(true, false).matters(&event(create, &root.join("new"))));
+        attrib("+h", &listed);
+        attrib("-h", &other);
+        assert!(filter(true, false).matters(&event(modify, &listed)));
+        assert!(filter(true, false).matters(&event(modify, &other)));
+        assert!(!filter(false, false).matters(&event(modify, &listed)));
     }
 
     /// A chmod that makes a file listed one that can be run, or one that
