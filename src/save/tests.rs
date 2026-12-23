@@ -143,3 +143,32 @@ fn test_write_keeps_what_macos_does() {
     assert_eq!(before.created().unwrap(), after.created().unwrap());
     assert_eq!((before.uid(), 12), (after.uid(), after.gid()));
 }
+
+/// What a Koil that was killed while it saved left is taken away by the next
+/// save there, but only what can't be a save that's still going on.
+#[cfg(target_os = "macos")]
+#[test]
+fn test_leftovers() {
+    let (day, now) = (24 * 60 * 60, 5);
+    let none = |_: i32| false;
+    assert!(is_leftover(".koil-123-456789", day, none));
+    assert!(!is_leftover(".koil-123-456789", now, none));
+    assert!(!is_leftover(".koil-123-456789", day, |pid| pid == 123));
+    for other in [
+        ".koil-notes",
+        ".koil-1-",
+        ".koil--1",
+        ".koil-1-2.txt",
+        "x.koil-1-2",
+    ] {
+        assert!(!is_leftover(other, day, none), "{other}");
+    }
+
+    // One that was just made stays, as another computer's can.
+    let temp = tempfile::tempdir().unwrap();
+    let file = temp.path().join("notes.txt");
+    fs::write(temp.path().join(".koil-999999999-1"), "half").unwrap();
+    write(&file, b"old").unwrap();
+    write(&file, b"new").unwrap();
+    assert_eq!(vec![".koil-999999999-1", "notes.txt"], names(temp.path()));
+}

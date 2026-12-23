@@ -81,7 +81,9 @@
   file as it was. `fs::write` empties it first, so it was left with
   nothing, and its text only in Koil. On macOS a new file is written next
   to it (`.koil-<pid>-…`) and renamed over it (`replace`), so a Koil
-  killed halfway leaves the old one whole too. It starts as a copy of the
+  killed halfway leaves the old one whole too (and the new one, which the
+  next save in that dir takes away, `take_leftovers`, once it's an hour
+  old and no Koil with its pid runs). It starts as a copy of the
   old one, which there keeps all it has (permissions, ACLs, tags,
   creation date, flags) and on APFS takes no room; its group is set
   after, as a new file's is its dir's. It's written in place, as before,

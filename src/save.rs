@@ -62,8 +62,11 @@ fn replace(path: &Path, fill: impl Fn(&mut File) -> io::Result<()>) -> io::Resul
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| d.subsec_nanos());
     // Not named after the file, whose name can be as long as one may be.
-    let name = format!(".koil-{}-{nanos}", std::process::id());
+    let name = format!("{NEW}{}-{nanos}", std::process::id());
     let new = New(path.with_file_name(name));
+    if let Some(dir) = path.parent() {
+        take_leftovers(dir);
+    }
     fs::copy(&path, &new.0)?;
     let mut file = writable(&new.0)?;
     file.set_len(0)?;
@@ -76,6 +79,59 @@ fn replace(path: &Path, fill: impl Fn(&mut File) -> io::Result<()>) -> io::Resul
         chown(&new.0, Some(was.uid()), Some(was.gid()))?;
     }
     fs::rename(&new.0, &path)
+}
+
+/// How the names of the new files `replace` writes start, then the pid of
+/// their Koil, a `-` and a number.
+#[cfg(target_os = "macos")]
+const NEW: &str = ".koil-";
+
+/// Takes away the new files that Koils killed while they saved left in
+/// `dir`, which can be big, and are hidden: nothing else would. Not in a dir
+/// with too many files to go through for each save.
+#[cfg(target_os = "macos")]
+fn take_leftovers(dir: &Path) {
+    use std::os::unix::fs::MetadataExt;
+    use std::time::{SystemTime, UNIX_EPOCH};
+    const MOST: usize = 10_000;
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs() as i64);
+    let runs = |pid: i32| {
+        // SAFETY: signal 0 is only a check, which nothing is sent for.
+        let sent = unsafe { libc::kill(pid, 0) } == 0;
+        sent || io::Error::last_os_error().raw_os_error() != Some(libc::ESRCH)
+    };
+    for item in fs::read_dir(dir).into_iter().flatten().flatten().take(MOST) {
+        let name = item.file_name();
+        if !name.as_encoded_bytes().starts_with(NEW.as_bytes()) {
+            continue;
+        }
+        let Ok(meta) = item.metadata() else {
+            continue;
+        };
+        if meta.is_file() && is_leftover(&name.to_string_lossy(), now - meta.ctime(), runs) {
+            let _ = fs::remove_file(item.path());
+        }
+    }
+}
+
+/// Whether the file `name`, last changed `age` seconds ago, is one a Koil
+/// that was killed left: one of `replace`'s, whose Koil doesn't run. On a
+/// share it can be another computer's, which `runs` doesn't know of, but
+/// none writes a file for an hour.
+#[cfg(target_os = "macos")]
+fn is_leftover(name: &str, age: i64, runs: impl Fn(i32) -> bool) -> bool {
+    const LONGEST: i64 = 60 * 60;
+    let rest = name.strip_prefix(NEW).and_then(|rest| rest.split_once('-'));
+    let Some((pid, number)) = rest else {
+        return false;
+    };
+    let digits = |text: &str| !text.is_empty() && text.bytes().all(|b| b.is_ascii_digit());
+    digits(pid)
+        && digits(number)
+        && age > LONGEST
+        && pid.parse().is_ok_and(|pid| pid > 0 && !runs(pid))
 }
 
 /// Whether writing failed as there's no room for it.
