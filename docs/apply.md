@@ -192,7 +192,20 @@
   A file that can't be read (half written) is as it was at the last
   merge, not empty, which would make every apply one the other undid, and
   each Koil writes it through a temp file of its own
-  (`history.json.<pid>.new`).
+  (`history.json.<pid>.new`). It's then written over, but kept as
+  `history.json.broken`, and an apply in it that has something this Koil
+  doesn't know, as a newer one's can (the installed one and a debug build
+  share the file), is written back as it was: a Koil that started with
+  such a file had no history, and wrote only its next apply. Two merge
+  one at a time (`history.lock`), or what one wrote while the other
+  merged was lost to both. An apply is in the history only once all of it
+  ran, so each step of an apply, a create or an undo is also kept as it
+  goes (`changing` in koil.rs, koil-core's `Koil::recording`), a line
+  before and after each in `running-<pid>-….jsonl` next to it, locked while its Koil runs,
+  which the merge after it takes away. A Koil that's killed meanwhile (a
+  Force Quit of a long apply) leaves it, unlocked, and the next merge has
+  what it did in the history (`Ran::recover`), so it can be undone, also
+  a swap that stopped halfway, with a file under a temp name.
 - **Deleting for good** (koil-core's No trash; read its CLAUDE.md): a
   share's folder has no trash (nor has a drive on Windows that isn't a
   fixed disk), so a delete there would be for good: Windows' shell

@@ -766,7 +766,7 @@ dependencies = [
 [[package]]
 name = "koil-core"
 version = "0.1.0"
-source = "git+https://github.com/Barni228/koil-core#3f9ca662b75cde8234666454656ff1d156a5de16"
+source = "git+https://github.com/Barni228/koil-core#ea15a8d54b00555ae897f2f9fd812fad0e66e6c0"
 dependencies = [
  "chrono",
  "dunce",
@@ -774,6 +774,7 @@ dependencies = [
  "filetime",
  "globset",
  "ignore",
+ "libc",
  "objc2-foundation",
  "pathfinding",
  "regex-automata",

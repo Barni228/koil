@@ -1184,6 +1184,22 @@ impl qobject::Koil {
         Some(result)
     }
 
+    /// Runs `job`, which has Koil change files (an apply, an undo, a create),
+    /// as `with_koil` does, keeping what it did as it goes, for a Koil
+    /// that's killed meanwhile (see `History::start`). It can't be stopped.
+    /// The history is merged after it.
+    fn changing<T: Send + 'static>(
+        mut self: Pin<&mut Self>,
+        waiting: &str,
+        job: impl FnOnce(&mut koil_core::Koil) -> T + Send + 'static,
+    ) -> Option<T> {
+        let running = self.as_mut().rust_mut().history.start();
+        self.with_koil(waiting, (BLOCKS_FOR, false), move |koil, _| match running {
+            Some(running) => koil.recording(move |ran| running.add(ran), job),
+            None => job(koil),
+        })
+    }
+
     /// Runs `job`, which has Koil read the disk, as `with_koil` does, until
     /// Esc, which stops the reading too (a pattern's walk can take long on
     /// any disk). It waits for a share (`remote`, see `reads_remote`)
@@ -1864,18 +1880,16 @@ impl qobject::Koil {
         // What it deletes for good is asked about first (see `for_good`),
         // as there's no trash where it is.
         let picked = actions.clone();
-        let applied = self
-            .as_mut()
-            .with_koil("Applying", (BLOCKS_FOR, false), move |koil, _| {
-                let lost: Vec<Option<PathBuf>> = (picked.iter())
-                    .map(|action| Some(action.deletes_for_good()?.to_path_buf()))
-                    .collect();
-                if !for_good && lost.iter().any(Option::is_some) {
-                    return Err(lost);
-                }
-                let lost: Vec<PathBuf> = lost.into_iter().flatten().collect();
-                Ok(koil.apply_only(&picked, &lost))
-            });
+        let applied = self.as_mut().changing("Applying", move |koil| {
+            let lost: Vec<Option<PathBuf>> = (picked.iter())
+                .map(|action| Some(action.deletes_for_good()?.to_path_buf()))
+                .collect();
+            if !for_good && lost.iter().any(Option::is_some) {
+                return Err(lost);
+            }
+            let lost: Vec<PathBuf> = lost.into_iter().flatten().collect();
+            Ok(koil.apply_only(&picked, &lost))
+        });
         let applied = match applied {
             Some(Ok(applied)) => applied,
             Some(Err(lost)) => {
@@ -1966,9 +1980,7 @@ impl qobject::Koil {
         let making = paths.clone();
         let created = self
             .as_mut()
-            .with_koil(waiting, (BLOCKS_FOR, false), move |koil, _| {
-                listing::create_now(koil, &making)
-            });
+            .changing(waiting, move |koil| listing::create_now(koil, &making));
         let created = created.unwrap_or_else(|| Err(format!("{waiting} failed")));
         let mut rust = self.rust_mut();
         let rust = &mut *rust;
@@ -2030,16 +2042,14 @@ impl qobject::Koil {
             steps
         };
         let picked = steps.clone();
-        let undone = self
-            .as_mut()
-            .with_koil("Undoing", (BLOCKS_FOR, false), move |koil, _| {
-                let steps = picked.iter().flat_map(|(applied, steps)| {
-                    steps.iter().filter_map(|&k| applied.steps.get(k))
-                });
-                undo_for_good(koil, steps, for_good, |koil, lost| {
-                    koil.undo_some(&picked, lost)
-                })
-            });
+        let undone = self.as_mut().changing("Undoing", move |koil| {
+            let steps = picked
+                .iter()
+                .flat_map(|(applied, steps)| steps.iter().filter_map(|&k| applied.steps.get(k)));
+            undo_for_good(koil, steps, for_good, |koil, lost| {
+                koil.undo_some(&picked, lost)
+            })
+        });
         let undone = match undone {
             Some(Ok(undone)) => undone,
             Some(Err(lost)) => {
@@ -2091,19 +2101,17 @@ impl qobject::Koil {
             rust.koil.history().iter().find(|a| a.time == time).cloned()
         };
         let picked = applied.clone();
-        let undone = self
-            .as_mut()
-            .with_koil("Undoing", (BLOCKS_FOR, false), move |koil, _| {
-                let Some(applied) = picked else {
-                    return Ok((Err(KoilError::NothingToUndo), true));
-                };
-                undo_for_good(koil, &applied.steps, for_good, |koil, lost| {
-                    let undone = koil.unapply(&applied, pending, lost);
-                    // Where the user was, if the apply took that away.
-                    let back = undone.is_err() || place.open_in(koil);
-                    (undone, back)
-                })
-            });
+        let undone = self.as_mut().changing("Undoing", move |koil| {
+            let Some(applied) = picked else {
+                return Ok((Err(KoilError::NothingToUndo), true));
+            };
+            undo_for_good(koil, &applied.steps, for_good, |koil, lost| {
+                let undone = koil.unapply(&applied, pending, lost);
+                // Where the user was, if the apply took that away.
+                let back = undone.is_err() || place.open_in(koil);
+                (undone, back)
+            })
+        });
         let (undone, back) = match undone {
             Some(Ok(undone)) => undone,
             Some(Err(lost)) => {

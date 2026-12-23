@@ -106,7 +106,10 @@ fn test_file_that_cant_be_read() {
     let b = applied(2, "/b");
     koil.set_history(vec![a.clone(), b.clone()]);
     history.merge(&mut koil);
-    assert_eq!(Some(vec![a, b]), read(&path));
+    assert_eq!(Read::Applies(vec![a, b], vec![]), read(&path));
+    // what was there is kept too
+    let broken = fs::read_to_string(temp.path().join("history.json.broken")).unwrap();
+    assert_eq!("[{\"time\":", broken);
 }
 
 #[test]
@@ -132,7 +135,7 @@ fn test_forget() {
     };
     one.forget(&mut koil_one, &[(shown(&b), vec![0]), (shown(&c), vec![0])]);
     assert_eq!(std::slice::from_ref(&a), koil_one.history());
-    assert_eq!(Some(vec![a.clone()]), read(&path));
+    assert_eq!(Read::Applies(vec![a.clone()], vec![]), read(&path));
     two.merge(&mut koil_two);
     assert_eq!([a], koil_two.history());
 }
@@ -176,4 +179,126 @@ fn test_forget_steps() {
     assert_eq!(std::slice::from_ref(&b), koil_two.history());
     one.merge(&mut koil_one);
     assert_eq!([b], koil_one.history());
+}
+
+/// The names of what's next to the history at `path`, but the lock.
+fn others(path: &Path) -> Vec<String> {
+    let mut names: Vec<String> = (fs::read_dir(path.parent().unwrap()).unwrap())
+        .map(|item| item.unwrap().file_name().into_string().unwrap())
+        .filter(|name| name != "history.json" && name != "history.lock")
+        .collect();
+    names.sort();
+    names
+}
+
+/// An apply that has something this Koil doesn't know, as a newer one can
+/// keep, stays in the file, also when this one starts with it.
+#[test]
+fn test_apply_of_a_newer_koil() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("history.json");
+    let (a, b, c) = (applied(1, "/a"), applied(2, "/b"), applied(3, "/c"));
+    let mut kept = serde_json::to_value([&a, &b]).unwrap();
+    kept[1]["steps"][0] = serde_json::json!({ "Later": "/b" });
+    fs::write(&path, kept.to_string()).unwrap();
+
+    let mut koil = Koil::default();
+    let mut history = History::at(Some(path.clone()));
+    history.merge(&mut koil);
+    assert_eq!(std::slice::from_ref(&a), koil.history());
+    koil.set_history(vec![a.clone(), c.clone()]);
+    history.merge(&mut koil);
+    assert_eq!(
+        Read::Applies(vec![a, c.clone()], vec![kept[1].clone()]),
+        read(&path)
+    );
+    // and what's undone here goes without it
+    koil.set_history(vec![c.clone()]);
+    history.merge(&mut koil);
+    assert_eq!(Read::Applies(vec![c], vec![kept[1].clone()]), read(&path));
+    assert!(others(&path).is_empty());
+}
+
+/// What an apply or an undo of a killed Koil had done is in the history of
+/// the next one that reads it, but not while that Koil still runs.
+#[test]
+fn test_killed_koil() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("data/history.json");
+    let (a, b) = (applied(1, "/a"), applied(2, "/b"));
+    let ran = |apply: &Applied| Ran::Applied {
+        time: apply.time,
+        dir: apply.dir.clone(),
+        undo: apply.steps[0].clone(),
+    };
+    let mut koil = Koil::default();
+    let mut history = History::at(Some(path.clone()));
+
+    // one that ends well leaves nothing
+    let running = history.start().unwrap();
+    assert!(!path.parent().unwrap().exists());
+    running.add(&ran(&a));
+    assert_eq!(1, others(&path).len());
+    koil.set_history(vec![a.clone()]);
+    history.merge(&mut koil);
+    assert!(others(&path).is_empty());
+    assert_eq!(std::slice::from_ref(&a), koil.history());
+
+    // another reads the history while an apply runs, then after its Koil is gone
+    let running = history.start().unwrap();
+    running.add(&ran(&b));
+    let (mut koil, mut other) = (Koil::default(), History::at(Some(path.clone())));
+    other.merge(&mut koil);
+    assert_eq!(std::slice::from_ref(&a), koil.history());
+    drop((history, running));
+    other.merge(&mut koil);
+    assert_eq!([a.clone(), b.clone()], koil.history());
+    assert_eq!(
+        Read::Applies(vec![a.clone(), b.clone()], vec![]),
+        read(&path)
+    );
+    assert!(others(&path).is_empty());
+
+    // an undo that had undone `a`, whose last line is cut short
+    let mut killed = History::at(Some(path.clone()));
+    let running = killed.start().unwrap();
+    running.add(&Ran::Undone {
+        time: a.time,
+        step: a.steps[0].clone(),
+    });
+    let file = temp.path().join("data").join(&others(&path)[0]);
+    // it can be read once it isn't locked (on Windows)
+    drop((killed, running));
+    let mut text = fs::read_to_string(&file).unwrap();
+    text.push_str("{\"Undone\":{\"ti");
+    fs::write(&file, text).unwrap();
+    other.merge(&mut koil);
+    assert_eq!([b], koil.history());
+    assert!(others(&path).is_empty());
+}
+
+/// Koils that merge at the same moment keep each other's applies.
+#[test]
+fn test_koils_merge_at_once() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("history.json");
+    std::thread::scope(|scope| {
+        for one in 0..3 {
+            let path = path.clone();
+            scope.spawn(move || {
+                let (mut koil, mut history) = (Koil::default(), History::at(Some(path)));
+                for i in 0..20 {
+                    let mut all = koil.history().to_vec();
+                    all.push(applied(1 + one + i * 3, "/a"));
+                    all.sort_by_key(|applied| applied.time);
+                    koil.set_history(all);
+                    history.merge(&mut koil);
+                }
+            });
+        }
+    });
+    let Read::Applies(applies, _) = read(&path) else {
+        panic!("it can't be read");
+    };
+    assert_eq!(60, applies.len());
 }
