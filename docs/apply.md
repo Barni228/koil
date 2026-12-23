@@ -75,7 +75,12 @@
   before it pending again, the applied changes too, in every dir; vim
   gets the listing back, undo history and all, so the next `u` goes on
   from there, and the question is asked as it was before it (its
-  `place`), the applied lines picked again. A new question starts over,
+  `place`), the applied lines picked again. The apply can have renamed or
+  deleted the open dir, and Koil opened the one it was in: `unapply`
+  opens what was open before again (`listing::Place`), as the text was
+  put back over the dir above otherwise, and the next `u` had its lines
+  read as that dir's, all of whose entries were then to be deleted. If it
+  can't be opened (`moved`), vim starts over. A new question starts over,
   and so does one that fails, as the older ones need it undone first.
   With nothing in vim to undo and no apply made from the question, it
   says so, rather than ask to undo the last apply (which can't be undone

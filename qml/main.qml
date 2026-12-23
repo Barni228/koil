@@ -3679,14 +3679,15 @@ ApplicationWindow {
             return;
         }
         appliedFrom = u.ok ? appliedFrom.slice(0, -1) : [];
-        if (u.ok) {
+        if (u.ok && !u.moved) {
             vim.replaceText(before.text, before.hidden);
             vim.enterBuffer(Object.assign({}, before.buffer, { hidden: before.hidden }));
             // As Koil has it, which is the same, unless its sizes, say,
             // sort it another way now: as an edit, which u takes back.
             showListing(false, "", before.spot);
         } else {
-            // From scratch: if a step failed, Koil has what's on disk.
+            // From scratch: if a step failed, Koil has what's on disk, and
+            // where another dir is open, the text would be read as its.
             showListing(true, "", listingSpot());
         }
         if (inPath)

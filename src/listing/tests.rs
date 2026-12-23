@@ -2928,3 +2928,33 @@ fn test_history_steps() {
     let others = (0..14).filter(|&i| i != older);
     assert!(others.clone().all(|i| list.steps[i].needs.is_empty()));
 }
+
+/// What was open is opened again after an apply took it away and was
+/// undone, or it says that it can't be.
+#[test]
+fn test_place() {
+    let (temp, mut koil) = koil_with(&["dir"], &["dir/a.rs", "b"]);
+    let dir = temp.path().join("dir");
+    // A dir, a pattern and words in one.
+    type Open = fn(&mut Koil, &Path);
+    let ways: [Open; 3] = [
+        |koil, dir| koil.open(dir).unwrap(),
+        |koil, dir| koil.open(dir.join("*.rs")).unwrap(),
+        |koil, dir| koil.find(dir, "a").unwrap(),
+    ];
+    for open in ways {
+        open(&mut koil, &dir);
+        let (place, listed) = (Place::of(&koil), koil.listing());
+        assert_eq!(1, listed.len());
+        assert!(place.open_in(&mut koil));
+        fs::rename(&dir, temp.path().join("moved")).unwrap();
+        koil.refresh().unwrap();
+        assert_ne!(place, Place::of(&koil));
+        assert!(!place.open_in(&mut koil));
+        fs::rename(temp.path().join("moved"), &dir).unwrap();
+        // Kept as text by QML.
+        let kept: Place = serde_json::from_str(&serde_json::to_string(&place).unwrap()).unwrap();
+        assert!(kept.open_in(&mut koil));
+        assert_eq!((place, listed), (Place::of(&koil), koil.listing()));
+    }
+}

@@ -2177,6 +2177,41 @@ pub fn create_steps(koil: &Koil, paths: &[PathBuf]) -> Result<Vec<String>, Strin
     Ok(steps.iter().map(|a| action_text(koil, a)).collect())
 }
 
+/// What Koil has open, to open it again: a dir, or a pattern or words in one.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Place {
+    location: PathBuf,
+    words: Option<String>,
+}
+
+impl Place {
+    /// What `koil` has open now.
+    pub fn of(koil: &Koil) -> Place {
+        let words = match koil.pattern() {
+            Some(Pattern::Find(words)) => Some(words.clone()),
+            _ => None,
+        };
+        Place {
+            location: koil.location(),
+            words,
+        }
+    }
+
+    /// Opens it in `koil`, if something else is open there (as an apply took
+    /// the dir away). Whether it's open then: it can be gone.
+    pub fn open_in(&self, koil: &mut Koil) -> bool {
+        if Place::of(koil) == *self {
+            return true;
+        }
+        let settings = koil.settings().clone();
+        let opened = match &self.words {
+            Some(words) => koil.find_with(&self.location, words, settings),
+            None => koil.open_with(&self.location, settings),
+        };
+        opened.is_ok()
+    }
+}
+
 /// Makes the new files or copies at `paths` now, with the new dirs they're
 /// in, keeping the other changes (`Koil::create_now`). Returns what the
 /// status line says, like "`notes` created", "`notes 2` copied" or "2

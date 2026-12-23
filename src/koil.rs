@@ -25,7 +25,7 @@ use crate::history::History;
 use crate::index::{self, Indexes};
 use crate::info::{self, Info};
 use crate::link;
-use crate::listing::{self, Hidden, Notes};
+use crate::listing::{self, Hidden, Notes, Place};
 use crate::pasted::Pasted;
 use crate::preview;
 use crate::recent::{self, Recent};
@@ -455,11 +455,12 @@ pub mod qobject {
         /// Undoes the apply `unapply` (what `apply` gave, as JSON) stands
         /// for, which must be the last one, and has the changes that were
         /// pending before it pending again, in place of those pending now
-        /// (`Koil::unapply`), then reads the open dir again: `u` in the
-        /// question asked again after it. Returns `{ ok, message, forGood
-        /// }`, where `forGood` lists the steps that delete for good what
-        /// the apply made where there's no trash, without `for_good`, as
-        /// `apply` does.
+        /// (`Koil::unapply`), then reads what was open before it again:
+        /// `u` in the question asked again after it. Returns `{ ok,
+        /// message, forGood, moved }`, where `forGood` lists the steps that
+        /// delete for good what the apply made where there's no trash,
+        /// without `for_good`, as `apply` does, and `moved` is whether what
+        /// was open can't be opened again, so the listing is another's.
         #[qinvokable]
         fn unapply(self: Pin<&mut Koil>, unapply: &QString, for_good: bool) -> QString;
 
@@ -734,6 +735,8 @@ struct Unapply {
     kinds: Vec<(String, usize)>,
     /// What was pending before it.
     pending: Pending,
+    /// What was open before it, which the apply may have renamed or deleted.
+    place: Place,
 }
 
 /// Watches dirs for changes on disk, and emits `changedOnDisk` for those
@@ -1857,6 +1860,7 @@ impl qobject::Koil {
         }
         let actions: Vec<Action> = pick(&self.shown, picked);
         let (pending, had) = (self.koil.pending(), self.koil.history().len());
+        let place = Place::of(&self.koil);
         // What it deletes for good is asked about first (see `for_good`),
         // as there's no trash where it is.
         let picked = actions.clone();
@@ -1896,6 +1900,7 @@ impl qobject::Koil {
             changes,
             kinds: kinds.clone(),
             pending,
+            place,
         });
         let left = match this.koil.changes().len() {
             0 => String::new(),
@@ -2072,6 +2077,7 @@ impl qobject::Koil {
             changes,
             kinds,
             pending,
+            place,
         }) = from_json(unapply)
         else {
             return undo_outcome(Err(KoilError::NothingToUndo.to_string()), Vec::new());
@@ -2089,13 +2095,16 @@ impl qobject::Koil {
             .as_mut()
             .with_koil("Undoing", (BLOCKS_FOR, false), move |koil, _| {
                 let Some(applied) = picked else {
-                    return Ok(Err(KoilError::NothingToUndo));
+                    return Ok((Err(KoilError::NothingToUndo), true));
                 };
                 undo_for_good(koil, &applied.steps, for_good, |koil, lost| {
-                    koil.unapply(&applied, pending, lost)
+                    let undone = koil.unapply(&applied, pending, lost);
+                    // Where the user was, if the apply took that away.
+                    let back = undone.is_err() || place.open_in(koil);
+                    (undone, back)
                 })
             });
-        let undone = match undone {
+        let (undone, back) = match undone {
             Some(Ok(undone)) => undone,
             Some(Err(lost)) => {
                 return undo_outcome(
@@ -2124,7 +2133,7 @@ impl qobject::Koil {
         }
         rust.history.merge(&mut rust.koil);
         web::disk_changed();
-        undo_outcome(undone, Vec::new())
+        undo_outcome_at(undone, Vec::new(), !back)
     }
 
     fn forget_history(self: Pin<&mut Self>, picked: &QString) {
@@ -2206,12 +2215,24 @@ impl qobject::Koil {
 /// spans, forGood }` (see `apply`), with what it would delete for good
 /// (`lost`), to ask first.
 fn undo_outcome(result: Result<(String, Vec<[usize; 2]>), String>, lost: Vec<String>) -> QString {
+    undo_outcome_at(result, lost, false)
+}
+
+/// `undo_outcome`, with whether something else is open than before what was
+/// undone was applied (`moved`, see `unapply`).
+fn undo_outcome_at(
+    result: Result<(String, Vec<[usize; 2]>), String>,
+    lost: Vec<String>,
+    moved: bool,
+) -> QString {
     let (ok, (message, spans)) = match result {
         Ok(said) => (true, said),
         Err(message) => (false, (message, Vec::new())),
     };
     let ok = ok && lost.is_empty();
-    to_json(&json!({ "ok": ok, "message": message, "spans": spans, "forGood": lost }))
+    let outcome =
+        json!({ "ok": ok, "message": message, "spans": spans, "forGood": lost, "moved": moved });
+    to_json(&outcome)
 }
 
 /// What a discard did, or why it didn't, as QML takes it: `{ ok, message,
