@@ -3992,10 +3992,10 @@ ApplicationWindow {
             vim.showError(r.message);
     }
 
-    // :set hidden, gitignore, regex, sort, sortreverse or dirsfirst. As in
-    // koil-cli, the listing is read with the settings it was shown with, and
-    // then shown with the new ones. In a run (a macro's gss, -c's set
-    // sort=size), vim waits for it, as a step of the run (see updateInRun).
+    // :set hidden, gitignore, regex, sort, sortreverse or dirsfirst. The
+    // listing is read with the settings it was shown with, and then shown
+    // with the new ones. In a run (a macro's gss, -c's set sort=size), vim
+    // waits for it, as a step of the run (see updateInRun).
     function settingChanged() {
         if (listing && vim.running) {
             vim.waiting = "Updating";

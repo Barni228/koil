@@ -9510,7 +9510,7 @@ TestCase {
     // list's.
     function test_confirmSearchFirst() {
         const ctrl = isMac ? Qt.MetaModifier : Qt.ControlModifier;
-        const texts = ["~/a/koil", "~/b/koil-core", "~/notes", "~/b/koil-cli"];
+        const texts = ["~/a/koil", "~/b/koil-core", "~/notes", "~/b/koil-copy"];
         const lines = () => texts.map(text => ({ text: text, picked: false }));
         let chosen = null, forgot = null;
         const ask = options => {

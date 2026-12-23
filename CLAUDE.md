@@ -2,8 +2,8 @@
 
 Koil desktop app: a vim-style editor in Rust + Qt 6 via cxx-qt 0.10, with the
 UI in QML, that edits a directory as text (like oil.nvim) through koil-core
-(`../koil-core`, a library; `../koil-cli` is its CLI; read their CLAUDE.md for
-how Koil works). The editor is the one from `~/projects/vim-edit`, cleaned up.
+(`../koil-core`, a library; read its CLAUDE.md for how Koil works). The editor
+is the one from `~/projects/vim-edit`, cleaned up.
 It shows Koil's listing (see docs/listing.md), a file opened with File > Open, or
 the scratchpad (see Scratchpad).
 

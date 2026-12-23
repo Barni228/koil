@@ -1037,9 +1037,9 @@
     followed, with the Store's); `/autorun` is untried.
 - **Update** (`updateListing`): koil reads the entries with the settings they
   were shown with, then takes vim's `:set hidden/gitignore/regex`, then opens
-  the Enter/`-` target, else the path field's path if it changed (like
-  koil-cli, where it's the first line), or if the pattern open was read
-  as a glob and `:set regex` is on, or the other way round
+  the Enter/`-` target, else the path field's path if it changed, or if
+  the pattern open was read as a glob and `:set regex` is on, or the other
+  way round
   (`listing::rereads`): koil-core keeps a pattern as it was read when only
   the settings change, so `gr` left a regex written as a glob a glob,
   matching nothing, and Enter didn't open it again, as it hadn't changed
