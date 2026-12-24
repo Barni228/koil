@@ -1423,6 +1423,8 @@ impl Line {
 struct Cell {
     c: char,
     style: Style,
+    /// Boxed, as few have any, and a long line has many of these.
+    #[allow(clippy::box_collection)]
     marks: Option<Box<String>>,
 }
 
