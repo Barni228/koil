@@ -327,6 +327,11 @@
       a list between commas (an option's `list`; `Txt.addNames`,
       `Txt.dropNames`), and Tab after `-=` lists those it has. Other texts
       (`shell`) have neither.
+  - **Accents**: macOS' apps store an accent apart from its letter (NFD),
+    and a key types them as one, so koil-core matches what's typed and the
+    names in one form (`koil_core::composed`): words, globs, regexes,
+    completions, and recent folders (`recent::matches`). Vim's searches in
+    the listing (`/`, `:s`) match the text as it is.
 - **Path history** (`pathHistory` in main.qml, `vim.lineHistory`): every
   location the listing shows goes last in the history (`onLocationChanged`,
   so from the field, Enter, `-`, Open Folder, or the open dir renamed on

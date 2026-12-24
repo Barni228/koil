@@ -20,7 +20,7 @@ use koil_core::apply::Undo;
 use koil_core::{
     Action, Applied, Conflict, ConflictKind, Edit, Entry, EntryErrorKind, EntryWarning, FindIndex,
     Id, Koil, KoilError, Location, Metadata, OpenError, Pattern, Settings, SortBy, Undoable,
-    UpdateError, UpdateOpenError, in_drives, shown_name, with_slashes,
+    UpdateError, UpdateOpenError, composed, in_drives, shown_name, with_slashes,
 };
 use serde::{Deserialize, Serialize};
 
@@ -2628,8 +2628,8 @@ pub(crate) fn completion_of(names: &[String], part: &str, start: usize) -> Compl
 pub(crate) fn has_in_order(text: &str, part: &str) -> bool {
     let ignore_case = !part.chars().any(char::is_uppercase);
     let as_matched = |s: &str| match ignore_case {
-        true => s.to_lowercase(),
-        false => s.to_string(),
+        true => composed(s).to_lowercase(),
+        false => composed(s).into_owned(),
     };
     let text = as_matched(text);
     let mut rest = text.chars();

@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 use std::{fs, io};
 
-use koil_core::{Koil, with_slashes};
+use koil_core::{Koil, composed, with_slashes};
 use serde::{Deserialize, Serialize};
 
 use crate::history::data_dir;
@@ -191,15 +191,16 @@ pub fn ranked(mut folders: Vec<Folder>, now: u64) -> Vec<Folder> {
 /// after the other, and the last one's last part (after its last `/`) in
 /// the folder's name, so `:z src` doesn't go to every dir under a `src`.
 /// Case is left out unless a word has an uppercase letter (smart case, as
-/// search does). No words match every path.
+/// search does), and an accent is one however it's written (macOS' apps
+/// store it apart from its letter). No words match every path.
 pub fn matches(path: &str, words: &[&str]) -> bool {
     let Some(last) = words.last() else {
         return true;
     };
     let smart = !words.iter().any(|w| w.chars().any(char::is_uppercase));
     let fold = |text: &str| match smart {
-        true => text.to_lowercase(),
-        false => text.to_string(),
+        true => composed(text).to_lowercase(),
+        false => composed(text).into_owned(),
     };
     let path = fold(path);
     let mut rest = path.as_str();

@@ -138,6 +138,7 @@ fn on_disk() {
     for dir in ["repo/.git", "repo/out/in", "repo/src", ".hidden"] {
         fs::create_dir_all(root.join(dir)).unwrap();
     }
+    fs::write(temp.path().join("repo/.git/HEAD"), "").unwrap();
     fs::write(root.join("repo/.gitignore"), "/out").unwrap();
     for i in 0..120 {
         for dir in ["repo/out/in", "repo/src", ".hidden"] {

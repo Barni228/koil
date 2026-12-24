@@ -102,6 +102,9 @@ fn test_matches() {
     // Each word after the one before, not over it.
     assert!(!matches("/a/koil", &["koil", "koil"]));
     assert!(matches("/koil/koil", &["koil", "koil"]));
+    // An accent apart from its letter, as macOS' apps store it.
+    assert!(matches("/a/Re\u{301}sume\u{301}", &["r\u{e9}sum\u{e9}"]));
+    assert!(!matches("/a/Re\u{301}sume\u{301}", &["resume"]));
     // Smart case.
     assert!(matches("/a/Koil", &["koil"]));
     assert!(!matches("/a/koil", &["Koil"]));
