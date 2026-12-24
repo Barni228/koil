@@ -12,6 +12,7 @@ use serde_json::json;
 use crate::convert::{Coalesced, path_string, paths, to_json};
 #[cfg(target_os = "macos")]
 use crate::install;
+use crate::stored::{self, Stored};
 use crate::temp::TempDir;
 use crate::{archive, cli, ffi, listing, remote, save, web};
 
@@ -323,7 +324,7 @@ pub mod qobject {
 #[derive(Default)]
 pub struct DocumentRust {
     /// How the file opened last was stored.
-    encoding: Encoding,
+    stored: Stored,
     /// The file Koil read or wrote last, which `file_change` tells changes
     /// of, and the scratchpad's file.
     known: Known,
@@ -343,7 +344,7 @@ pub struct DocumentRust {
 /// A file kept under another one shown: what `DocumentRust` has of it.
 struct Kept {
     path: PathBuf,
-    encoding: Encoding,
+    stored: Stored,
     known: Known,
 }
 
@@ -359,11 +360,11 @@ enum Picking {
 impl DocumentRust {
     /// Keeps what's known of the file shown, `path`, while another is.
     fn keep(&mut self, path: PathBuf) {
-        let (encoding, known) = (self.encoding, std::mem::take(&mut self.known));
+        let (stored, known) = (self.stored, std::mem::take(&mut self.known));
         self.kept.retain(|kept| kept.path != path);
         self.kept.push(Kept {
             path,
-            encoding,
+            stored,
             known,
         });
     }
@@ -372,17 +373,17 @@ impl DocumentRust {
     fn take_back(&mut self, path: &Path) {
         if let Some(at) = self.kept.iter().position(|kept| kept.path == path) {
             let kept = self.kept.remove(at);
-            (self.encoding, self.known) = (kept.encoding, kept.known);
+            (self.stored, self.known) = (kept.stored, kept.known);
         }
     }
 
     /// How the file `path` is stored, and what Koil knows of it: the one
     /// shown, or one that's kept.
-    fn of(&mut self, path: &Path) -> (Encoding, &mut Known) {
+    fn of(&mut self, path: &Path) -> (Stored, &mut Known) {
         let shown = (self.known.file.as_ref()).is_some_and(|(file, _)| file == path);
         match self.kept.iter_mut().find(|kept| kept.path == path) {
-            Some(kept) if !shown => (kept.encoding, &mut kept.known),
-            _ => (self.encoding, &mut self.known),
+            Some(kept) if !shown => (kept.stored, &mut kept.known),
+            _ => (self.stored, &mut self.known),
         }
     }
 
@@ -524,12 +525,12 @@ impl qobject::Document {
         // Before it's read: a change after it is one.
         let stamp = Stamp::of(&file);
         match read(&path.to_string()) {
-            Ok((text, encoding)) => {
+            Ok((text, stored)) => {
                 let mut rust = self.as_mut().rust_mut();
-                rust.encoding = encoding;
+                rust.stored = stored;
                 rust.known.set(file, stamp);
                 // Not kept while QML shows it: a long file's is a gigabyte.
-                let shown = QString::from(text.as_str());
+                let shown = whole(&text);
                 drop(text);
                 self.loaded(path.clone(), shown);
                 QString::default()
@@ -552,10 +553,10 @@ impl qobject::Document {
         // Before it's read: a change after it is one.
         let stamp = Stamp::of(&file);
         match archive::view(&file, &at.to_string(), dirs_first) {
-            Ok((view, encoding)) => {
+            Ok((view, stored)) => {
                 let mut rust = self.as_mut().rust_mut();
                 // Save As writes a file's text as it was stored.
-                rust.encoding = encoding;
+                rust.stored = stored;
                 rust.known.set(file, stamp);
                 to_json(&view)
             }
@@ -749,8 +750,8 @@ impl qobject::Document {
 
     fn save_file(mut self: Pin<&mut Self>, path: &QString, text: &QString, force: bool) -> QString {
         let file = PathBuf::from(path.to_string());
-        let encoding = self.as_mut().rust_mut().of(&file).0;
-        QString::from(match self.write(path, &text.to_string(), encoding, force) {
+        let stored = self.as_mut().rust_mut().of(&file).0;
+        QString::from(match self.write(path, &text.to_string(), stored, force) {
             Some(true) => "saved",
             Some(false) => "changed",
             None => "failed",
@@ -758,7 +759,7 @@ impl qobject::Document {
     }
 
     fn save_new_file(self: Pin<&mut Self>, path: &QString, text: &QString) -> bool {
-        self.write(path, &text.to_string(), Encoding::Utf8, true) == Some(true)
+        self.write(path, &text.to_string(), Stored::default(), true) == Some(true)
     }
 
     fn read_text(&self, path: &QString) -> QString {
@@ -785,9 +786,9 @@ impl qobject::Document {
         }
         // Not through `write`: the file `known` is may be kept under the
         // scratchpad, to go back to.
-        let written = rust
-            .scratchpad_file()
-            .and_then(|path| std::fs::write(&path, encode(&text, Encoding::Utf8)).map(|()| path));
+        let written = rust.scratchpad_file().and_then(|path| {
+            std::fs::write(&path, stored::encode(&text, Stored::default())).map(|()| path)
+        });
         match written {
             Ok(path) => {
                 rust.scratch_known.set(path.clone(), Stamp::of(&path));
@@ -803,7 +804,7 @@ impl qobject::Document {
     fn read_scratchpad(&self) -> QString {
         let file = self.temp_dir.made().map(|dir| dir.join(SCRATCHPAD));
         let bytes = file.and_then(|file| std::fs::read(file).ok());
-        let text = decode_lossy(bytes.unwrap_or_default());
+        let text = stored::decode_for_editor(bytes.unwrap_or_default(), false);
         let text = match self.scratch_break {
             true => text.strip_suffix('\n').unwrap_or(&text),
             false => &text,
@@ -811,18 +812,18 @@ impl qobject::Document {
         QString::from(text)
     }
 
-    /// Writes `text` to the file `path`, stored as `encoding` says, and
+    /// Writes `text` to the file `path`, stored as `stored` says, and
     /// returns whether it did (see `Known::save`); or else None, once it
     /// emitted `failed`.
     fn write(
         mut self: Pin<&mut Self>,
         path: &QString,
         text: &str,
-        encoding: Encoding,
+        stored: Stored,
         force: bool,
     ) -> Option<bool> {
         let path = path.to_string();
-        let bytes = encode(text, encoding);
+        let bytes = stored::encode(text, stored);
         let file = Path::new(&path);
         let saved = (self.as_mut().rust_mut().of(file).1).save(file, &bytes, force);
         match saved {
@@ -995,56 +996,20 @@ unsafe fn as_document<'a>(object: *mut cxx_qt::QObject) -> Option<Pin<&'a mut qo
     unsafe { Pin::new_unchecked(&mut *object) }.downcast_pin::<qobject::Document>()
 }
 
-/// How a file's text is stored, so saving it writes it back the same way.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) enum Encoding {
-    #[default]
-    Utf8,
-    /// UTF-8 after a BOM.
-    Utf8Bom,
-    /// UTF-16 after a BOM, little-endian: what Windows PowerShell 5 writes.
-    Utf16Le,
-    /// UTF-16 after a BOM, big-endian.
-    Utf16Be,
-}
-
-impl Encoding {
-    /// The bytes a file stored this way starts with.
-    fn bom(self) -> &'static [u8] {
-        match self {
-            Encoding::Utf8 => &[],
-            Encoding::Utf8Bom => &[0xef, 0xbb, 0xbf],
-            Encoding::Utf16Le => &[0xff, 0xfe],
-            Encoding::Utf16Be => &[0xfe, 0xff],
-        }
-    }
-
-    /// How `bytes` are stored, by the BOM they start with, which is taken
-    /// off them.
-    pub(crate) fn take(bytes: &mut Vec<u8>) -> Encoding {
-        let encoding = [Encoding::Utf8Bom, Encoding::Utf16Le, Encoding::Utf16Be]
-            .into_iter()
-            .find(|encoding| bytes.starts_with(encoding.bom()))
-            .unwrap_or(Encoding::Utf8);
-        bytes.drain(..encoding.bom().len());
-        encoding
-    }
-
-    /// How two bytes make a unit of UTF-16, or None for UTF-8.
-    pub(crate) fn unit(self) -> Option<fn([u8; 2]) -> u16> {
-        match self {
-            Encoding::Utf8 | Encoding::Utf8Bom => None,
-            Encoding::Utf16Le => Some(u16::from_le_bytes),
-            Encoding::Utf16Be => Some(u16::from_be_bytes),
-        }
-    }
-}
-
 /// The text of the file `path` and how it's stored, or why it can't be
 /// read.
-fn read(path: &str) -> Result<(String, Encoding), String> {
+fn read(path: &str) -> Result<(String, Stored), String> {
     let bytes = std::fs::read(path).map_err(|err| cannot("open", path, &err))?;
-    decode(bytes).ok_or_else(|| cannot("open", path, &io::ErrorKind::InvalidData.into()))
+    stored::decode(bytes).map_err(|why| cannot("open", path, &io::Error::other(why)))
+}
+
+/// `text` as a QString, all of it: Qt takes a BOM at its start for how it's
+/// stored, and drops it.
+fn whole(text: &str) -> QString {
+    match text.starts_with('\u{feff}') {
+        true => QString::from(&format!("\u{feff}{text}")),
+        false => QString::from(text),
+    }
 }
 
 /// How big a file `read_small` reads at most: shortcuts take a few KB, and
@@ -1063,55 +1028,6 @@ fn read_small(path: &str) -> Result<String, String> {
     read(path).map(|(text, _)| text)
 }
 
-/// The text in `bytes` and how it's stored there: UTF-8, or UTF-16 after a
-/// BOM (without one, UTF-16 can't be told from other bytes). None if it's
-/// neither, like a picture.
-pub(crate) fn decode(mut bytes: Vec<u8>) -> Option<(String, Encoding)> {
-    let encoding = Encoding::take(&mut bytes);
-    let text = match encoding.unit() {
-        None => String::from_utf8(bytes).ok()?,
-        // An odd byte at the end is half a unit.
-        Some(_) if !bytes.len().is_multiple_of(2) => return None,
-        Some(unit) => utf16(&bytes, unit).collect::<Result<_, _>>().ok()?,
-    };
-    Some((text, encoding))
-}
-
-/// The text in `bytes` as `decode` reads it, but with what isn't text as
-/// `�` rather than none of it: for text piped in, which is given on purpose,
-/// unlike a file, which may be a picture opened by mistake.
-pub fn decode_lossy(mut bytes: Vec<u8>) -> String {
-    match Encoding::take(&mut bytes).unit() {
-        None => String::from_utf8(bytes)
-            .unwrap_or_else(|err| String::from_utf8_lossy(err.as_bytes()).into_owned()),
-        // An odd byte at the end is half a unit, which is dropped.
-        Some(unit) => (utf16(&bytes, unit))
-            .map(|c| c.unwrap_or(char::REPLACEMENT_CHARACTER))
-            .collect(),
-    }
-}
-
-/// The characters of `bytes` read as UTF-16, each two of them made a unit
-/// by `unit` (an odd one at the end left out).
-fn utf16(
-    bytes: &[u8],
-    unit: fn([u8; 2]) -> u16,
-) -> std::char::DecodeUtf16<impl Iterator<Item = u16>> {
-    let (units, _) = bytes.as_chunks();
-    char::decode_utf16(units.iter().map(move |&pair| unit(pair)))
-}
-
-/// `text` stored as `encoding` says, BOM and all.
-fn encode(text: &str, encoding: Encoding) -> Vec<u8> {
-    let mut bytes = encoding.bom().to_vec();
-    match encoding {
-        Encoding::Utf8 | Encoding::Utf8Bom => bytes.extend_from_slice(text.as_bytes()),
-        Encoding::Utf16Le => bytes.extend(text.encode_utf16().flat_map(u16::to_le_bytes)),
-        Encoding::Utf16Be => bytes.extend(text.encode_utf16().flat_map(u16::to_be_bytes)),
-    }
-    bytes
-}
-
 /// Why the file `path` can't be opened or saved (`doing`), as the status
 /// line says it: by its name, since the listing (or the title) shows where
 /// it is.
@@ -1121,12 +1037,7 @@ fn cannot(doing: &str, path: &str, err: &io::Error) -> String {
         || listing::show_path(path),
         |name| name.to_string_lossy().into_owned(),
     );
-    let why = match err.kind() {
-        // What `read` says about a picture, say.
-        io::ErrorKind::InvalidData => "it isn't UTF-8 text".to_string(),
-        _ => err.to_string(),
-    };
-    format!("Can't {doing} `{name}`: {why}")
+    format!("Can't {doing} `{name}`: {err}")
 }
 
 /// The path `arg` from the command line stands for. On Windows, Explorer's
@@ -1173,6 +1084,7 @@ fn absolute(dir: &Path, path: String) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::stored::{Encoding, Ends};
 
     #[test]
     fn test_read() {
@@ -1185,7 +1097,15 @@ mod tests {
             Err("Can't open `photo.jpg`: it isn't UTF-8 text".to_string())
         );
         std::fs::write(path, "text").unwrap();
-        assert_eq!(read(path), Ok(("text".to_string(), Encoding::Utf8)));
+        assert_eq!(read(path), Ok(("text".to_string(), Stored::default())));
+    }
+
+    /// A text's own BOM isn't Qt's to drop.
+    #[test]
+    fn test_whole() {
+        for text in ["", "text", "\u{feff}", "\u{feff}text"] {
+            assert_eq!(whole(text).to_string(), text);
+        }
     }
 
     #[test]
@@ -1214,18 +1134,22 @@ mod tests {
         let temp = tempfile::tempdir().unwrap();
         let (path, over) = (temp.path().join("a"), temp.path().join("b"));
         std::fs::write(&path, "read").unwrap();
-        let mut rust = DocumentRust {
+        let wide = Stored {
             encoding: Encoding::Utf16Le,
+            ends: Ends::CrLf,
+        };
+        let mut rust = DocumentRust {
+            stored: wide,
             ..Default::default()
         };
         rust.known.set(path.clone(), Stamp::of(&path));
         rust.keep(path.clone());
         // Another is opened over it.
         std::fs::write(&over, "over").unwrap();
-        rust.encoding = Encoding::Utf8;
+        rust.stored = Stored::default();
         rust.known.set(over.clone(), Stamp::of(&over));
-        assert!(matches!(rust.of(&over).0, Encoding::Utf8));
-        assert!(matches!(rust.of(&path).0, Encoding::Utf16Le));
+        assert_eq!(rust.of(&over).0, Stored::default());
+        assert_eq!(rust.of(&path).0, wide);
         std::fs::write(&path, "theirs").unwrap();
         assert!(rust.of(&path).1.news(&path).is_some());
         assert!(!rust.of(&path).1.save(&path, b"mine", false).unwrap());
@@ -1233,11 +1157,11 @@ mod tests {
         // Back to it.
         rust.take_back(&path);
         assert!(rust.kept.is_empty());
-        assert!(matches!(rust.encoding, Encoding::Utf16Le));
+        assert_eq!(rust.stored, wide);
         assert!(rust.known.news(&path).is_some());
         // One that isn't kept changes nothing.
         rust.take_back(&over);
-        assert!(matches!(rust.encoding, Encoding::Utf16Le));
+        assert_eq!(rust.stored, wide);
     }
 
     /// A save never loses what something else wrote, unless it's forced, or
@@ -1310,54 +1234,6 @@ mod tests {
         std::fs::write(&other, "there").unwrap();
         assert!(known.save(&other, b"mine", false).unwrap());
         assert!(known.news(&path).is_none());
-    }
-
-    #[test]
-    fn test_encodings() {
-        let text = "héllo 🍄\r\n";
-        for encoding in [
-            Encoding::Utf8,
-            Encoding::Utf8Bom,
-            Encoding::Utf16Le,
-            Encoding::Utf16Be,
-        ] {
-            let bytes = encode(text, encoding);
-            assert!(bytes.starts_with(encoding.bom()));
-            assert_eq!(decode(bytes), Some((text.to_string(), encoding)));
-        }
-        assert_eq!(&encode("a", Encoding::Utf16Le), &[0xff, 0xfe, b'a', 0]);
-        assert_eq!(&encode("a", Encoding::Utf16Be), &[0xfe, 0xff, 0, b'a']);
-        // A BOM with nothing after it.
-        assert_eq!(
-            decode(vec![0xff, 0xfe]),
-            Some((String::new(), Encoding::Utf16Le))
-        );
-        // UTF-16 without a BOM isn't read as UTF-16.
-        assert_eq!(
-            decode(vec![b'a', 0]),
-            Some(("a\0".to_string(), Encoding::Utf8))
-        );
-        assert_eq!(decode(vec![0, 0xd8]), None);
-        // An odd byte, and a lone surrogate.
-        assert_eq!(decode(vec![0xff, 0xfe, b'a', 0, b'b']), None);
-        assert_eq!(decode(vec![0xff, 0xfe, 0, 0xd8]), None);
-    }
-
-    #[test]
-    fn test_decode_lossy() {
-        assert_eq!(decode_lossy(b"text".to_vec()), "text");
-        assert_eq!(decode_lossy(vec![0xff, 0xfe, b'a', 0]), "a");
-        assert_eq!(decode_lossy(vec![b'a', 0xff, b'b']), "a\u{fffd}b");
-        // A UTF-8 BOM isn't text, nor is half a UTF-16 unit.
-        assert_eq!(
-            decode_lossy(vec![0xef, 0xbb, 0xbf, b'a', 0xff]),
-            "a\u{fffd}"
-        );
-        assert_eq!(decode_lossy(vec![0xff, 0xfe, b'a', 0, b'b']), "a");
-        assert_eq!(
-            decode_lossy(vec![0xfe, 0xff, 0xd8, 0, 0, b'a']),
-            "\u{fffd}a"
-        );
     }
 
     #[test]

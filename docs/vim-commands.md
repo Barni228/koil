@@ -390,6 +390,8 @@
   is 6.10's, so this stays). PCRE itself is tested in
   ffi/tests.rs (a test can call native.cpp's functions that need no app),
   and `test_regexEngine` has a stand-in, for the reading of the numbers.
+  A `\r` finds what stands for one in the editor (`Txt.findingHeld`, see
+  Line ends in docs/files.md).
   A look behind can be of a few lengths (`(?<=ab|c)`), but not of any
   (`(?<=a+)`), unlike the path field's (koil-core's `fancy-regex`, see The
   path field), whose regexes are otherwise written the same. Of vim's

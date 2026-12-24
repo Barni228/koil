@@ -1140,7 +1140,8 @@
 - **Clipboard**: the `"+` data carries `session`, random per run; another
   Koil's hidden texts (IDs, which mean other paths there) are dropped on
   paste, so its lines become new entries rather than copies of whatever has
-  that ID here; but not those of a zip's entries, which say where they are
+  that ID here (and what other apps copied has its line breaks made
+  `\n`s, see Line ends in docs/files.md); but not those of a zip's entries, which say where they are
   (see Zips). On the web the system clipboard is the browser's, which Qt
   learns of only from its paste event (Cmd+V, which so pastes what was
   copied elsewhere), so `"+p` pasted what was copied before that: there

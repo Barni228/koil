@@ -18,8 +18,8 @@ use koil_core::{Koil, Settings};
 use serde::{Deserialize, Serialize};
 
 use crate::archive::{Archive, is_zip, visible};
-use crate::document::Encoding;
 use crate::sizes::{DirSize, Measure, SizeOf, Sizes};
+use crate::stored::Encoding;
 use crate::{cloud, info, listing};
 
 #[cfg(test)]

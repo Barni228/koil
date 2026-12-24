@@ -2,6 +2,7 @@ use std::fs;
 use std::io::Write;
 
 use super::*;
+use crate::stored::Encoding;
 
 /// A zip with `files`: their names, a folder's with a `/` after it, and
 /// what they have.
@@ -16,7 +17,7 @@ pub fn zip_of(files: &[(&str, &[u8])]) -> Vec<u8> {
 }
 
 /// What Koil shows at `at` in a zip with `files`.
-fn view_of(files: &[(&str, &[u8])], at: &str) -> Result<(View, Encoding), String> {
+fn view_of(files: &[(&str, &[u8])], at: &str) -> Result<(View, Stored), String> {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("a.zip");
     fs::write(&path, zip_of(files)).unwrap();
@@ -89,14 +90,17 @@ fn files() {
         ("a.png", b"\x89PNG\r\n\x1a\n"),
         ("big.txt", &[b'x'; 200_000]),
     ];
-    let (main, encoding) = view_of(files, "src/main.rs").unwrap();
+    let (main, stored) = view_of(files, "src/main.rs").unwrap();
     assert_eq!((main.dir, main.text.as_str()), (false, "fn main() {}\n"));
     assert_eq!(
-        (main.at.as_str(), encoding),
+        (main.at.as_str(), stored.encoding),
         ("src/main.rs", Encoding::Utf8)
     );
-    let (bom, encoding) = view_of(files, "bom.txt").unwrap();
-    assert_eq!((bom.text.as_str(), encoding), ("hi", Encoding::Utf8Bom));
+    let (bom, stored) = view_of(files, "bom.txt").unwrap();
+    assert_eq!(
+        (bom.text.as_str(), stored.encoding),
+        ("hi", Encoding::Utf8Bom)
+    );
     assert_eq!(
         view_of(files, "a.png").unwrap_err(),
         "Can't open `a.png`: it isn't UTF-8 text"

@@ -126,9 +126,10 @@
   (`latest.text`, in an object: writing a long string to a property took as
   long), which everything reads (vim's `editorText`): the one before with
   what changed in it (`System.takeTextChange`, what `TextChanges` saw of
-  `contentsChange` since, as `toPlainText` gives it), or vim's text after
-  its edit (`latest.expected`, unless Qt changes what goes in: a `\r`, a
-  no-break space), or `text` if that doesn't add up. `setText` gives its
+  `contentsChange` since, as `toPlainText` gives it, but with its no-break
+  spaces: see Line ends in docs/files.md), or vim's text after
+  its edit (`latest.expected`), or all of Qt's (`System.wholeText`) if that
+  doesn't add up. `setText` gives its
   string as `expected` too, if Qt keeps it as it is (`System.keptAsIs`),
   and then the change's text isn't made at all (`takeTextChange`'s
   `withText`): making it, and then comparing the copy with the string
@@ -316,8 +317,8 @@
   Settings window saves (Whitespace in selection, on at first). A run of
   spaces is one `Text` of `·`s from its first, as they're a column each;
   a tab is one of its own, as it ends at its tab stop, and another kind of
-  space (an em space, which can be wider) is a `␣` of its own. A no-break
-  space is a `·`: Qt gives the text with spaces for them. A line break
+  space (an em space, which can be wider, or a no-break one) is a `␣` of
+  its own. A line break
   the selection has (`eol`) is a `¬` (vim's `listchars` often has one),
   in the column the selection's shade gives it after the line. Not in a
   listing line's prefix, where the icon is drawn over the space after it,

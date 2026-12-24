@@ -128,7 +128,7 @@
   and Enter closes it, as vim's "Press ENTER"). A `Screen` is given what's
   written as it comes (`write`), so an escape, a character or a BOM cut
   in two by a read waits for the rest (`Escape`, `Decoder`: UTF-8, or
-  UTF-16 after its BOM, as `document::decode_lossy` reads all of it), and
+  UTF-16 after its BOM, as `stored::decode_lossy` reads all of it), and
   what it costs is by what's written, not by all of it each time;
   `as_shown` is one given everything (a filter's stderr is one too, but
   its stdout and `:_!`'s are kept as written, `Kept`). While the command

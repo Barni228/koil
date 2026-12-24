@@ -161,6 +161,12 @@ Item {
     readonly property var viewport: [flickable.contentY, flickable.height]
     // Set while the text changes in a way that isn't an edit.
     property bool quiet: false
+    // Whether a no-break space in the text is read as one, as a file's and
+    // the scratchpad's is, to be saved so. Qt's own `text` has a space for
+    // it, and so has the listing's and the path field's here: a name's shows
+    // as `␣` (see Names a line can't have in docs/listing.md), and one typed
+    // by mistake (Option+Space) mustn't get in a name.
+    readonly property bool keepsNbsp: !listing && !pathField
     // Set while only the text's format changes (its colors, which Qt
     // reports as a change to the text, or its line format), which leaves
     // the text as it was, so it isn't read again (a long one took 100 ms).
@@ -207,7 +213,7 @@ Item {
         // The editor's text will be this string (see `latest`), unless Qt
         // changes it as it goes in: then it isn't made again from Qt's,
         // nor compared with this one (each took seconds for a gigabyte).
-        if (editor.latest && system.keptAsIs(text))
+        if (editor.latest && system.keptAsIs(text, keepsNbsp))
             editor.latest.expected = text;
         system.setText(editor, text);
         if (editor.latest)
@@ -612,9 +618,8 @@ Item {
     // selectionSpans gives them), as far as they're in view, as { x, y,
     // text } for `whitespace`: a run of spaces as `·`s, from its first
     // (they're a column each), a tab as `→` at its start (it ends at its
-    // tab stop), another space character (an em space) as `␣` (it can be
-    // wider). A no-break space is a `·`, as Qt gives the text with spaces
-    // for them. A line break is a `¬` (as vim's `listchars` often has it)
+    // tab stop), another space character (an em space, a no-break one) as
+    // `␣` (it can be wider). A line break is a `¬` (as vim's `listchars` often has it)
     // where the selection's shade shows it, a column after the line's end.
     // In the listing, not in a line's prefix, where the icon is
     // drawn over the space after it. Only what's in view sideways too, as a
@@ -636,7 +641,7 @@ Item {
                         while (e < to && t[e] === " ")
                             e++;
                         list.push({ x: cellAt(p).x, y: r.rect.y, text: "·".repeat(e - p) });
-                    } else if (c === "\t" || /[  -   　]/.test(c)) {
+                    } else if (c === "\t" || /[\u00a0  -   　]/.test(c)) {
                         list.push({ x: cellAt(p).x, y: r.rect.y, text: c === "\t" ? "→" : "␣" });
                     }
                     p = e;
@@ -1141,7 +1146,7 @@ Item {
                     changed = true;
                     expected = null;
                 } else if (change.length === 3) {
-                    const from = Number(change[0]), removed = Number(change[1]), added = change[2];
+                    const from = Number(change[0]), removed = Number(change[1]), added = Txt.asEdited(change[2], view.keepsNbsp);
                     if (from >= 0 && removed >= 0 && old.length - removed + added.length === length) {
                         changed = removed !== added.length || added !== old.slice(from, from + removed);
                         t = changed ? old.slice(0, from) + added + old.slice(from + removed) : old;
@@ -1152,7 +1157,7 @@ Item {
                     t = old;
                 }
                 if (t === null) {
-                    t = text;
+                    t = Txt.asEdited(view.system.wholeText(editor), view.keepsNbsp);
                     changed = t.length !== old.length || t !== old;
                     if (!changed)
                         t = old;

@@ -93,6 +93,10 @@
 - `src/pasted.rs`: entries yanked in a zip and pasted in a listing,
   unpacked and given IDs before `Koil.update` reads them (see Zips), and
   the dir what a command gets of a zip goes in (`for_command`).
+- `src/stored.rs`: how a file's text is stored, its encoding and line
+  ends (`Stored`, `decode`, `encode`), and what stands in the editor for
+  the characters Qt's text can't have (`HELD`; see Line ends). Its tests
+  are in `src/stored/tests.rs`.
 - `src/save.rs`: writing a file so that a save that fails leaves it as it
   was (`write`, see Saving). Its tests (`src/save/tests.rs`) use a temp
   dir.

@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::io;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
@@ -23,6 +24,7 @@ use crate::link;
 use crate::listing;
 use crate::shell;
 use crate::spell::{self, Change};
+use crate::stored;
 use crate::syntax::State;
 
 #[cfg(test)]
@@ -477,12 +479,18 @@ pub mod qobject {
             with_text: bool,
         ) -> QStringList;
 
-        /// Whether a TextEdit's text is `text` as it is once it's put in:
-        /// Qt makes a `\r` a line break, and its text gives a no-break
-        /// space as a space, and the separators it keeps as `\n`s (see
-        /// takeTextChange in native.h).
+        /// All of a TextEdit's text, as the changes above are of it: as its
+        /// `text`, but with its no-break spaces, which that gives as
+        /// spaces.
         #[qinvokable]
-        fn kept_as_is(self: &System, text: &QString) -> bool;
+        unsafe fn whole_text(self: &System, text_edit: *mut QObject) -> QString;
+
+        /// Whether a TextEdit's text is `text` as it is once it's put in:
+        /// Qt makes a `\r` a line break, and gives the separators it keeps
+        /// as `\n`s (see takeTextChange in native.h), and a no-break space
+        /// is only one where it's kept (`nbsp`, see Editor.keepsNbsp).
+        #[qinvokable]
+        fn kept_as_is(self: &System, text: &QString, nbsp: bool) -> bool;
 
         /// Has a TextArea in a ScrollView leave scrolling to its cursor to
         /// its QML (see native.h).
@@ -631,7 +639,11 @@ impl qobject::System {
     }
 
     fn set_clipboard_text(&self, text: &QString, data: &QString) {
-        ffi::set_clipboard_text(text, data);
+        // Without what only stands for a character in the editor.
+        match stored::unheld(&text.to_string()) {
+            Cow::Borrowed(_) => ffi::set_clipboard_text(text, data),
+            Cow::Owned(text) => ffi::set_clipboard_text(&QString::from(&text), data),
+        }
     }
 
     fn read_web_clipboard(self: Pin<&mut Self>) {
@@ -1049,7 +1061,7 @@ impl qobject::System {
         QString::from(spell_words().error())
     }
 
-    fn kept_as_is(&self, text: &QString) -> bool {
+    fn kept_as_is(&self, text: &QString, nbsp: bool) -> bool {
         // \r, a no-break space, the line and paragraph separators (U+2028
         // and U+2029) and the frame's start and end (U+FDD0 and U+FDD1). A
         // chunk at a time, each gone through whole, which the compiler does
@@ -1059,7 +1071,7 @@ impl qobject::System {
             chunk.iter().fold(0u16, |found, &c| {
                 found
                     | u16::from(c == 0x0d)
-                    | u16::from(c == 0xa0)
+                    | u16::from(c == 0xa0 && !nbsp)
                     | u16::from((c | 1) == 0x2029)
                     | u16::from((c | 1) == 0xfdd1)
             }) != 0
@@ -1085,6 +1097,7 @@ impl qobject::System {
         ) -> QString;
         watch_text_changes(text_document);
         take_text_change(text_document, with_text: bool) -> QStringList;
+        whole_text(text_edit) -> QString;
         scroll_to_cursor_in_qml(text_area);
         set_listing_colors(
             text_document, icon_colors: &QStringList, pending_icon_color: &QString,

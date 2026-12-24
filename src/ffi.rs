@@ -433,6 +433,10 @@ mod bridge {
         #[cxx_name = "takeTextChange"]
         unsafe fn take_text_change(text_document: *mut QObject, with_text: bool) -> QStringList;
 
+        /// All of the text, with its no-break spaces (see native.h).
+        #[cxx_name = "wholeText"]
+        unsafe fn whole_text(text_edit: *mut QObject) -> QString;
+
         /// Has a TextArea's QML scroll to its cursor rather than Qt (see
         /// native.h).
         #[cxx_name = "scrollToCursorInQml"]

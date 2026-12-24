@@ -590,6 +590,26 @@ textBetween(const QTextDocument* document, int from, int to)
   return text;
 }
 
+// `text` of a document as toPlainText gives it, but with its no-break
+// spaces, which that makes spaces: a file's are saved.
+QString
+plainText(QString text)
+{
+  for (QChar& c : text) {
+    switch (c.unicode()) {
+      case 0xfdd0: // QTextBeginningOfFrame
+      case 0xfdd1: // QTextEndOfFrame
+      case QChar::ParagraphSeparator:
+      case QChar::LineSeparator:
+        c = u'\n';
+        break;
+      default:
+        break;
+    }
+  }
+  return text;
+}
+
 // How much of a line syntax.rs colors (syntax::MAX_LENGTH).
 constexpr int coloredLength = 3000;
 
@@ -1792,22 +1812,7 @@ public:
     if (from >= 0 && withText) {
       // Not the paragraph separator Qt keeps after the text.
       const int start = qMin(from, now);
-      QString text = textBetween(doc, start, qMin(from + added, now));
-      for (QChar& c : text) {
-        switch (c.unicode()) {
-          case 0xfdd0: // QTextBeginningOfFrame
-          case 0xfdd1: // QTextEndOfFrame
-          case QChar::ParagraphSeparator:
-          case QChar::LineSeparator:
-            c = u'\n';
-            break;
-          case QChar::Nbsp:
-            c = u' ';
-            break;
-          default:
-            break;
-        }
-      }
+      const QString text = plainText(textBetween(doc, start, qMin(from + added, now)));
       change = { QString::number(start), QString::number(qMin(removed, length - start)), text };
     }
     from = -1;
@@ -2597,6 +2602,14 @@ takeTextChange(QObject* textDocument, bool withText)
 {
   auto* changes = childOf<TextChanges>(textDocument);
   return changes ? changes->take(withText) : QStringList();
+}
+
+QString
+wholeText(QObject* textEdit)
+{
+  auto* document = textEdit ? documentOf(textEdit->property("textDocument").value<QObject*>())
+                            : nullptr;
+  return document ? plainText(document->toRawText()) : QString();
 }
 
 void

@@ -2364,7 +2364,7 @@ ApplicationWindow {
             return;
         }
         const target = text ? JSON.parse(system.linkTarget(text, linkDirs()))
-            : linkTargetAt(editorView.textArea.text, at);
+            : linkTargetAt(editorView.textArea.latest.text, at);
         if (target.error !== undefined) {
             vim.showError(target.error);
         } else if (target.url !== undefined) {

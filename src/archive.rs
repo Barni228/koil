@@ -16,9 +16,10 @@ use koil_core::with_slashes;
 use serde::Serialize;
 use zip::ZipArchive;
 
-use crate::document::{self, Encoding, Stamp};
+use crate::document::Stamp;
 use crate::link;
 use crate::listing::{self, Hidden};
+use crate::stored::{self, Stored};
 
 #[cfg(test)]
 pub mod tests;
@@ -521,7 +522,7 @@ fn path_of(name: &str) -> Option<PathBuf> {
 /// folder's entries as its listing would have them (with `dirs_first`), all
 /// of them, also hidden ones, and how a file's text is stored; or why it
 /// can't.
-pub fn view(path: &Path, at: &str, dirs_first: bool) -> Result<(View, Encoding), String> {
+pub fn view(path: &Path, at: &str, dirs_first: bool) -> Result<(View, Stored), String> {
     let cannot = |name: &str, why: String| cannot("open", path, name, why);
     let shown = format!("{}/{at}", listing::show_path(path));
     let mut zips = Zips::default();
@@ -531,21 +532,20 @@ pub fn view(path: &Path, at: &str, dirs_first: bool) -> Result<(View, Encoding),
             return Err(cannot(rest, "it isn't in the zip any more".into()));
         }
         let dir = folder(shown, at, &archive.list(rest, dirs_first));
-        return Ok((dir, Encoding::default()));
+        return Ok((dir, Stored::default()));
     }
     let bytes = archive.read(rest).map_err(|why| cannot(rest, why))?;
     if is_zip(rest, &bytes) {
         return view(path, &format!("{at}/"), dirs_first);
     }
-    let (text, encoding) =
-        document::decode(bytes).ok_or_else(|| cannot(rest, "it isn't UTF-8 text".into()))?;
+    let (text, stored) = stored::decode(bytes).map_err(|why| cannot(rest, why.into()))?;
     let view = View {
         at: at.into(),
         shown: visible(&shown),
         text,
         ..View::default()
     };
-    Ok((view, encoding))
+    Ok((view, stored))
 }
 
 /// The folder `at` of a zip, shown as `shown`, which has `names`.

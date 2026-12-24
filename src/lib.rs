@@ -27,6 +27,7 @@ mod shell;
 mod sizes;
 mod skips;
 mod spell;
+mod stored;
 mod syntax;
 mod system;
 mod temp;

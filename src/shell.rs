@@ -21,7 +21,7 @@ use std::time::{Duration, Instant};
 use cxx_qt_lib::{QByteArray, QByteArrayBase64Options};
 use serde::{Deserialize, Serialize};
 
-use crate::{document, listing};
+use crate::{listing, stored};
 
 /// How much of a command's output (stdout and stderr together) is kept to
 /// show, its last lines: how many of them, of how many bytes together, and
@@ -567,6 +567,9 @@ pub struct Started {
     /// a filter) or stderr (1), and `None` once that's closed.
     output: Receiver<(usize, Option<Vec<u8>>)>,
     filter: bool,
+    /// Whether the lines a filter was given end in `\r\n`, but not all of
+    /// their file's: what it writes then keeps its `\r`s (see stored.rs).
+    keep_cr: bool,
     scratchpad: bool,
     /// How many rows the screen it's shown on has (see `Screen`).
     rows: usize,
@@ -629,12 +632,13 @@ pub fn start(request: &Request, running: &Running) -> Result<(String, Started), 
     if let (Some(input), Some(mut stdin)) = (request.input.clone(), child.stdin.take()) {
         // A command that ends without reading all of it makes this fail,
         // which doesn't matter.
-        thread::spawn(move || stdin.write_all(input.as_bytes()));
+        thread::spawn(move || stdin.write_all(stored::unheld(&input).as_bytes()));
     }
     let started = Started {
         child,
         output,
         filter,
+        keep_cr: request.input.as_deref().is_some_and(stored::has_cr),
         scratchpad: request.scratchpad,
         rows: usize::from(rows),
         pace: Pace::default(),
@@ -760,7 +764,7 @@ impl Started {
             ran.error = FULL_SCREEN.to_string();
         }
         if self.filter {
-            let output = document::decode_lossy(kept.bytes).replace("\r\n", "\n");
+            let output = stored::decode_for_editor(kept.bytes, self.keep_cr);
             ran.output = match output.strip_suffix('\n') {
                 Some(output) => output.to_string(),
                 None => output,
@@ -963,7 +967,7 @@ impl Live {
 type Unit = fn([u8; 2]) -> u16;
 
 /// Reads what a command writes as text, as it comes, as
-/// `document::decode_lossy` reads all of it: UTF-8, or UTF-16 after its
+/// `stored::decode_lossy` reads all of it: UTF-8, or UTF-16 after its
 /// BOM, with what isn't text as `�`. A character whose bytes haven't all
 /// come waits for the rest.
 #[derive(Default)]
@@ -1717,7 +1721,7 @@ pub fn as_shown(bytes: Vec<u8>, tabs: bool) -> String {
 fn shown_on(bytes: Vec<u8>, tabs: bool, rows: usize) -> String {
     let mut screen = Screen::all(tabs);
     screen.height = rows.max(1);
-    screen.write_text(&document::decode_lossy(bytes));
+    screen.write_text(&stored::decode_lossy(bytes));
     screen.text()
 }
 

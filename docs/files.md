@@ -67,7 +67,8 @@
   listing, which applying saves. On the web, File > Open…, Open Folder…
   and Save As… type `:e ` and `:sav ` (`typeExCommand`), see docs/platform.md, Web. A file is UTF-8, or UTF-16
   after a BOM (what Windows PowerShell 5 writes), and saving writes it
-  back as it was, BOM and all (`Document`'s `encoding`; Save As too).
+  back as it was, BOM and all (`Document`'s `stored`; Save As too), and
+  with its line ends (see Line ends).
   Other encodings aren't opened: without a BOM they can't be told apart,
   and a Latin-1 fallback (vim's) would open a picture as text. A file that
   can't be read (one that isn't text, like a picture) isn't opened, and
@@ -77,6 +78,34 @@
   where it is; one on the command line lists its dir instead, on its entry.
   A message too long for the status line is shown whole (see Long
   messages); folded, it loses its middle, not its end.
+- **Line ends** (stored.rs, `Txt.asEdited`): Qt's text can't have a `\r`,
+  U+2028, U+2029, U+FDD0 or U+FDD1: it makes a line break of each (one of
+  a `\r\n`), and its text gives a no-break space as a space. So any save
+  rewrote a Windows file's every line, silently, and took the no-break
+  spaces out of any file. Now a file whose lines all end in `\r\n` (or
+  `\r`, an old Mac's) has `\n`s in the editor, as vim's `fileformat`, and
+  is saved as it was, new lines too (`Stored`'s `ends`; `stored::decode`
+  and `encode`). In one with both kinds, as in vim, each `\r` is a
+  character of its own, and so are the other four anywhere: a
+  noncharacter stands for each in the editor (`HELD`, U+FDD2 to U+FDD6,
+  which no text has; a file that does isn't opened, as it'd be saved
+  otherwise), shown as the font's box, a column wide, and as vim's `^M` by
+  `:reg`. What leaves the editor has the real ones: a save, the clipboard,
+  what a command gets (`stored::unheld`). A search's `\r` finds the one
+  that stands for it (`Txt.findingHeld`), so `:%s/\r$//` makes such a file
+  a Unix one. A no-break space Qt's document keeps, and only its text
+  doesn't, so what's read of it has them (`plainText` in native.cpp), but
+  not the listing's nor the path field's (`Editor.keepsNbsp`,
+  `Vim.keepsNbsp`), where a name with one has a `␣` (see Names a line
+  can't have in docs/listing.md). What comes in otherwise is made what Qt
+  would make of it before vim has it (`Txt.asEdited`: a paste of the
+  clipboard in `getRegister`, and in `replaceRange`, for any other): with
+  its `\r\n`s in vim's text, all after them was a character further there
+  than in the editor for each, so names pasted in the listing from a
+  Windows file left the entries after them without their IDs, deleted and
+  made anew, empty, by the next apply, and `u` took away too much. And
+  text read again was compared with the editor's with its `\r`s, so a
+  `\r` went in alone, as an empty line.
 - **Saving** (save.rs): a save that fails (the disk is full) leaves the
   file as it was. `fs::write` empties it first, so it was left with
   nothing, and its text only in Koil. On macOS a new file is written next

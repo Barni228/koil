@@ -369,6 +369,39 @@ function atColumn(t, ls, col) {
     return q;
 }
 
+// ---- Characters Qt's text can't have ---------------------------------------
+
+// What stands in the editor for the characters Qt would make a line break
+// of (stored.rs's `HELD`, which saves them as what they are): \r, U+2028,
+// U+2029, U+FDD0 and U+FDD1.
+const heldChars = "\ufdd2\ufdd3\ufdd4\ufdd5\ufdd6";
+
+// `text` that comes from elsewhere (the clipboard) as the editor will have
+// it: Qt makes one line break of a \r\n, and one of each other character
+// that ends a line, and with those in vim's copy of the text, all after
+// them (the hidden text, what undo takes back) would be elsewhere than in
+// the editor's. A no-break space is a space, unless `nbsp` says that the
+// editor keeps them (see Editor.keepsNbsp).
+function asEdited(text, nbsp) {
+    if (/[\r\u2028\u2029\ufdd0\ufdd1]/.test(text))
+        text = text.replace(/\r\n?|[\u2028\u2029\ufdd0\ufdd1]/g, "\n");
+    return nbsp || !text.includes("\u00a0") ? text : text.replace(/\u00a0/g, " ");
+}
+
+// The regular expression `source`, finding what stands in the editor for a
+// \r (or \x0d, \cM), U+2028 (\x{2028}) and U+2029 where it's asked for
+// them (see heldChars), as `:%s/\r$//` does in a file with some Windows
+// line ends.
+function findingHeld(source) {
+    if (!/\\[rxc]/.test(source))
+        return source;
+    const held = { "d": 0, "2028": 1, "2029": 2 };
+    return source.replace(/\\(?:x\{0*([0-9a-fA-F]+)\}|r|x0[dD]|c[mM]|[^])/g, (escape, hex) => {
+        const at = held[hex ? hex.toLowerCase() : /^\\(r|x0|c.)/.test(escape) ? "d" : ""];
+        return at === undefined ? escape : heldChars[at];
+    });
+}
+
 // ---- Words, paragraphs and pairs -------------------------------------------
 
 // Vim's classes of the characters past ASCII that aren't a word's (class 2):
@@ -382,7 +415,7 @@ const classes = [0x80, 0x9F, 1, 0xA0, 0xA0, 0, 0xA1, 0xB4, 1, 0xB6, 0xBF, 1, 0x3
     0x200C, 0x2027, 1, 0x2028, 0x2029, 0, 0x202A, 0x202E, 1, 0x202F, 0x202F, 0, 0x2030, 0x205E, 1, 0x205F, 0x205F, 0,
     0x2060, 0x27FF, 1, 0x2900, 0x2998, 1, 0x29D8, 0x29DB, 1, 0x29FC, 0x29FD, 1, 0x2E00, 0x2E7F, 1, 0x3000, 0x3000, 0,
     0x3001, 0x3020, 1, 0x3030, 0x3030, 1, 0x303D, 0x303D, 1, 0x3040, 0x309F, 4, 0x30A0, 0x30FF, 5, 0x3300, 0x9FFF, 6,
-    0xAC00, 0xD7A3, 7, 0xF900, 0xFAFF, 6, 0xFD3E, 0xFD3F, 1, 0xFE30, 0xFE6B, 1, 0xFF00, 0xFF0F, 1, 0xFF1A, 0xFF20, 1,
+    0xAC00, 0xD7A3, 7, 0xF900, 0xFAFF, 6, 0xFD3E, 0xFD3F, 1, 0xFDD2, 0xFDD2, 1, 0xFDD3, 0xFDD4, 0, 0xFDD5, 0xFDD6, 1, 0xFE30, 0xFE6B, 1, 0xFF00, 0xFF0F, 1, 0xFF1A, 0xFF20, 1,
     0xFF3B, 0xFF40, 1, 0xFF5B, 0xFF65, 1];
 
 // 0 for blanks, 1 for punctuation, 2 for word characters (or any
@@ -2041,6 +2074,7 @@ function ignoresCase(pattern, regex) {
 // for one that took no part), with `index`, `end` and, if a group has a
 // name, `groups`, by name.
 function regExp(source, ignoreCase, engine) {
+    source = findingHeld(source);
     return engine ? nativeRegExp(source, ignoreCase ? "i" : "", engine) : scriptRegExp(source, ignoreCase ? "gmi" : "gm");
 }
 

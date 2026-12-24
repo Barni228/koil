@@ -21,7 +21,7 @@ the only record of why things are as they are. A section named elsewhere
 | `docs/listing.md` | The listing, Prefixes, Problems, Messages, Long messages, The path field, Finding, Path history, Back and forward, Recent folders, Completion, Drives, Shares, Keys, Preview, Update, Colors, Clipboard, Big dirs, Names a line can't have, Paths that aren't Unicode |
 | `docs/apply.md` | Apply and undo, Undo history, Deleting for good, Waiting, Changes on disk, Quitting (both), Closing the window |
 | `docs/sizes.md` | Info, Sorting, Dir sizes, Kept sizes, Stale sizes |
-| `docs/files.md` | Files, Saving, `:e`, Files changed on disk, Saving over a change, Autosave, Scratchpad, Zips, Syntax, Spelling, Links, Matching brackets |
+| `docs/files.md` | Files, Line ends, Saving, `:e`, Files changed on disk, Saving over a change, Autosave, Scratchpad, Zips, Syntax, Spelling, Links, Matching brackets |
 | `docs/shell.md` | Shell commands, Terminal, Output box, Output register |
 | `docs/launch.md` | Command line, Running Koil, The koil command, Open in Koil, Open With, New windows |
 | `docs/vim.md` | Buffers, Vim, Macros, Unknown keys, Batches and runs, Word completion, Auto pairs, Auto-indent, Edits from outside, Locked text, Read-only, Hidden text |
@@ -56,7 +56,8 @@ A line a file; `docs/layout.md` says what each has, by function.
   `remote.rs` (shares), `work.rs` (what takes long, on a thread),
   `preview.rs` (what the preview pane shows), `archive.rs` (what a zip
   has, shown as a folder), `pasted.rs` (a zip's entries pasted in a
-  listing), `save.rs` (writing a file whole or not at all), `temp.rs`
+  listing), `stored.rs` (a file's encoding and line ends), `save.rs`
+  (writing a file whole or not at all), `temp.rs`
   (Koil's temp dirs).
 - `src/koil.rs`, `document.rs`, `system.rs`: the QML elements `Koil`,
   `Document` and `System`.

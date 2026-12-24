@@ -601,6 +601,9 @@ TestCase {
                 function keptAsIs() {
                     return false;
                 }
+                function wholeText(editor) {
+                    return editor.text;
+                }
                 function longestLine() {
                     return 0;
                 }
@@ -653,6 +656,9 @@ TestCase {
                 }
                 function keptAsIs() {
                     return false;
+                }
+                function wholeText(editor) {
+                    return editor.text;
                 }
                 function longestLine() {
                     return spelled.rowLength;
@@ -7092,6 +7098,61 @@ TestCase {
         // Paste.
         keys("0v<D-c>$" + (isMac ? "<D-v>" : "<S-Ins>"));
         compare(render(), "<M:h1>  a\n<M:h1>  <M:h1>a");
+    }
+
+    // What another app copied has other line breaks than \n, which Qt makes
+    // one of each: the hidden text after them stays on its lines, and undo
+    // takes back what went in.
+    function test_pasteLineBreaks() {
+        for (const breaks of ["\n", "\r\n", "\r", "\u2028", "\u2029"]) {
+            clipboard.data = "";
+            for (const [paste, pasted] of [["\"+p", "<M:h1>  a\np\nq\n<C:h2>  b"], ["i<D-v><Esc>", null]]) {
+                if (!pasted && !isMac)
+                    continue; // Cmd+V is macOS's
+                load("M  a\nC  b");
+                clipboard.text = "p" + breaks + "q" + breaks;
+                keys(paste);
+                if (pasted)
+                    compare(render(), pasted, JSON.stringify(breaks));
+                verify(/<C:h2>  b$/.test(render()), render());
+                keys("uu");
+                compare(render(), "<M:h1>  a\n<C:h2>  b", JSON.stringify(breaks));
+            }
+            load("x\ny\nz");
+            clipboard.text = "p" + breaks + "q";
+            keys("\"+p");
+            compare(editor.text, "xp\nq\ny\nz");
+            keys("u");
+            compare(editor.text, "x\ny\nz");
+        }
+        // Lines, as it ends in a break, also in the command line's paste.
+        clipboard.text = "p\r\n";
+        compare(vim.getRegister("+"), { text: "p\n", linewise: true, hidden: [] });
+        // A no-break space is one in a file, and a space in a name.
+        clipboard.text = "a\u00a0b";
+        compare(vim.getRegister("+").text, "a\u00a0b");
+        vim.linePrefixes = true;
+        compare(vim.getRegister("+").text, "a b");
+    }
+
+    // The characters Qt's text can't have, which others stand for (see
+    // Txt.heldChars): a search for a \r finds its.
+    function test_heldCharacters() {
+        const cr = "\ufdd2";
+        for (const engine of [null, regexEngine]) {
+            vim.regexEngine = engine;
+            load("a" + cr + "\nb\nc" + cr);
+            keys(":%s/\\r$/!/<CR>");
+            compare(editor.text, "a!\nb\nc!");
+            keys("u:%s/[\\r]//g<CR>");
+            compare(editor.text, "a\nb\nc");
+        }
+        compare(Txt.findingHeld("\\\\r\\x0D\\cM\\x{0d}\\x{2028}\\R\\x{2029}\\n\\x{a0}\\xa0"),
+            "\\\\r" + cr + cr + cr + "\ufdd3\\R\ufdd4\\n\\x{a0}\\xa0");
+        // Signs, and blanks, as the characters they stand for are.
+        compare([0xfdd1, 0xfdd2, 0xfdd3, 0xfdd4, 0xfdd5].map(c => Txt.charClass(String.fromCharCode(c), false)), [2, 1, 0, 0, 1]);
+        vim.registers = { "a": { text: "x" + cr + "\n", linewise: true, hidden: [] } };
+        compare(vim.registerList("a")[0].lines, ["x^M"]);
     }
 
     // Koil's listing read again, as one undo step.

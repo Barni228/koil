@@ -313,6 +313,9 @@ QtObject {
     // and two spaces, or three spaces on a line that has none, which the
     // cursor never goes into (see Prefixes). A line without one is plain.
     property bool linePrefixes: false
+    // Whether a no-break space in the text stays one (see
+    // Editor.keepsNbsp, which is the same).
+    readonly property bool keepsNbsp: !linePrefixes && !singleLine
     // What ! in visual mode, or on marked lines, types after '<,'>! for a
     // command on the lines' entries: a % in Koil's listing, a <cfile> in
     // its scratchpad, where entries are pasted, or nothing, for vim's
@@ -6273,13 +6276,12 @@ QtObject {
         syncing = true;
         if (edited) {
             const inserted = b.text.slice(d.start, d.end2);
-            // The editor's text will be vim's, unless Qt changes what goes
-            // in (a line break other than \n, a no-break space: see
-            // takeTextChange in native.h), so it can take vim's string
-            // (Editor.qml's `latest`), which V4 then needn't make of the
-            // pieces again (a long text took tens of milliseconds).
+            // The editor's text will be vim's (see Txt.asEdited), so it
+            // can take vim's string (Editor.qml's `latest`), which V4 then
+            // needn't make of the pieces again (a long text took tens of
+            // milliseconds).
             const latest = editor.latest;
-            if (latest && !/[\r\u00a0\u2028\u2029\ufdd0\ufdd1]/.test(inserted))
+            if (latest)
                 latest.expected = b.text;
             editing = true;
             replaceInEditor(d.start, d.end1, inserted);
@@ -6340,9 +6342,13 @@ QtObject {
     function replaceRange(start, end, text, entries) {
         if (refusesChange())
             return;
+        // As the editor will have it: what puts text in made it so (see
+        // getRegister), as where it ends then is known, but were it not,
+        // all the hidden text after it would be on other lines.
+        text = Txt.asEdited(text, keepsNbsp);
         // A space is as long as a line break, so positions stay right.
         if (singleLine)
-            text = text.replace(new RegExp("[\\r\\n\\u2028\\u2029]", "g"), " ");
+            text = text.replace(/\n/g, " ");
         const old = bufferText(), length = old.length;
         for (const same of [batch && batch.same, change && change.same]) {
             if (same) {
@@ -6666,8 +6672,12 @@ QtObject {
             // What the browser gave (see asyncClipboard), unless it's what
             // Koil copied last, whose data has its entries.
             const fresh = freshClipboard;
+            const others = s => {
+                s = Txt.asEdited(s, keepsNbsp);
+                return s ? { text: s, linewise: s.endsWith("\n"), hidden: [] } : null;
+            };
             if (fresh && fresh.ok && fresh.text !== clipboard.clipboardText())
-                return fresh.text ? { text: fresh.text, linewise: fresh.text.endsWith("\n"), hidden: [] } : null;
+                return others(fresh.text);
             try {
                 const d = JSON.parse(clipboard.clipboardData() || "null");
                 if (d && typeof d.text === "string" && validHidden(d.text, d.hidden))
@@ -6677,8 +6687,7 @@ QtObject {
             } catch (e) {
                 // not ours after all: use the text
             }
-            const s = clipboard.clipboardText();
-            return s ? { text: s, linewise: s.endsWith("\n"), hidden: [] } : null;
+            return others(clipboard.clipboardText());
         }
         if (readOnlyRegisters.includes(name)) {
             const commands = history[":"];
@@ -6716,8 +6725,8 @@ QtObject {
             if (!r || !r.text)
                 continue;
             const text = r.text, ends = text.endsWith("\n"), end = ends ? text.length - 1 : text.length;
-            const shown = line => line.split("\t").map(part => part.replace(/[\x00-\x1f\x7f]/g,
-                ch => "^" + (ch === "\x7f" ? "?" : String.fromCharCode(ch.charCodeAt(0) + 64))))
+            const shown = line => line.split("\t").map(part => part.replace(/[\x00-\x1f\x7f\ufdd2]/g,
+                ch => "^" + (ch === "\x7f" ? "?" : ch === "\ufdd2" ? "M" : String.fromCharCode(ch.charCodeAt(0) + 64))))
                 .reduce((before, part) => before + " ".repeat(registerTab - before.length % registerTab) + part);
             const lines = [];
             let count = 0;
@@ -7147,7 +7156,8 @@ QtObject {
     function trackEdit() {
         if (editing || !tracking())
             return;
-        const before = trackedText, after = editor.text;
+        // As `text` gives it, which has no no-break spaces.
+        const before = Txt.asEdited(trackedText, false), after = editor.text;
         if (after.length === before.length && after === before)
             return; // only its colors changed
         trackedText = after;

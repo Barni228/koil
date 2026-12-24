@@ -851,12 +851,13 @@ mod running {
         assert_eq!(shown.join("\n"), "one\nmost\ndone");
         assert!(told.iter().all(|o| !o.reset && o.drop == 0 && o.cut == 0));
         assert_eq!(ran.output, "one\nmost\ndone");
-        // not a filter's, which are the lines it gives back
+        // not a filter's, which are the lines it gives back (and what
+        // stands for a \r in the editor)
         let (_, started) = start(&request(Some("a")), &running).unwrap();
         let mut told = Vec::new();
         let ran = started.finish(&running, |output| told.push(output));
         assert_eq!(told, []);
-        assert_eq!(ran.output, "one\nhalf\rmost\ndone\n");
+        assert_eq!(ran.output, "one\nhalf\u{fdd2}most\ndone\n");
         // the last lines of a long one, and how many came before
         let mut told = Vec::new();
         let (_, started) = start(

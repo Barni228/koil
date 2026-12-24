@@ -7,7 +7,7 @@ use std::sync::Mutex;
 use serde::{Deserialize, Serialize};
 
 pub use crate::args::{Args, parse};
-use crate::document;
+use crate::{document, stored};
 
 /// What a window shows as it opens (main.qml's `startUp`), as JSON: what
 /// the command line asks for, with the path absolute from the dir it was
@@ -102,7 +102,7 @@ pub fn read_stdin(args: &mut Args) {
     // What it could read, if something went wrong after.
     let _ = stdin.lock().read_to_end(&mut bytes);
     if args.stdin || !bytes.is_empty() {
-        args.text = Some(document::decode_lossy(bytes));
+        args.text = Some(stored::decode_for_editor(bytes, false));
         args.scratchpad = true;
     }
 }
@@ -144,7 +144,7 @@ pub fn print_scratchpad(text: &str) {
 /// Writes `text` to `out` as it is, with no line break added, so `hi`
 /// prints `hi`.
 fn write_scratchpad(out: &mut impl Write, text: &str) -> io::Result<()> {
-    out.write_all(text.as_bytes())?;
+    out.write_all(stored::unheld(text).as_bytes())?;
     out.flush()
 }
 

@@ -321,7 +321,8 @@ function sections(help) {
             tags: ["commands", "command", "ex", "w", "write", "w!", "write!", "quit", "wq", "wq!", "x", "x!",
                 "confirm", "conf", "noh", "nohlsearch", "help", "h", "history", "e", "edit", "e!", "edit!", "reload", "favorite", "favorites",
                 "bookmark", "bookmarks", "norm", "normal", "norm!", "normal!", "-c", "startup", "sav", "saveas",
-                "sav!", "saveas!", "save as", "cmdline-completion", "c_<tab>", "wildmenu"],
+                "sav!", "saveas!", "save as", "cmdline-completion", "c_<tab>", "wildmenu", "line ends", "crlf",
+                "fileformat", "ff"],
             rows: [
                 ["`:e path`", "Open a file, or list a dir or pattern, like `:e ~/src`, read as the path field "
                     + "reads it, from the open dir, or a share's (`:e smb://nas/media`: see `:h shares`). "
@@ -334,6 +335,9 @@ function sections(help) {
                 ["`:w`  `:w!`", "Save (in the listing: update, as `" + cmdKey + "S`; `Space Space` applies). If "
                     + "something else changed the file on disk since Koil read it, Koil asks first; `:w!` "
                     + "saves over it without asking, as do `:wq!` and `:x!`."],
+                ["Line ends", "A file is saved with those it had: Windows' (`\\r\\n`) too, also on the lines you "
+                    + "add. If only some of its lines have those, each `\\r` shows as a box, which `:%s/\\r$//` "
+                    + "takes out."],
                 ["`:sav path`", "Save as another file, from the open dir (`~` is the home dir), and show it in "
                     + "its place, as File > Save As…: not over a file, but with `:sav! path`."],
                 ["`:wq`  `:x`", "Save and quit (in the listing: update and quit, as `:q`)."],

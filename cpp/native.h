@@ -290,12 +290,16 @@ void watchTextChanges(QObject* textDocument);
 // What changed in the text of a document watchTextChanges watches since
 // this was last called, as one change, from, removed and text: the text
 // from `from`, `removed` long, became `text` (as toPlainText would give
-// it). Empty if nothing changed. So the text needn't be read whole after
+// it, but with its no-break spaces). Empty if nothing changed. So the text needn't be read whole after
 // each change (toPlainText took 100 ms for a long one). Without
 // `withText`, it's taken but not given, also empty: for a change whose
 // text is known (see System::kept_as_is), as making it took seconds for a
 // text of a gigabyte.
 QStringList takeTextChange(QObject* textDocument, bool withText);
+
+// All the text of a TextEdit, as its `text` gives it, but with its no-break
+// spaces, which that makes spaces.
+QString wholeText(QObject* textEdit);
 
 // Stops a TextArea in a ScrollView from scrolling to show its cursor
 // rectangle, which is at the line's start in a hidden line (see

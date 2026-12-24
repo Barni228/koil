@@ -20,7 +20,7 @@
   `/dev/null`, which an app launched from Finder or the Dock has, nor a
   device that never ends, like `/dev/zero`) and has something in it.
   Unlike a file, it's shown whatever it is, with what isn't text as `�`
-  (`document::decode_lossy`). `-p` (`--print`) starts in the scratchpad
+  (`stored::decode_lossy`). `-p` (`--print`) starts in the scratchpad
   too, and prints its text to stdout as its window closes, however it
   closes (`onClosing`, or `onAboutToQuit` in main.qml: `scratchText`,
   shown or kept, without a `:s` preview; `Document.printScratchpad`,
