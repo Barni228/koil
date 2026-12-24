@@ -413,8 +413,10 @@
     listing's names (and those of the entries pasted in the scratchpad),
     which aren't by default: most aren't the user's, nor words, the
     listing's own waves are for problems, and a fix there is a rename. In
-    Markdown, what's between two lines of ``` is code, counted from the
-    text's start. Never the path field, the command-line window, nor a
+    Markdown, blocks between lines of ``` or ~~~ are code, by CommonMark's
+    rules, from the text's start (`Fence`): with any such line opening or
+    closing one, a line that starts with ```` ```code``` ```` had prose
+    checked as code from there on, and code as prose. Never the path field, the command-line window, nor a
     folder in a zip, whose names can't be fixed.
   - A token (letters, digits, `_`, an apostrophe between letters) is
     checked whole if it's a word, else split into a name's parts
@@ -427,9 +429,10 @@
     in prose and comments, what's after a `\` or an `@`, hashes, colors,
     base64 (`is_data`), and any word with a letter that isn't Latin, which
     an English dictionary can't tell. Of a line, only what's colored (its
-    first 3000 characters), and with `nosyntax` a line in the middle of a
+    first 3000 characters, but not the word they end in), and with `nosyntax` a line in the middle of a
     `/* */` isn't known for a comment (`lineState`, the block's state).
-  - The dictionary is Hunspell's `en_US`, read by the crate `spellbook`
+  - The dictionary is Hunspell's `en_US`, whose words have no accents, so one
+    is right too if it is without its own (`without_accents`: `café`), read by the crate `spellbook`
     (Rust alone, so it's the same on every system and the web, which the
     systems' own checkers aren't), with `programming.dic` added: what
     programs are full of, in the same format. Its words come from sweeping

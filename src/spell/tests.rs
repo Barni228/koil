@@ -174,6 +174,44 @@ fn test_markdown() {
     assert_eq!(vec![from + 4..from + 9], found);
 }
 
+/// Which lines are in Markdown's code, by CommonMark's rules.
+#[test]
+fn test_fences() {
+    let markdown = |text: &str| wrong_in(text, Text::Markdown);
+    // Code in a line, and one that's not closed by it.
+    assert_eq!(vec!["teh"], markdown("```npm wrod``` runs.\nteh"));
+    assert_eq!(vec!["teh"], markdown("```sh\n```x```\nwrd\n```\nteh"));
+    // As many of the same, or more, close it, alone on the line.
+    let text = "````md\n```\nteh\n~~~~\n```js\n`````  \nteh";
+    assert_eq!(vec!["teh"], markdown(text));
+    assert_eq!(vec!["teh"], markdown("~~~ `x`\nteh\n```\nteh\n~~~\nteh"));
+    let mut fence = None;
+    let inside = ["  ```", "a", "``", "```", "b"].map(|line| {
+        fence = Fence::after(&utf16(line), fence);
+        fence.is_some()
+    });
+    assert_eq!([true, true, true, false, false], inside);
+}
+
+/// An accent is no mistake, however it's written: the dictionary has none.
+#[test]
+fn test_accents() {
+    let text = "a café, naïve Résumés and façades; the cafe\u{301}’s NAÏVE ångström";
+    assert_eq!(Vec::<String>::new(), prose(text));
+    assert_eq!(vec!["téh", "résumme"], prose("téh résumme"));
+}
+
+/// Of a line that's cut short, not its last word, which may go on.
+#[test]
+fn test_cut_line() {
+    for length in 2990..=3000 {
+        let text = "a ".repeat(length / 2) + &"a".repeat(length % 2) + "phenomenon teh";
+        assert_eq!(Vec::<String>::new(), prose(&text), "{length}");
+    }
+    let all = "a ".repeat(1497) + "xteh teh";
+    assert_eq!(vec!["xteh"], prose(&all));
+}
+
 #[test]
 fn test_comments() {
     let text = "let wrod = 1; // teh end\n/* teh\nteh */ wrod";

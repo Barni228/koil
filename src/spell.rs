@@ -376,7 +376,9 @@ pub fn misspelled(
 ) -> Vec<Range<usize>> {
     let mut found = Vec::new();
     let mut walk = Walk::new(text, from, state, how);
-    walk.fenced = how.text == Text::Markdown && in_fence(&text[..from]);
+    if how.text == Text::Markdown {
+        walk.fence = fence_after(&text[..from]);
+    }
     while let Some((at, line)) = walk.next().filter(|(at, _)| *at <= to) {
         let parts = walk.parts(line, words).into_iter();
         found.extend(wrong(line, parts, how, words, matches).map(|r| at + r.start..at + r.end));
@@ -401,11 +403,11 @@ pub fn next_misspelled(
     let mut lines = Vec::new();
     let mut walk = Walk::new(text, 0, state, how);
     loop {
-        let (state, fenced) = (walk.state, walk.fenced);
+        let (state, fence) = (walk.state, walk.fence);
         let Some((start, line)) = walk.next() else {
             break;
         };
-        lines.push((start, state, fenced));
+        lines.push((start, state, fence));
         walk.pass(line);
     }
     let here = lines.partition_point(|l| l.0 <= at).saturating_sub(1);
@@ -417,9 +419,9 @@ pub fn next_misspelled(
             false => (here + step) % count,
             true => (here + count - step % count) % count,
         };
-        let (start, state, fenced) = lines[i];
+        let (start, state, fence) = lines[i];
         let mut walk = Walk::new(text, start, state, how);
-        walk.fenced = fenced;
+        walk.fence = fence;
         let (_, line) = walk.next()?;
         let parts = walk.parts(line, words).into_iter();
         let mut found =
@@ -438,8 +440,8 @@ struct Walk<'a> {
     text: &'a [u16],
     next: Option<usize>,
     state: State,
-    /// Whether the line is in Markdown's code, between two lines of ```.
-    fenced: bool,
+    /// What opened Markdown's code, if the line is in it.
+    fence: Option<Fence>,
     how: How,
 }
 
@@ -449,7 +451,7 @@ impl<'a> Walk<'a> {
             text,
             next: Some(from),
             state,
-            fenced: false,
+            fence: None,
             how,
         }
     }
@@ -466,25 +468,27 @@ impl<'a> Walk<'a> {
 
     /// The words of `line`, the one `next` gave, to check.
     fn parts(&mut self, line: &[u16], words: &Words) -> Vec<Part> {
-        let fence = self.how.text == Text::Markdown && is_fence(line);
+        let was = self.fence;
+        if self.how.text == Text::Markdown {
+            self.fence = Fence::after(line, was);
+        }
         let text = match self.how.text {
-            Text::Markdown if self.fenced => Text::Code,
+            Text::Markdown if was.is_some() => Text::Code,
             Text::Markdown => Text::Prose,
             text => text,
         };
         let (spans, state) = syntax::spans(line, self.state);
         self.state = state;
-        self.fenced ^= fence;
-        match fence {
-            true => Vec::new(), // ```rust
-            false => parts(line, &spans, text, self.how.names, words),
+        match self.fence == was {
+            false => Vec::new(), // ```rust
+            true => parts(line, &spans, text, self.how.names, words),
         }
     }
 
     /// Goes over `line`, the one `next` gave, without its words.
     fn pass(&mut self, line: &[u16]) {
-        if self.how.text == Text::Markdown && is_fence(line) {
-            self.fenced = !self.fenced;
+        if self.how.text == Text::Markdown {
+            self.fence = Fence::after(line, self.fence);
         }
         // What's all checked the same way needs no state.
         if matches!(self.how.text, Text::Code | Text::Comments) {
@@ -495,19 +499,46 @@ impl<'a> Walk<'a> {
 
 const NEWLINE: u16 = b'\n' as u16;
 
-/// Whether what comes after `text`, lines of Markdown, is in code.
-fn in_fence(text: &[u16]) -> bool {
-    let fences = text.split(|&u| u == NEWLINE).filter(|line| is_fence(line));
-    fences.count() % 2 == 1
+/// What opened Markdown's code that what comes after `text`, lines of it, is
+/// in, if it is.
+fn fence_after(text: &[u16]) -> Option<Fence> {
+    let lines = text.split(|&u| u == NEWLINE);
+    lines.fold(None, |fence, line| Fence::after(line, fence))
 }
 
-/// Whether a line of Markdown starts code, or ends it.
-fn is_fence(line: &[u16]) -> bool {
-    let blanks = line.iter().take_while(|&&u| u == b' ' as u16).count();
-    let rest = &line[blanks..];
-    b"`~"
-        .iter()
-        .any(|&mark| rest.len() > 2 && rest[..3].iter().all(|&u| u == u16::from(mark)))
+/// The line of Markdown that opens a block of code: how many of which mark
+/// it has.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Fence {
+    mark: u16,
+    count: usize,
+}
+
+impl Fence {
+    /// What the line after `line` is in, which is in `open`. By CommonMark's
+    /// rules: three backquotes or more (with none after them on the line,
+    /// where they're code in it), or `~`s, open one, and as many of the same
+    /// alone, or more, close it.
+    fn after(line: &[u16], open: Option<Fence>) -> Option<Fence> {
+        const BACKQUOTE: u16 = b'`' as u16;
+        let blank = |u: &u16| *u == b' ' as u16 || *u == b'\t' as u16;
+        let rest = &line[line.iter().take_while(|u| blank(u)).count()..];
+        let marks = |mark: &u16| *mark == BACKQUOTE || *mark == b'~' as u16;
+        let Some(&mark) = rest.first().filter(|mark| marks(mark)) else {
+            return open;
+        };
+        let count = rest.iter().take_while(|&&u| u == mark).count();
+        let after = &rest[count..];
+        match open {
+            _ if count < 3 => open,
+            None if mark == BACKQUOTE && after.contains(&BACKQUOTE) => None,
+            None => Some(Fence { mark, count }),
+            Some(open) if open.mark == mark && count >= open.count && after.iter().all(blank) => {
+                None
+            }
+            open => open,
+        }
+    }
 }
 
 /// Of `parts`, the words of `line`, where the misspelled ones are.
@@ -545,9 +576,42 @@ fn is_right(part: &Part, words: &Words) -> bool {
         return false;
     }
     let word = part.text.replace('’', "'");
+    let plain = || without_accents(&word).filter(|plain| !words.is_wrong(plain));
     words.has(&word)
         || (word.strip_suffix("'s")).is_some_and(|stem| words.has(stem))
         || in_dictionary(&word, part.name)
+        || plain().is_some_and(|plain| in_dictionary(&plain, part.name))
+}
+
+/// `word` without its accents, if it has any: the dictionary has `cafe`, and
+/// `café` is no mistake. Also written as a letter and a mark after it.
+fn without_accents(word: &str) -> Option<String> {
+    const LETTERS: [(&str, char); 9] = [
+        ("àáâãäå", 'a'),
+        ("ç", 'c'),
+        ("èéêë", 'e'),
+        ("ìíîï", 'i'),
+        ("ñ", 'n'),
+        ("òóôõö", 'o'),
+        ("š", 's'),
+        ("ùúûü", 'u'),
+        ("ýÿ", 'y'),
+    ];
+    if word.is_ascii() {
+        return None;
+    }
+    let plain = |c: char| {
+        let lower = c.to_lowercase().next().unwrap_or(c);
+        let found = LETTERS
+            .iter()
+            .find(|(accented, _)| accented.contains(lower));
+        found.map_or(c, |&(_, letter)| match c.is_uppercase() {
+            true => letter.to_ascii_uppercase(),
+            false => letter,
+        })
+    };
+    let without: String = (word.chars()).filter(|&c| !is_mark(c)).map(plain).collect();
+    (without != word).then_some(without)
 }
 
 /// Whether the dictionary has `word`, with an `'s` or not, or if it's a
@@ -611,6 +675,7 @@ fn parts(
     names: bool,
     words: &Words,
 ) -> Vec<Part> {
+    let cut = line.len() > syntax::MAX_LENGTH;
     let line = &line[..line.len().min(syntax::MAX_LENGTH)];
     let name_at = prefix(line);
     // An entry pasted in the scratchpad.
@@ -645,6 +710,10 @@ fn parts(
         }
         let token = i..chars.word_end(i);
         i = token.end;
+        // The line's cut there, maybe in the word.
+        if cut && i == chars.len() {
+            continue;
+        }
         if text == Text::Comments && !comment || chars.is_data(&token, &mut data) {
             continue;
         }
