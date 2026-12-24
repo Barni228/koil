@@ -169,9 +169,12 @@ struct Kept {
 }
 
 /// A file with other hard links (see `hard_link`), which a count counts
-/// once: its size, and how many of its links were found, and it has. Once
-/// they all are, nothing else in the count can be it, and it's forgotten
-/// (Cargo links its builds in `target/debug`, which has both).
+/// once: its size, and how many of its links were found, and it has, as the
+/// last of them read says: one read before another was made has fewer (a dir
+/// kept isn't told of a link made of another of its file's). Once they all
+/// are found in a dir, nothing out of it can be the file, so a dir kept
+/// doesn't keep it (Cargo links its builds in `target/debug`, which has
+/// both).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Link {
     size: u64,
@@ -179,8 +182,8 @@ struct Link {
     links: u64,
 }
 
-/// The files with other hard links found in a dir, and not all their
-/// links, by their device and inode.
+/// The files with other hard links found in a dir, by their device and
+/// inode.
 type Links = HashMap<(u64, u64), Link>;
 
 /// A dir counted on its own (see `State::counts`), with the dirs in it that
@@ -796,7 +799,12 @@ impl State {
             self.paths.remove(&done.path);
             self.counts.remove(&n);
             if done.keep {
-                let links = (!done.links.is_empty()).then(|| Box::new(done.links.clone()));
+                let outside = done
+                    .links
+                    .iter()
+                    .filter(|(_, link)| link.found < link.links);
+                let links: Links = outside.map(|(&file, &link)| (file, link)).collect();
+                let links = (!links.is_empty()).then(|| Box::new(links));
                 let size = Kept {
                     bytes: done.bytes,
                     links,
@@ -838,22 +846,17 @@ impl State {
 }
 
 /// Adds `link` of the file `file` to `links`, returning the bytes counted
-/// twice: its size, if it was in them. Once all its links are found, it's
-/// forgotten.
+/// twice: its size, if it was in them.
 fn add_link(links: &mut Links, file: (u64, u64), link: Link) -> u64 {
     match links.entry(file) {
         Entry::Vacant(entry) => {
-            if link.found < link.links {
-                entry.insert(link);
-            }
+            entry.insert(link);
             0
         }
         Entry::Occupied(mut entry) => {
             let had = entry.get_mut();
             had.found += link.found;
-            if had.found >= had.links {
-                entry.remove();
-            }
+            had.links = had.links.max(link.links);
             link.size
         }
     }

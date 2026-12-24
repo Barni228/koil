@@ -470,6 +470,38 @@ fn test_hard_links_once() {
     }
 }
 
+/// A file linked again after dirs with it were counted (snapshots, as
+/// `rsync --link-dest` makes them) still counts once, though one of those
+/// isn't told that it has more links now.
+#[cfg(unix)]
+#[test]
+fn test_linked_after_counted() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    let dirs = ["1", "2", "3", "4"].map(|name| root.join(name));
+    let mut state = State::default();
+    for (i, dir) in dirs.iter().enumerate() {
+        // not small
+        fs::create_dir_all(dir.join("in")).unwrap();
+        let file = dir.join("file");
+        match i {
+            0 => fs::write(&file, "x".repeat(1000)).unwrap(),
+            _ => {
+                fs::hard_link(dirs[i - 1].join("file"), &file).unwrap();
+                // what macOS tells: the link, and the dir of the one linked
+                state.changed(&file, Change::Gone);
+                state.changed(&dirs[i - 1], Change::Itself);
+            }
+        }
+        for asked in [&dirs[..=i], &[root.to_path_buf()]] {
+            state.want(asked.iter().cloned(), Measure::Size);
+            count_here(&mut state, &mut Vec::new(), |_, _| {});
+        }
+        let size = state.size_of(root, Measure::Size);
+        assert_eq!(size, Some(DirSize::Counted(1000)), "{} links", i + 1);
+    }
+}
+
 #[cfg(unix)]
 #[test]
 fn test_adds_kept_with_hard_links() {

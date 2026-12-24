@@ -212,7 +212,11 @@
   it, unless it's stale. A file with hard links counts once in each dir
   (`Link`, `Dir::links`, merged into the dir it's in, a file in both
   taken off once), so a dir's size is the same counted on its own or in
-  another, and once all its links are found, it's forgotten. A dir kept
+  another. How many links it has is the most any of them says: one read
+  before another was made says fewer, and macOS tells of that only the new
+  one's dir and that of the one it was made from, so of three snapshots of
+  a folder (`rsync --link-dest`), the oldest's 1 of 2 and the next one's
+  were all, and the third counted as another file. A dir kept
   keeps the files whose other links are outside it (`Kept::links`), so a
   count that adds it counts them once too: Cargo links each build file
   in `deps/` and `incremental/`, which `target/debug` has both of, and
