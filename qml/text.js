@@ -151,6 +151,25 @@ function clampNormal(t, p) {
     return charStart(t, le > ls && p >= le ? le - 1 : p);
 }
 
+// The name of the file or dir at `path`, with no `/` after it: what's after
+// its last `/`, or `\` on Windows alone (elsewhere, a name can have one).
+// The path itself, if it's a root.
+function nameOf(path) {
+    const parts = path.split(Qt.platform.os === "windows" ? /[\\/]/ : "/");
+    return parts.filter(part => part).pop() || path;
+}
+
+// Where the entry `name` is in `names` (the listing's lines), or -1. One
+// written otherwise, on a disk where that's the same file, is found too: in
+// other case, or with its accents apart, as the apps of a Mac write them.
+function indexOfName(names, name) {
+    const i = names.indexOf(name);
+    if (i >= 0 || !name)
+        return i;
+    const plain = n => n.normalize("NFC").toLowerCase(), wanted = plain(name);
+    return names.findIndex(n => plain(n) === wanted);
+}
+
 function countLines(t) {
     const x = lineIndex(t);
     findLines(x, Infinity, -1);

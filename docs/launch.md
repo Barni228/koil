@@ -36,7 +36,9 @@
   can show a file where it is, without opening it (on Windows, an
   AutoHotkey script on Explorer's selection, as Open in Koil has no
   shortcut there). Only a path on disk: another opens as without it (a
-  pattern is listed, and one that isn't there says so), and with no path
+  pattern is listed, and one that isn't there says so), also one written
+  otherwise than on disk, where that's the same file (`koil -r readme`
+  for `ReadMe`, or a Mac app's `é`: `Txt.indexOfName`), and with no path
   it's an error of `parse`'s (not clap's `requires`, which `+N` fills,
   and a path after `--` doesn't). A hidden one turns hidden entries on
   (`:set hidden`, which isn't saved), as nothing would list it otherwise:

@@ -23,7 +23,7 @@ ApplicationWindow {
     // The web version (docs/platform.md, Web).
     readonly property bool web: system.web()
     property string filePath: ""
-    readonly property string fileName: filePath ? filePath.split(/[\\/]/).pop() : "Untitled"
+    readonly property string fileName: filePath ? Txt.nameOf(filePath) : "Untitled"
     // Whether the editor shows Koil's listing of `location`, rather than a
     // file.
     property bool listing: false
@@ -301,7 +301,7 @@ ApplicationWindow {
     // changes that aren't applied, shown or not, or that Koil couldn't read
     // (see heldListing).
     readonly property string keptUnsaved: keptFiles().filter(file => file.modified)
-        .map(file => file.path.split(/[\\/]/).pop()).join(", ")
+        .map(file => Txt.nameOf(file.path)).join(", ")
     readonly property bool unsavedChanges: modified || keptUnsaved !== "" || pendingChanges
         || heldListing !== null && heldListing.modified
     onUnsavedChangesChanged: system.setUnsaved(root, unsavedChanges)
@@ -1221,7 +1221,7 @@ ApplicationWindow {
         // placed: while lines wrap, it changes the rows names go on to.
         editorView.fixLineFormat();
         vim.markTexts(keep?.marks ?? []);
-        const i = from ? r.names.indexOf(from) : -1;
+        const i = from ? Txt.indexOfName(r.names, from) : -1;
         const line = i >= 0 ? i : keep ? keep.line : 0;
         const column = keep ? keep.column : 0; // 0: jumpTo puts it after the icon and two spaces
         const f = editorView.flickable, t = editorView.textArea.text;
@@ -2880,7 +2880,7 @@ ApplicationWindow {
             open([0]);
             return;
         }
-        const file = "“" + (path.split(/[\\/]/).filter(part => part).pop() || path) + "”";
+        const file = "“" + Txt.nameOf(path) + "”";
         const lines = apps.map(app => ({
             text: app.name + (app.default ? " (default)" : "") + (app.place ? " (" + app.place + ")" : ""),
             picked: false
@@ -3488,7 +3488,7 @@ ApplicationWindow {
         }
         const one = r.copies.paths.length === 1;
         const copies = one ? "a copy" : r.copies.paths.length + " copies";
-        const which = path ? copies + " of “" + path.split(/[\\/]/).pop() + "”, which would get your changes to it too"
+        const which = path ? copies + " of “" + Txt.nameOf(path) + "”, which would get your changes to it too"
             : copies + ", which would get what the command changes too";
         confirmDialog.ask("Applying the changes makes " + which + ". Make " + (one ? "it" : "them") + " now?",
             r.copies.steps.join("\n"), copy, null, null,
@@ -4462,7 +4462,7 @@ ApplicationWindow {
     // runs `open`, unless it's cancelled; `saved` first if they were, even
     // if what's opened next can't be.
     function askAbout(path, text, saved, open) {
-        confirmDialog.ask("Save changes to “" + path.split(/[\\/]/).pop() + "”?", "", () => saveText(path, text, false, () => {
+        confirmDialog.ask("Save changes to “" + Txt.nameOf(path) + "”?", "", () => saveText(path, text, false, () => {
             saved();
             open();
         }), open, null, { yes: "Save", no: "Don't Save" });
@@ -4575,7 +4575,7 @@ ApplicationWindow {
             saved();
         if (result !== "changed")
             return;
-        const name = "“" + path.split(/[\\/]/).pop() + "”";
+        const name = "“" + Txt.nameOf(path) + "”";
         if (vim.running) {
             vim.showError(name + " changed on disk since Koil read it (add " + Txt.key("!") + " to save over it)");
             return;
@@ -4730,7 +4730,7 @@ ApplicationWindow {
             if (!doc.saveNewFile(path, editorView.textArea.latest.text))
                 return;
             if (heldListing) {
-                vim.showMessage("Saved as “" + path.split(/[\\/]/).pop() + "”, but not opened: the listing can't be read ("
+                vim.showMessage("Saved as “" + Txt.nameOf(path) + "”, but not opened: the listing can't be read ("
                     + heldListing.why + ")");
                 return;
             }
@@ -5955,7 +5955,7 @@ ApplicationWindow {
 
         // The path of what the drag would open, and its name.
         property string path: ""
-        readonly property string name: path.split(/[\\/]/).filter(part => part).pop() || path
+        readonly property string name: Txt.nameOf(path)
 
         parent: root.Overlay.overlay
         anchors.fill: parent
@@ -6415,7 +6415,7 @@ ApplicationWindow {
     // listed. `kind` is what it is (see Koil.kindAt). False if it can't be
     // opened (see openFolder).
     function showFileDir(path, kind) {
-        const name = path.replace(/[\\/]+$/, "").split(/[\\/]/).pop();
+        const name = Txt.nameOf(path);
         if (doc.isHidden(path))
             vim.showHidden = true;
         return openFolder(doc.dirOf(path), kind === "dir" ? name + "/" : name);

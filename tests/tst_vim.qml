@@ -4452,6 +4452,24 @@ TestCase {
         verify(theme.commandColor("vim") !== theme.commandColor("escape"));
     }
 
+    // A path's name, and the entry it is in the listing, as `koil -r` goes
+    // to it.
+    function test_names() {
+        const windows = Qt.platform.os === "windows";
+        compare(Txt.nameOf("/a/b c.txt"), "b c.txt");
+        compare(Txt.nameOf("/a/dir/"), "dir");
+        compare(Txt.nameOf("/"), "/");
+        compare(Txt.nameOf("/a/b\\c"), windows ? "c" : "b\\c");
+        const names = ["a/", "Caf\u00e9.txt", "cafe\u0301 two", "ReadMe", "readme.md"];
+        compare(Txt.indexOfName(names, "ReadMe"), 3);
+        compare(Txt.indexOfName(names, "readme"), 3);
+        compare(Txt.indexOfName(names, "A/"), 0);
+        compare(Txt.indexOfName(names, "caf\u00e9 two"), 2);
+        compare(Txt.indexOfName(names, "cafe\u0301.txt"), 1);
+        compare(Txt.indexOfName(names, "none"), -1);
+        compare(Txt.indexOfName(["b", "B"], "B"), 1);
+    }
+
     // A filter's output in place of its lines.
     function test_filterLines() {
         load("one\ntwo\nthree\nfour");

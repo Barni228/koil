@@ -4,6 +4,7 @@ import QtCore
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import "text.js" as Txt
 
 // The user's shortcuts (Space q, Koil > Shortcuts…, or a button in
 // Settings): each is keys (Space c, gc, <C-k>) that run keys of theirs, as
@@ -467,7 +468,7 @@ Window {
     }
     // The name of the file at `path`, as messages say it.
     function fileName(path) {
-        return path.split(/[\\/]/).pop();
+        return Txt.nameOf(path);
     }
     function say(text, failed) {
         message = text;
