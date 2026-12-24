@@ -714,6 +714,10 @@ impl Started {
         let mut ended: Option<Instant> = None;
         let mut status = None;
         while open > 0 {
+            // Also if there's always more to read (`yes &`).
+            if ended.is_some_and(|at| at.elapsed() >= AFTER_EXIT) {
+                break;
+            }
             let wait = match ended {
                 Some(at) => AFTER_EXIT.saturating_sub(at.elapsed()),
                 None => POLL,
@@ -736,7 +740,6 @@ impl Started {
                 }
                 Ok((_, Some(bytes))) => errors.write(&bytes),
                 Ok((_, None)) => open -= 1,
-                Err(RecvTimeoutError::Timeout) if ended.is_some() => break,
                 Err(RecvTimeoutError::Timeout) => {}
                 Err(RecvTimeoutError::Disconnected) => break,
             }

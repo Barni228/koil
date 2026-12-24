@@ -723,6 +723,33 @@ mod running {
     }
 
     #[test]
+    fn test_left_running() {
+        // what it starts with `&` is read only a moment longer, also if it
+        // never stops writing
+        let temp = tempfile::tempdir().unwrap();
+        for command in ["yes &", "echo y; sleep 100 &"] {
+            let request = Request {
+                shell: "/bin/sh".into(),
+                command: format!("{command}\necho $! > pid"),
+                cwd: temp.path().into(),
+                ..Request::default()
+            };
+            let running = Running::default();
+            let (_, started) = start(&request, &running).unwrap();
+            // Esc, so a test that fails ends
+            let stop = running.clone();
+            thread::spawn(move || {
+                thread::sleep(Duration::from_secs(20));
+                stop.stop();
+            });
+            let ran = started.finish(&running, |_| {});
+            assert!(!ran.stopped && ran.output.starts_with('y'), "{command}");
+            let pid = std::fs::read_to_string(temp.path().join("pid")).unwrap();
+            let _ = Command::new("kill").arg(pid.trim()).status();
+        }
+    }
+
+    #[test]
     fn test_panic() {
         // Koil hears that the command is done, and can run another
         let temp = tempfile::tempdir().unwrap();
