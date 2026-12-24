@@ -519,7 +519,8 @@
     isn't a key here. Over it, where the path field is, `zipBar` has where
     it is (`~/a.zip/src/`); not a field, as koil opens no
     path in a zip. Each folder keeps where its cursor was (`zip.spots`),
-    and `-` goes to the one it came from (`leaveInZip`).
+    and `-` goes to the one it came from (`leaveInZip`), or back to the
+    listing, if the zip is gone or broken since.
   - The zip is read again for each, from its index, so nothing is kept
     that could be stale; one file is unpacked into memory to be shown, up
     to 100 MB (`BIGGEST`), as a small zip can have one of any size. A zip

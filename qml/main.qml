@@ -1068,12 +1068,18 @@ ApplicationWindow {
             leaveFile(false, up);
             return;
         }
-        // A zip in the zip is a file in its listing, without a `/`.
-        const error = showZip(filePath, at, from) || "";
-        if (!error && zip.names[Txt.lineOf(editorView.textArea.latest.text, vim.cursor) - 1] !== from)
-            showZip(filePath, at, from.replace(/\/$/, ""));
-        if (error)
+        const error = showZip(filePath, at, from);
+        if (error) {
+            // Its top, if that's all that's left, or the zip is gone or
+            // broken, and nothing in it can be shown.
+            if (showZip(filePath, ""))
+                leaveFile(false);
             vim.showError(error);
+            return;
+        }
+        // A zip in the zip is a file in its listing, without a `/`.
+        if (zip.names[Txt.lineOf(editorView.textArea.latest.text, vim.cursor) - 1] !== from)
+            showZip(filePath, at, from.replace(/\/$/, ""));
     }
 
     // Where `location` is on this computer: itself, unless it's a share
@@ -4481,6 +4487,7 @@ ApplicationWindow {
             unedited = null;
             checkModified();
             vim.showError(error);
+        }
     }
 
     // Writes `text` to the file `path` (the one shown, or the one the
