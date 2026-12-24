@@ -1758,7 +1758,8 @@ ApplicationWindow {
         diskChanged = false;
         syncRead = false;
         syncing = { text: editorView.textArea.latest.text, hidden: editorView.hidden, started: Date.now() };
-        if (koil.sync(syncing.text, JSON.stringify(syncing.hidden)))
+        const of = activeView === editorView ? vim : editorView.saved, undo = of?.undoStack ?? [], redo = of?.redoStack ?? [];
+        if (koil.sync(syncing.text, JSON.stringify(syncing.hidden), undo.length || redo.length ? JSON.stringify({ undo: undo, redo: redo }) : ""))
             syncDone();
     }
 
@@ -1920,16 +1921,19 @@ ApplicationWindow {
     // back only if `undoable`; else they aren't the user's, and don't make
     // the listing modified: unedited, it's still unedited, but edited, what
     // it would be without the edits isn't known, so it stays modified until
-    // it's shown again.
+    // it's shown again. They can change only what undo goes back to
+    // (`steps`), as when the user renamed what was renamed on disk.
     function mergeListing(merge, undoable) {
-        if (!merge.edits.length)
+        if (!merge.edits.length && !merge.steps)
             return;
         iconColors = Object.assign({}, iconColors, merge.colors);
         const inPath = activeView === pathView, wasEdited = isEdited();
         activate(editorView);
-        vim.mergeEdits(merge.edits, undoable);
+        vim.mergeEdits(merge.edits, undoable, merge.steps);
         if (inPath)
             activate(pathView);
+        if (!merge.edits.length)
+            return;
         if (undoable)
             checkModified();
         else if (wasEdited)

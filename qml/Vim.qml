@@ -6998,11 +6998,19 @@ QtObject {
     // order and apart, `hidden` the entries for `text`, from its start) as
     // one edit, which isn't the user's (Koil's listing, as it changed on
     // disk): undo and redo don't take it back, but go on around it, as their
-    // steps move past it (see movedSteps). With `undoable`, it's a change
+    // steps move past it: to `steps` ({ undo, redo }), if they're given, what
+    // Koil made of them, else see movedSteps. With `undoable`, it's a change
     // like any other. The cursors stay on the text they were on.
-    function mergeEdits(edits, undoable) {
-        if (!edits.length)
+    function mergeEdits(edits, undoable, steps) {
+        if (!edits.length) {
+            // Only what undo goes back to changed.
+            if (steps) {
+                commitChange(true);
+                undoStack = steps.undo;
+                redoStack = steps.redo;
+            }
             return;
+        }
         interrupt();
         const wasInserting = inserting;
         // What was typed so far is a change of its own.
@@ -7017,7 +7025,10 @@ QtObject {
                     replaceRange(e.start, e.end, e.text, e.hidden);
                 }
             });
-            if (!undoable) {
+            if (steps) {
+                undoStack = steps.undo;
+                redoStack = steps.redo;
+            } else if (!undoable) {
                 undoStack = movedSteps(undoStack, edits, true);
                 redoStack = movedSteps(redoStack, edits, false);
             }
@@ -7065,7 +7076,8 @@ QtObject {
     // and the edits are taken back through it, to where they are in the
     // text before it, for the next one. A step that an edit touches can't be
     // undone (or redone) any more, nor can the ones after it: the stack
-    // keeps only the newer ones.
+    // keeps only the newer ones. For the listing, Koil does it, by entries
+    // rather than text (see listing::steps in Rust), but in a very long one.
     function movedSteps(stack, edits, undoing) {
         let spans = edits.map(e => ({ start: e.start, end: e.end, length: e.text.length }));
         const kept = [];

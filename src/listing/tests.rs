@@ -15,7 +15,11 @@ fn render(koil: &Koil) -> Rendered {
 
 /// [`super::sync`], with none of the dirs' sizes counted.
 fn sync(koil: &mut Koil, text: &str, hidden: &[Hidden]) -> Synced {
-    super::sync(koil, &DirSizes::new(), text, hidden)
+    sync_steps(koil, text, hidden, &Steps::default())
+}
+
+fn sync_steps(koil: &mut Koil, text: &str, hidden: &[Hidden], steps: &Steps) -> Synced {
+    super::sync(koil, &DirSizes::new(), text, hidden, steps)
 }
 
 /// The lines of entries applying would change (see [`pending_lines`]).
@@ -70,7 +74,7 @@ fn koil_with(dirs: &[&str], files: &[&str]) -> (TempDir, Koil) {
 /// made in the same tick of the clock get the same one, and a key two
 /// files share is never followed, so a test that renames one on disk had
 /// it taken for gone and new, most of the time (`test_sync_asks`).
-fn own_key(path: &Path) {
+pub(super) fn own_key(path: &Path) {
     #[cfg(windows)]
     {
         use std::os::windows::fs::{FileTimesExt, OpenOptionsExt};
@@ -1564,7 +1568,13 @@ fn test_dir_sizes() {
     fs::create_dir(root.join("huge")).unwrap();
     let mut sizes = sizes;
     sizes.insert(root.join("huge"), DirSize::Counted(9000));
-    let synced = super::sync(&mut koil, &sizes, &rendered.text, &rendered.hidden);
+    let synced = super::sync(
+        &mut koil,
+        &sizes,
+        &rendered.text,
+        &rendered.hidden,
+        &Steps::default(),
+    );
     let (text, _) = merged(&rendered.text, &rendered.hidden, &synced.merge.edits);
     assert_eq!(
         names(&text),
@@ -1645,7 +1655,13 @@ fn test_dir_sizes_with_files() {
     fs::create_dir(root.join("huge")).unwrap();
     sizes.insert(root.join("huge"), DirSize::Counted(1000));
     fs::write(root.join("mid"), "x".repeat(20)).unwrap();
-    let synced = super::sync(&mut koil, &sizes, &rendered.text, &rendered.hidden);
+    let synced = super::sync(
+        &mut koil,
+        &sizes,
+        &rendered.text,
+        &rendered.hidden,
+        &Steps::default(),
+    );
     let (text, _) = merged(&rendered.text, &rendered.hidden, &synced.merge.edits);
     assert_eq!(
         names(&text),

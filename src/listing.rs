@@ -24,6 +24,8 @@ use koil_core::{
 };
 use serde::{Deserialize, Serialize};
 
+use self::steps::Known;
+pub use self::steps::Steps;
 use crate::archive;
 use crate::link;
 use crate::sizes::{DirSize, Measure, SizeOf};
@@ -1215,6 +1217,8 @@ pub struct Synced {
     /// How the listing changes to show it, with the user's edits kept.
     #[serde(flatten)]
     pub merge: Merge,
+    /// Vim's undo steps then, if it had any (see [`steps::follow`]).
+    pub steps: Option<Steps>,
     /// What changed against the user's edits, to ask about one at a time.
     pub questions: Vec<Question>,
     /// Whether the listing must be shown as a new one, as something else is
@@ -1250,8 +1254,14 @@ pub struct Question {
 /// Reads what `koil` has open from disk again (see `Koil::sync`), and
 /// returns how the listing `text` (with `hidden`), as the user has it now,
 /// changes to show what changed there, and what to ask about. `sizes` are
-/// its dirs' as far as they're counted.
-pub fn sync(koil: &mut Koil, sizes: &dyn SizeOf, text: &str, hidden: &[Hidden]) -> Synced {
+/// its dirs' as far as they're counted, and `steps` vim's undo steps of it.
+pub fn sync(
+    koil: &mut Koil,
+    sizes: &dyn SizeOf,
+    text: &str,
+    hidden: &[Hidden],
+    steps: &Steps,
+) -> Synced {
     let parsed = read(koil, text, hidden);
     // Not those from a zip, which koil would take for new: what appeared on
     // disk with the name of one would be it, and the paste would be lost.
@@ -1259,6 +1269,8 @@ pub fn sync(koil: &mut Koil, sizes: &dyn SizeOf, text: &str, hidden: &[Hidden]) 
     for zipped in parsed.zipped.iter().rev() {
         entries.to_mut().remove(zipped.entry);
     }
+    let stepped = !steps.undo.is_empty() || !steps.redo.is_empty();
+    let known = stepped.then(|| Known::of(koil, hidden, steps));
     let synced = match koil.sync(&entries) {
         Ok(synced) => synced,
         Err(error) => {
@@ -1282,13 +1294,19 @@ pub fn sync(koil: &mut Koil, sizes: &dyn SizeOf, text: &str, hidden: &[Hidden]) 
         .chain(added)
         .filter_map(|e| e.id)
         .collect();
+    let merge = match synced.moved {
+        true => Merge::default(),
+        false => merge(koil, sizes, text, &parsed, &synced.edits),
+    };
+    let steps = known.filter(|_| !synced.moved).and_then(|known| {
+        let (edits, merged) = (&synced.edits, &merge.edits);
+        steps::follow(koil, sizes, &known, edits, (text, hidden), merged, steps)
+    });
     Synced {
         notes: notes(koil, sizes, ids.iter().copied()),
         looks: looks(koil, ids),
-        merge: match synced.moved {
-            true => Merge::default(),
-            false => merge(koil, sizes, text, &parsed, &synced.edits),
-        },
+        merge,
+        steps,
         questions: questions(koil, &synced.conflicts),
         moved: synced.moved,
         path: show_location(koil),
@@ -3018,5 +3036,6 @@ fn with_causes(message: String, error: &dyn Error) -> String {
     causes.fold(message, |message, e| format!("{message}: {e}"))
 }
 
+mod steps;
 #[cfg(test)]
 mod tests;

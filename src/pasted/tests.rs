@@ -264,7 +264,13 @@ fn appeared() {
     let (temp, mut koil) = koil(&[("a", b"mine")]);
     let (text, hidden) = paste(&koil, &[yanked(&temp.path().join("a.zip"), "", "a")]);
     fs::write(temp.path().join("out/a"), "theirs").unwrap();
-    let synced = listing::sync(&mut koil, &HashMap::new(), &text, &hidden);
+    let synced = listing::sync(
+        &mut koil,
+        &HashMap::new(),
+        &text,
+        &hidden,
+        &listing::Steps::default(),
+    );
     assert!(synced.questions.is_empty());
     let [edit] = synced.merge.edits.as_slice() else {
         panic!("{synced:?}");

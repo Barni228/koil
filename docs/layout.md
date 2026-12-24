@@ -38,7 +38,8 @@
   and the entries a shell command runs on (`paths_on_lines`, or from the
   path field `paths_in_field`), or what `<cfile>` stands for on a file's
   lines (`links_on_lines`). Its tests (`src/listing/tests.rs`) use a temp
-  dir.
+  dir. `src/listing/steps.rs`: vim's undo steps of it, as `sync` finds what
+  changed on disk (`follow`, see Edits from outside).
 - `src/history.rs`: `History`, the undo history kept in a file across
   sessions (see Undo history), and where Koil keeps its data
   (`data_dir`). Its tests (`src/history/tests.rs`) use a temp dir.

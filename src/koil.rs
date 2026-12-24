@@ -25,7 +25,7 @@ use crate::history::History;
 use crate::index::{self, Indexes};
 use crate::info::{self, Info};
 use crate::link;
-use crate::listing::{self, Hidden, Notes, Place};
+use crate::listing::{self, Hidden, Notes, Place, Steps};
 use crate::pasted::Pasted;
 use crate::preview;
 use crate::recent::{self, Recent};
@@ -121,11 +121,13 @@ pub mod qobject {
         /// Reads what's open from disk again, to follow what changed there
         /// in the listing `text` (with `hidden`), as the user has it now,
         /// while they go on (on a thread; `work::run` would drop what they
-        /// type). True if that's done at once, else `synced` is emitted
+        /// type). `steps` are vim's undo steps of it (JSON, as
+        /// `listing::Steps`), if it has any, which then go on from what's
+        /// on disk now. True if that's done at once, else `synced` is emitted
         /// once it is: then `take_sync` gives it. The last one, if it isn't
         /// done yet, is stopped.
         #[qinvokable]
-        fn sync(self: Pin<&mut Koil>, text: &QString, hidden: &QString) -> bool;
+        fn sync(self: Pin<&mut Koil>, text: &QString, hidden: &QString, steps: &QString) -> bool;
 
         /// Takes what the last `sync` read as what Koil shows, and returns
         /// how the listing it was given changes to show it, as
@@ -1267,8 +1269,12 @@ impl qobject::Koil {
         }
     }
 
-    fn sync(mut self: Pin<&mut Self>, text: &QString, hidden: &QString) -> bool {
+    fn sync(mut self: Pin<&mut Self>, text: &QString, hidden: &QString, steps: &QString) -> bool {
         let (text, hidden) = (text.to_string(), read_hidden(hidden));
+        let steps: Steps = match steps.is_empty() {
+            true => Steps::default(),
+            false => from_json(steps),
+        };
         let (measure, thread) = (self.measure(), self.qt_thread());
         let share = remote::share_of(self.koil.current_dir());
         let mut rust = self.as_mut().rust_mut();
@@ -1279,7 +1285,9 @@ impl qobject::Koil {
         let ((mut koil, stop), sizes) = (rust.koil.copy_to_read(), rust.sizes.clone());
         let job = move || {
             let sizes = sizes.known(measure);
-            let synced = koil.until(stop, |koil| listing::sync(koil, &sizes, &text, &hidden));
+            let synced = koil.until(stop, |koil| {
+                listing::sync(koil, &sizes, &text, &hidden, &steps)
+            });
             (koil, synced)
         };
         // Without threads, on the web.

@@ -345,7 +345,8 @@
   possible, without the line breaks around them (`trim_breaks`). Vim makes
   them with `mergeEdits` (see Edits from outside), from the listing
   (`mergeListing` switches from the path field and back), and they don't
-  make the listing modified. A renamed open dir puts its new path in the
+  make the listing modified, but go in each text undo goes back to as well
+  (`listing::steps`, see Edits from outside). A renamed open dir puts its new path in the
   field; a gone one shows its parent as a new listing (`moved`). What goes
   against the user's edits comes as one question per kind (`Question`:
   "`a` was renamed to `b` on disk, but you deleted it. Delete it anyway?"),

@@ -43,6 +43,7 @@ A line a file; `docs/layout.md` says what each has, by function.
   line. `src/bin/koil-cli.rs`: the `koil` command on Windows, which runs
   Koil's program; it must not use Koil's library, which brings Qt.
 - `src/listing.rs`: the listing as text, without Qt; most of Koil's logic.
+  `src/listing/steps.rs`: vim's undo steps of it, as files change on disk.
 - `src/history.rs` (undo history's file), `recent.rs` (the recent
   folders' file), `info.rs` (`K`), `shell.rs`,
   `sizes.rs` (dirs' sizes, on threads), `skips.rs` (the names finding

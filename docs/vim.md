@@ -414,7 +414,18 @@
 - **Edits from outside** (`mergeEdits` in Vim.qml): Koil's listing as it
   changed on disk isn't the user's change, so `u` mustn't take it back (it
   would delete a file that appeared, or rename one back). It's made in one
-  batch, and the undo and redo steps are moved past it (`movedSteps`): from
+  batch, and the undo and redo steps go on around it. Koil makes them
+  anew (`listing::steps::follow` in Rust, from the stacks `Koil.sync` got;
+  `mergeEdits`' `steps`), by entries: each text the steps go back to (or
+  forward) gets what changed on disk as the listing did (what's gone goes,
+  what was renamed there is, what's new comes where it sorts), and a step
+  is what differs between two of them, so one that was only about a file
+  that's gone goes. The steps were moved past the edits by their places at
+  first (`movedSteps`), which knows only text: a file that came next to a
+  new line took all the steps with it, one that came in an empty listing
+  was put on the line of the first entry `u` brought back, and undoing a
+  rename of what was renamed on disk was a rename back. That's still done
+  where going through all the texts would take long (`MOST_TEXT`): from
   the newest, each step's start moves past the edits before it, and the
   edits are taken back through the step, to where they are in the text
   before it, for the next one. A step an edit touches (overlaps; touching
