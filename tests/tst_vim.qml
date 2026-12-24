@@ -9580,7 +9580,8 @@ TestCase {
         };
         // After a taller list, laid out, and again after one as tall that
         // started with a search, which doesn't change the ListView's height.
-        const tall = Array.from({ length: 30 }, (_, i) => ({ text: "line " + i }));
+        // Taller than a screen, which a window manager may give the window.
+        const tall = Array.from({ length: 200 }, (_, i) => ({ text: "line " + i }));
         confirm.ask("Apply?", tall, () => {});
         tryCompare(confirm, "opened", true);
         const list = findChild(confirm.contentItem, "confirmList");
