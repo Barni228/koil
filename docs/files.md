@@ -182,7 +182,10 @@
   `u` bringing the user's back; only for the file shown) or Cancel, which
   leaves both, and the next save asks again (not `checkFile`, as the user
   was told). Keep Mine in the question above is an answer already, so a
-  save after it doesn't ask, unless the file changed again. `:w`, Cmd+S,
+  save after it doesn't ask, unless the file changed again; Esc or Cancel
+  isn't: the question comes as insert mode ends, so the second Esc of
+  those who press it twice closed it unseen, and `:w` then wrote over the
+  change. `:w`, Cmd+S,
   `Space Space`, `:wq`, `:x`, `ZZ`, and Save in the question on leaving a
   file (also one kept under the scratchpad) go through it. `:w!`, `:wq!`
   and `:x!` don't ask (vim's `writeRequested`, `force`). In a run (a

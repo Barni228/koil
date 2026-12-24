@@ -3252,9 +3252,11 @@ ApplicationWindow {
         } else if (!modified) {
             reloadFile(now ? "" : "“" + fileName + "” changed on disk");
         } else {
-            // Theirs kept, a save doesn't ask too (see saveText).
+            // Theirs kept, a save doesn't ask too (see saveText), but it
+            // does after Esc, which is often a second one, typed to leave
+            // insert mode before this was seen.
             confirmDialog.ask("“" + fileName + "” changed on disk. Read it again, in place of your changes? `u` brings them back.",
-                "", () => reloadFile(), null, () => doc.changeTold(filePath, true), { yes: "Reload", no: "Keep Mine" });
+                "", () => reloadFile(), () => doc.changeTold(filePath, true), null, { yes: "Reload", no: "Keep Mine" });
         }
     }
 
