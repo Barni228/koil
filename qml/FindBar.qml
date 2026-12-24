@@ -84,7 +84,7 @@ FocusScope {
             const s = editor.selectionStart, e = editor.selectionEnd;
             if (e > s && t.slice(s, e).indexOf("\n") < 0)
                 seed = { start: s, text: t.slice(s, e) };
-        } else if (vim.mode !== "visualBlock" && !vim.marked.length && Txt.charClass(t[vim.cursor], false) === 2) {
+        } else if (vim.mode !== "visualBlock" && !vim.marked.length && Txt.isWordAt(t, vim.cursor)) {
             seed = Txt.wordAt(t, vim.cursor);
         }
         const scope = !seed && (vim.isVisual || vim.marked.length) ? vim.selectionScope() : null;

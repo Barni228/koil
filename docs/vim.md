@@ -130,6 +130,41 @@
   keys (`<D-k>`, `<D-Left>`, see Shortcuts) do nothing but run a
   shortcut: insert mode leaves them to the editor (Cmd and an arrow), and
   the command line drops them.
+- **As vim's** (`test_asVim`): random keys were run in Koil and in Neovim
+  0.11 (`nvim --clean`), comparing the text, cursor, mode and registers
+  after each command, and what came out otherwise was made as Neovim's,
+  but for what's below. Each row of the test is one of them, with
+  Neovim's result.
+  - What an operator goes over (`operatorRange`): a motion that ends at a
+    line's start stops at the end of the line before, or takes whole lines
+    if it starts one (`motionRange`, `:h exclusive`: `c}` had joined the
+    blank line after a paragraph to what was typed). Lines that go up to
+    the text's last one say so (`linesRange`'s `last`), as an empty last
+    line can't be told from the line break before it (`dG` left it, `yG`
+    lost it).
+  - Text objects (`Txt.textObject`) are vim's own code's way through the
+    text (`current_word` and the like), as its rules for counts, line ends
+    and going on in visual mode (`vawaw`, `vi(i(`) can't be said shorter.
+    Outside brackets, `i(` takes the next pair after the cursor, as
+    Neovim's, but a surround's target doesn't.
+  - A failed command isn't what `.` repeats, a move in insert mode starts
+    another insert for it (`keepKey`), and `"1p` then `.` puts `"2`.
+  - `Txt.charClass` has vim's classes past ASCII (curly quotes, dashes and
+    arrows aren't words, and kana, Chinese characters and emoji are each
+    their own), and `Txt.attaches` every combining mark, as macOS writes
+    Korean and Japanese names with them: Qt's cursor goes over them as one
+    character.
+  - Not as vim's, on purpose: columns count characters, not cells (a tab
+    is one); `u` puts the cursor where it was before the command, not at
+    the change; `V…y` and `gUU` and the like keep the column where they
+    can; `3dd` on the last lines deletes what there is, and `d9b` goes as
+    far as it can, where vim's fail; `l` in visual mode stops at the line's
+    last character (in vim it goes on to the line break, and `d` then joins
+    the lines, which in the listing would change two entries); a selection
+    stays if there's nothing to put in its place; visual mode's changes
+    aren't repeated by `.`; `I` and `A` on selected characters type at
+    their ends; and `<C-a>` takes numbers of any length (`addToDigits`),
+    `<C-x>` a hex one no lower than 0.
 - **Macros**: typed keys are recorded as tokens (`"<Esc>"`, `"x"`); the register
   keeps them as `keys` next to the text, so literal "<CR>" typed in insert mode
   stays text. `@` pushes a frame (`{ keys, next, runs }`, not the keys `runs`
@@ -259,9 +294,8 @@
   that as the original text), nor the word at the leader's start, the
   one being written (`fo|o` would get `foo` again). Without a leader,
   only words of two characters or more, as vim's `\k\k`, which also
-  leaves out the listing's icons (a code point ≥ 0xC0 is a word character
-  to vim and to charClass, and so are the surrogates of one past the
-  BMP). Case counts only if the leader has an uppercase letter, as in
+  leaves out the listing's icons (which are word characters to vim and to
+  charClass). Case counts only if the leader has an uppercase letter, as in
   Koil's searches and its path completion (vim's default is
   `noignorecase`, which counts it always). The first one found goes in,
   and `completion` (with `words`) keeps them as vim's menu lists them

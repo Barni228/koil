@@ -179,16 +179,59 @@ function lineOf(t, p) {
 
 // ---- Characters ------------------------------------------------------------
 
+// The combining marks (Unicode's Mn, Mc and Me, up to U+FFFF), as a regular
+// expression's class: accents, the vowels of Indic scripts and Thai, the
+// points of Hebrew and Arabic, Japanese's voiced sound marks, and Korean's
+// letters after a syllable's first, which macOS writes names with. V4 has no
+// \p{M}.
+const marks = "\\u0300-\\u036f\\u0483-\\u0489\\u0591-\\u05bd\\u05bf\\u05c1\\u05c2\\u05c4\\u05c5\\u05c7\\u0610-\\u061a"
+    + "\\u064b-\\u065f\\u0670\\u06d6-\\u06dc\\u06df-\\u06e4\\u06e7\\u06e8\\u06ea-\\u06ed\\u0711\\u0730-\\u074a"
+    + "\\u07a6-\\u07b0\\u07eb-\\u07f3\\u07fd\\u0816-\\u0819\\u081b-\\u0823\\u0825-\\u0827\\u0829-\\u082d\\u0859-\\u085b"
+    + "\\u0897-\\u089f\\u08ca-\\u08e1\\u08e3-\\u0903\\u093a-\\u093c\\u093e-\\u094f\\u0951-\\u0957\\u0962\\u0963"
+    + "\\u0981-\\u0983\\u09bc\\u09be-\\u09cd\\u09d7\\u09e2\\u09e3\\u09fe-\\u0a03\\u0a3c-\\u0a51\\u0a70\\u0a71\\u0a75"
+    + "\\u0a81-\\u0a83\\u0abc\\u0abe-\\u0acd\\u0ae2\\u0ae3\\u0afa-\\u0b03\\u0b3c\\u0b3e-\\u0b57\\u0b62\\u0b63\\u0b82"
+    + "\\u0bbe-\\u0bcd\\u0bd7\\u0c00-\\u0c04\\u0c3c\\u0c3e-\\u0c56\\u0c62\\u0c63\\u0c81-\\u0c83\\u0cbc\\u0cbe-\\u0cd6"
+    + "\\u0ce2\\u0ce3\\u0cf3-\\u0d03\\u0d3b\\u0d3c\\u0d3e-\\u0d4d\\u0d57\\u0d62\\u0d63\\u0d81-\\u0d83\\u0dca-\\u0ddf"
+    + "\\u0df2\\u0df3\\u0e31\\u0e34-\\u0e3a\\u0e47-\\u0e4e\\u0eb1\\u0eb4-\\u0ebc\\u0ec8-\\u0ece\\u0f18\\u0f19\\u0f35\\u0f37"
+    + "\\u0f39\\u0f3e\\u0f3f\\u0f71-\\u0f84\\u0f86\\u0f87\\u0f8d-\\u0fbc\\u0fc6\\u102b-\\u103e\\u1056-\\u1059"
+    + "\\u105e-\\u1060\\u1062-\\u1064\\u1067-\\u106d\\u1071-\\u1074\\u1082-\\u108d\\u108f\\u109a-\\u109d\\u1160-\\u11ff"
+    + "\\u135d-\\u135f\\u1712-\\u1715\\u1732-\\u1734\\u1752\\u1753\\u1772\\u1773\\u17b4-\\u17d3\\u17dd\\u180b-\\u180d"
+    + "\\u180f\\u1885\\u1886\\u18a9\\u1920-\\u193b\\u1a17-\\u1a1b\\u1a55-\\u1a7f\\u1ab0-\\u1b04\\u1b34-\\u1b44"
+    + "\\u1b6b-\\u1b73\\u1b80-\\u1b82\\u1ba1-\\u1bad\\u1be6-\\u1bf3\\u1c24-\\u1c37\\u1cd0-\\u1cd2\\u1cd4-\\u1ce8\\u1ced"
+    + "\\u1cf4\\u1cf7-\\u1cf9\\u1dc0-\\u1dff\\u200c\\u200d\\u20d0-\\u20f0\\u2cef-\\u2cf1\\u2d7f\\u2de0-\\u2dff"
+    + "\\u302a-\\u302f\\u3099\\u309a\\ua66f-\\ua672\\ua674-\\ua67d\\ua69e\\ua69f\\ua6f0\\ua6f1\\ua802\\ua806\\ua80b"
+    + "\\ua823-\\ua827\\ua82c\\ua880\\ua881\\ua8b4-\\ua8c5\\ua8e0-\\ua8f1\\ua8ff\\ua926-\\ua92d\\ua947-\\ua953"
+    + "\\ua980-\\ua983\\ua9b3-\\ua9c0\\ua9e5\\uaa29-\\uaa36\\uaa43\\uaa4c\\uaa4d\\uaa7b-\\uaa7d\\uaab0\\uaab2-\\uaab4"
+    + "\\uaab7\\uaab8\\uaabe\\uaabf\\uaac1\\uaaeb-\\uaaef\\uaaf5\\uaaf6\\uabe3-\\uabea\\uabec\\uabed\\ud7b0-\\ud7ff\\ufb1e"
+    + "\\ufe00-\\ufe0f\\ufe20-\\ufe2f";
+const mark = new RegExp("[" + marks + "]");
+
 // A character is one code point plus the code points that attach to it:
-// combining marks, variation selectors, emoji modifiers and tags, and
-// whatever follows a zero-width joiner. Like Qt, vim moves over one as a
-// whole, so the cursor never lands inside an emoji (or an icon hiding text).
+// combining marks, variation selectors, emoji modifiers and tags, whatever
+// follows a zero-width joiner, and the second of a flag's two letters. Like
+// Qt, vim moves over one as a whole, so the cursor never lands inside an
+// emoji (or an icon hiding text).
 function attaches(t, i) {
-    const c = t.codePointAt(i);
-    return c >= 0x300 && c <= 0x36F || c >= 0x1AB0 && c <= 0x1AFF || c >= 0x1DC0 && c <= 0x1DFF
-        || c >= 0x20D0 && c <= 0x20FF || c >= 0xFE00 && c <= 0xFE0F || c >= 0xFE20 && c <= 0xFE2F
-        || c === 0x200D || c >= 0x1F3FB && c <= 0x1F3FF || c >= 0xE0000 && c <= 0xE0FFF
-        || t.charCodeAt(i - 1) === 0x200D;
+    const c = t.charCodeAt(i);
+    if (t.charCodeAt(i - 1) === 0x200D)
+        return true;
+    if (c < 0x300 || (c & 0xFC00) === 0xDC00)
+        return false;
+    if ((c & 0xFC00) !== 0xD800)
+        return mark.test(t[i]);
+    const p = t.codePointAt(i);
+    if (!isFlagLetter(t, i))
+        return p >= 0x1F3FB && p <= 0x1F3FF || p >= 0xE0000 && p <= 0xE0FFF;
+    let before = 0;
+    while (isFlagLetter(t, i - 2 * (before + 1)))
+        before++;
+    return before % 2 === 1;
+}
+
+// Whether one of the letters flags are written with (two each) is at i.
+function isFlagLetter(t, i) {
+    const c = t.charCodeAt(i + 1);
+    return t.charCodeAt(i) === 0xD83C && c >= 0xDDE6 && c <= 0xDDFF;
 }
 
 // A code unit that may not be a character of its own, or may have the
@@ -197,7 +240,7 @@ function attaches(t, i) {
 // those has as many columns as code units, which `column` and `atColumn`
 // count without going through it a character at a time (a long line took
 // seconds).
-const mayAttach = /[\u0300-\u036f\u1ab0-\u1aff\u1dc0-\u1dff\u200d\u20d0-\u20ff\ud800-\udfff\ufe00-\ufe0f\ufe20-\ufe2f]/;
+const mayAttach = new RegExp("[" + marks + "\\ud800-\\udfff]");
 
 function isLowSurrogate(t, i) {
     const c = t.charCodeAt(i), h = t.charCodeAt(i - 1);
@@ -328,19 +371,34 @@ function atColumn(t, ls, col) {
 
 // ---- Words, paragraphs and pairs -------------------------------------------
 
+// Vim's classes of the characters past ASCII that aren't a word's (class 2):
+// the ranges of signs (1), such as `“`, `—` and `→`, and of the scripts
+// whose words end where another starts, each a class of its own (Japanese's
+// two, Chinese characters, Korean). In order: start, end, class.
+const classes = [0x80, 0x9F, 1, 0xA0, 0xA0, 0, 0xA1, 0xB4, 1, 0xB6, 0xBF, 1, 0x37E, 0x37E, 1, 0x387, 0x387, 1,
+    0x55A, 0x55F, 1, 0x589, 0x589, 1, 0x5BE, 0x5BE, 1, 0x5C0, 0x5C0, 1, 0x5C3, 0x5C3, 1, 0x5F3, 0x5F4, 1,
+    0x60C, 0x60C, 1, 0x61B, 0x61B, 1, 0x61F, 0x61F, 1, 0x66A, 0x66D, 1, 0x6D4, 0x6D4, 1, 0x700, 0x70D, 1,
+    0x964, 0x965, 1, 0x970, 0x970, 1, 0xE4F, 0xE4F, 1, 0xE5A, 0xE5B, 1, 0x1680, 0x1680, 0, 0x2000, 0x200B, 0,
+    0x200C, 0x2027, 1, 0x2028, 0x2029, 0, 0x202A, 0x202E, 1, 0x202F, 0x202F, 0, 0x2030, 0x205E, 1, 0x205F, 0x205F, 0,
+    0x2060, 0x27FF, 1, 0x2900, 0x2998, 1, 0x29D8, 0x29DB, 1, 0x29FC, 0x29FD, 1, 0x2E00, 0x2E7F, 1, 0x3000, 0x3000, 0,
+    0x3001, 0x3020, 1, 0x3030, 0x3030, 1, 0x303D, 0x303D, 1, 0x3040, 0x309F, 4, 0x30A0, 0x30FF, 5, 0x3300, 0x9FFF, 6,
+    0xAC00, 0xD7A3, 7, 0xF900, 0xFAFF, 6, 0xFD3E, 0xFD3F, 1, 0xFE30, 0xFE6B, 1, 0xFF00, 0xFF0F, 1, 0xFF1A, 0xFF20, 1,
+    0xFF3B, 0xFF40, 1, 0xFF5B, 0xFF65, 1];
+
 // 0 for blanks, 1 for punctuation, 2 for word characters (or any
-// non-blank for WORD motions).
+// non-blank for WORD motions), and more for those of other scripts (see
+// classes). Half of a surrogate pair is a word's (see classAt).
 function charClass(ch, big) {
     if (ch === undefined)
         return 0;
     const c = ch.charCodeAt(0);
     if (c === 32 || c === 9 || c === 10 || c === 13)
         return 0;
-    if (big)
-        return 2;
-    if (c >= 48 && c <= 57 || c >= 65 && c <= 90 || c >= 97 && c <= 122 || c === 95 || c >= 0xC0)
-        return 2;
-    return 1;
+    if (c < 0x80)
+        return big || c >= 48 && c <= 57 || c >= 65 && c <= 90 || c >= 97 && c <= 122 || c === 95 ? 2 : 1;
+    const k = 3 * (partition(0, classes.length / 3, i => classes[3 * i] <= c) - 1);
+    const own = k >= 0 && c <= classes[k + 1] ? classes[k + 2] : 2;
+    return big && own ? 2 : own;
 }
 
 // Whether ch is a letter of a word that's spell-checked, a digit or a `_`:
@@ -371,13 +429,14 @@ function sameWords(t, start, end) {
     return found;
 }
 
-// The words of t (runs of charClass's word characters) that start with
+// The words of t (runs of charClass's word characters, roughly) that start with
 // `part`, ignoring case with `ignoreCase`, in order, as { at, word }:
 // what Ctrl-N completes (see Word completion in Vim.qml). Without a
 // part, every word. A regular expression finds them, which goes over a
 // long text far faster than a loop of charClass.
 function wordsStarting(t, part, ignoreCase) {
-    const word = "0-9A-Za-z_\\u00C0-\\uFFFF";
+    const word = "0-9A-Za-z_\\u00C0-\\u1FFF\\u2C00-\\u2DFF\\u3040-\\uFDFF\\uFE70-\\uFEFF\\uFF10-\\uFF19\\uFF21-\\uFF3A"
+        + "\\uFF41-\\uFF5A\\uFF66-\\uFFFF";
     const re = new RegExp("(^|[^" + word + "])(" + escapeRegExp(part) + "[" + word + "]" + (part ? "*" : "+") + ")",
         ignoreCase ? "gi" : "g");
     const found = [];
@@ -386,11 +445,18 @@ function wordsStarting(t, part, ignoreCase) {
     return found;
 }
 
-// charClass of t's code unit at i, but 0 (a blank) where `blank(i)`
-// says, if it's given: an icon that's indentation (see Vim.qml's
-// iconBlanks), to the word motions below.
+// charClass of the character of t that i is in (vim's 3 for an emoji), but 0
+// (a blank) where `blank(i)` says, if it's given: an icon that's
+// indentation (see Vim.qml's iconBlanks), to the word motions below.
 function classAt(t, i, big, blank) {
-    const c = charClass(t[i], big);
+    const u = t.charCodeAt(i);
+    let c;
+    if (u >= 0x300) {
+        const at = charStart(t, i), lead = t.charCodeAt(at);
+        c = big ? charClass(t[at], big) : lead >= 0xD83C && lead <= 0xD83E ? 3 : charClass(t[at]);
+    } else {
+        c = charClass(t[i], big);
+    }
     return c !== 0 && blank && blank(i) ? 0 : c;
 }
 
@@ -436,8 +502,10 @@ function wordEnd(t, p, big, blank) {
     let q = charEnd(t, p);
     while (q < n && classAt(t, q, big, blank) === 0)
         q++;
+    // No word after it: the text's last character (or its last line, if
+    // that's empty), as vim's.
     if (q >= n)
-        return p;
+        return n > p && t[n - 1] !== "\n" ? charStart(t, n - 1) : n;
     const c = classAt(t, q, big, blank);
     for (let e = charEnd(t, q); e < n && classAt(t, e, big, blank) === c; e = charEnd(t, q))
         q = e;
@@ -459,17 +527,40 @@ function prevWordEnd(t, p, big, blank) {
     return charStart(t, Math.max(q, 0));
 }
 
+// The word at p, or the first after it on its line, as { start, text }, or
+// null.
 function wordAt(t, p) {
     const le = lineEnd(t, p);
     let s = p;
-    while (s < le && charClass(t[s], false) !== 2)
+    while (s < le && classAt(t, s) < 2)
         s++;
     if (s >= le)
         return null;
-    while (s > 0 && charClass(t[s - 1], false) === 2)
+    const c = classAt(t, s);
+    while (s > 0 && classAt(t, s - 1) === c)
         s--;
     let e = s;
-    while (e < t.length && charClass(t[e], false) === 2)
+    while (e < t.length && classAt(t, e) === c)
+        e++;
+    return { start: s, text: t.slice(s, e) };
+}
+
+// What * and # search for from p: the word there or after it on the line,
+// else, as vim's, the signs there or after it, up to a blank. As { start,
+// text }, or null.
+function starAt(t, p) {
+    const word = wordAt(t, p), le = lineEnd(t, p);
+    if (word)
+        return word;
+    let s = p;
+    while (s < le && isBlank(t[s]))
+        s++;
+    if (s >= le)
+        return null;
+    while (s > 0 && classAt(t, s - 1) === 1)
+        s--;
+    let e = s;
+    while (e < le && classAt(t, e) !== 0)
         e++;
     return { start: s, text: t.slice(s, e) };
 }
@@ -546,6 +637,22 @@ function bracketPair(t, p, before, from, to) {
     return k < 0 ? null : [p, k];
 }
 
+// Where } (or {, not `forward`) goes from p, `count` times: to the blank
+// line after the paragraph (before it), or for the last of them, to the
+// text's end (its start) if there's none. -1 if it's there before that, as
+// vim's fail.
+function paragraphs(t, p, count, forward) {
+    for (let i = 1; ; i++) {
+        const q = forward ? nextParagraph(t, p) : prevParagraph(t, p);
+        if (q < 0)
+            return i < count ? -1 : forward ? t.length : 0;
+        if (i === count)
+            return q;
+        p = q;
+    }
+}
+
+// The next blank line after p's paragraph, or -1.
 function nextParagraph(t, p) {
     const n = t.length;
     let q = lineStart(t, p);
@@ -554,14 +661,15 @@ function nextParagraph(t, p) {
     while (q < n) {
         const le = lineEnd(t, q);
         if (le >= n)
-            return n;
+            return -1;
         q = le + 1;
         if (isEmptyLine(t, q))
             return q;
     }
-    return n;
+    return -1;
 }
 
+// The one before it, or -1.
 function prevParagraph(t, p) {
     let q = lineStart(t, p);
     while (q > 0 && isEmptyLine(t, q))
@@ -571,75 +679,278 @@ function prevParagraph(t, p) {
         if (isEmptyLine(t, q))
             return q;
     }
-    return 0;
+    return -1;
 }
 
 // ---- Text objects ----------------------------------------------------------
-// Each returns { start, end, linewise } with `end` exclusive, or null.
+// Vim's, `count` of them, from p (after an operator, or in visual mode with
+// one character selected), or with `from` (visual mode's other end), those
+// that go on from what's selected (`vawaw`, `vi(i(`), `lines` saying whether
+// that's whole lines. Each returns { start, end, linewise } with `end`
+// exclusive, or null. `startOf(ls)` says where the line that starts at ls
+// starts for them (after its prefix in Koil's listing, see Vim.qml's
+// prefixEnd), ls if not given.
 
-function textObject(t, p, obj, count) {
+function textObject(t, p, obj, count, startOf, from, lines) {
+    const selecting = from !== undefined;
+    if (from === p)
+        from = undefined;
+    const more = from !== undefined;
+    // What's selected, both ends included.
+    const lo = more ? Math.min(from, p) : p, hi = more ? charEnd(t, Math.max(from, p)) : p;
     switch (obj.ch) {
     case "w":
     case "W":
-        return wordObject(t, p, obj.around, obj.ch === "W");
+        return wordObject(t, p, obj.around, obj.ch === "W", count, from, startOf || (ls => ls));
     case "p":
-        return paragraphObject(t, p, obj.around);
+        return paragraphObject(t, p, obj.around, count, more ? from : undefined, lines);
     case "\"":
     case "'":
-    case "`":
-        return quoteObject(t, p, obj.around, obj.ch);
+    case "`": {
+        const r = quoteObject(t, p, obj.around, obj.ch, count);
+        // Another string after those selected.
+        return r && more && obj.around && from < r.start ? { start: from, end: r.end, linewise: false } : r;
+    }
     case "(":
     case ")":
     case "b":
-        return blockObject(t, p, obj.around, "(", ")", count);
+        return blockObject(t, lo, hi, obj, "(", ")", count);
     case "[":
     case "]":
-        return blockObject(t, p, obj.around, "[", "]", count);
+        return blockObject(t, lo, hi, obj, "[", "]", count);
     case "{":
     case "}":
     case "B":
-        return blockObject(t, p, obj.around, "{", "}", count);
-    case "t": {
-        const r = tagPair(t, p, count);
-        return r && (obj.around ? { start: r.o1, end: r.c2, linewise: false }
-            : { start: r.o2, end: r.c1, linewise: false });
-    }
+        return blockObject(t, lo, hi, obj, "{", "}", count);
+    case "t":
+        return tagObject(t, lo, selecting ? charEnd(t, Math.max(lo, hi - 1)) : lo, obj.around, count, more);
     default:
-        return blockObject(t, p, obj.around, "<", ">", count);
+        return blockObject(t, lo, hi, obj, "<", ">", count);
     }
 }
 
-function wordObject(t, p, around, big) {
-    const ls = lineStart(t, p), le = lineEnd(t, p);
-    if (p >= le)
-        return { start: p, end: p, linewise: false };
-    const c = charClass(t[p], big);
-    const same = i => charClass(t[i], big) === c;
-    let s = p, e = p + 1;
-    while (s > ls && same(s - 1))
-        s--;
-    while (e < le && same(e))
-        e++;
-    if (around) {
+// iw, aw, iW and aW, as vim's current_word goes through the text: `aw` is a
+// word and the blanks after it (or, with none there, those before it, but
+// not a line's indent), or from a blank, the blanks and the word after
+// them; `iw` a word or the blanks between two. More of them go on to the
+// next lines. A line break counts as a blank there, and an empty line as a
+// word. `to` is where visual mode's cursor goes (and `anchor` its other
+// end, going back from `from`).
+function wordObject(t, p, around, big, count, from, startOf) {
+    const n = t.length;
+    let q = p;
+    const cls = i => classAt(t, i, big);
+    const lineBegin = i => Math.max(startOf(lineStart(t, i)), 0);
+    const atBegin = () => q <= lineBegin(q);
+    const emptyLine = () => atBegin() && (q >= n || t[q] === "\n");
+    // One character on: 0, 2 at the line's end, 1 on the next line, or -1
+    // at the text's.
+    const inc = () => {
+        if (q >= n)
+            return -1;
+        if (t[q] === "\n") {
+            q = startOf(q + 1);
+            return 1;
+        }
+        q = charEnd(t, q);
+        return q >= n || t[q] === "\n" ? 2 : 0;
+    };
+    const dec = () => {
+        const b = lineBegin(q);
+        if (q > b) {
+            q = charStart(t, q - 1);
+            return 0;
+        }
+        const ls = lineStart(t, q);
+        if (ls === 0)
+            return -1;
+        q = ls - 1;
+        return 1;
+    };
+    // The same, over a line's end (but an empty line's).
+    const incl = () => {
+        const r = inc();
+        return r >= 1 && !atBegin() ? inc() : r;
+    };
+    const decl = () => {
+        const r = dec();
+        return r === 1 && !atBegin() ? dec() : r;
+    };
+    // To the end of the class c the cursor is in, one past it.
+    const skip = (c, step) => {
+        while (cls(q) === c) {
+            if (step() === -1)
+                return false;
+        }
+        return true;
+    };
+    // To the start of the run of the cursor's class, on its line.
+    const back = () => {
+        const c = cls(q);
+        while (!atBegin()) {
+            dec();
+            if (cls(q) !== c) {
+                inc();
+                break;
+            }
+        }
+    };
+    // w, but not past the line's end (vim's fwd_word with `eol`).
+    const wordForward = () => {
+        const c = cls(q), last = lineEnd(t, q) >= n;
+        let r = inc();
+        if (r === -1 || r >= 1 && last)
+            return false;
+        if (r >= 1)
+            return true;
         if (c !== 0) {
-            let e2 = e;
-            while (e2 < le && isBlank(t[e2]))
-                e2++;
-            if (e2 > e)
-                e = e2;
+            while (cls(q) === c) {
+                r = inc();
+                if (r !== 0)
+                    return true;
+            }
+        }
+        while (cls(q) === 0) {
+            if (emptyLine())
+                break;
+            r = inc();
+            if (r !== 0)
+                return true;
+        }
+        return true;
+    };
+    // e, which stays at a word's end (`stop`) and stops at an empty line.
+    const wordEndForward = () => {
+        const c = cls(q);
+        if (inc() === -1)
+            return false;
+        if (cls(q) === c && c !== 0) {
+            if (!skip(c, inc))
+                return false;
+        } else if (c === 0) {
+            while (cls(q) === 0) {
+                if (emptyLine())
+                    return true;
+                if (inc() === -1)
+                    return false;
+            }
+            if (!skip(cls(q), inc))
+                return false;
+        }
+        dec();
+        return true;
+    };
+    // b, and ge past the blanks, each stopping as vim's do for this.
+    const wordBack = () => {
+        const c = cls(q);
+        if (dec() === -1)
+            return false;
+        if (c === cls(q) || c === 0) {
+            while (cls(q) === 0) {
+                if (emptyLine())
+                    return true;
+                if (dec() === -1)
+                    return true;
+            }
+            if (!skip(cls(q), dec))
+                return true;
+        }
+        inc();
+        return true;
+    };
+    const wordEndBack = () => {
+        const c = cls(q);
+        let r = dec();
+        if (r === -1)
+            return false;
+        if (r === 1)
+            return true;
+        if (c !== 0) {
+            while (cls(q) === c) {
+                r = dec();
+                if (r !== 0)
+                    return true;
+            }
+        }
+        while (cls(q) === 0) {
+            if (emptyLine())
+                break;
+            r = dec();
+            if (r !== 0)
+                return true;
+        }
+        return true;
+    };
+    const left = () => {
+        if (atBegin())
+            return false;
+        q = charStart(t, q - 1);
+        return true;
+    };
+
+    let start = from, inclusive = true, blanksAfter = false;
+    if (from === undefined) {
+        back();
+        start = q;
+        if ((cls(q) === 0) === around) {
+            if (!wordEndForward())
+                return null;
+        } else {
+            wordForward();
+            if (atBegin())
+                decl();
             else
-                while (s > ls && isBlank(t[s - 1]))
-                    s--;
-        } else if (e < le) {
-            const c2 = charClass(t[e], big);
-            while (e < le && charClass(t[e], big) === c2)
-                e++;
+                left();
+            blanksAfter = around;
+        }
+        count--;
+    }
+    for (; count > 0; count--) {
+        inclusive = true;
+        if (from !== undefined && q < from) {
+            if (decl() === -1)
+                return null;
+            if (around !== (cls(q) !== 0)) {
+                if (!wordBack())
+                    return null;
+            } else {
+                if (!wordEndBack())
+                    return null;
+                incl();
+            }
+        } else {
+            if (incl() === -1)
+                return null;
+            if (around !== (cls(q) === 0)) {
+                if (!wordForward() && count > 1)
+                    return null;
+                // Just past a line break, which isn't taken then.
+                if (!left())
+                    inclusive = false;
+            } else if (!wordEndForward()) {
+                return null;
+            }
         }
     }
-    return { start: s, end: e, linewise: false };
+    if (blanksAfter && (cls(q) !== 0 || atBegin() && !inclusive)) {
+        const end = q;
+        q = start;
+        if (left()) {
+            back();
+            if (cls(q) === 0 && !atBegin())
+                start = q;
+        }
+        q = end;
+    }
+    if (from !== undefined && q < from)
+        return { start: q, end: charEnd(t, from), linewise: false, anchor: from, to: q };
+    return { start: start, end: !inclusive || q >= n || t[q] === "\n" ? q : charEnd(t, q), linewise: false,
+        to: q };
 }
 
-function quoteObject(t, p, around, q) {
+// i" and a" (and ' and `): the string on p's line that p is in, or the next
+// one. Two (`2i"`) are the string with its quotes, but no blanks.
+function quoteObject(t, p, around, q, count) {
     const ls = lineStart(t, p), le = lineEnd(t, p);
     const quotes = [];
     for (let i = ls; i < le; i++)
@@ -662,7 +973,8 @@ function quoteObject(t, p, around, q) {
     if (open < 0)
         return null;
     if (!around)
-        return { start: open + 1, end: close, linewise: false };
+        return count > 1 ? { start: open, end: close + 1, linewise: false }
+            : { start: open + 1, end: close, linewise: false };
     let s = open, e = close + 1;
     let e2 = e;
     while (e2 < le && isBlank(t[e2]))
@@ -675,62 +987,100 @@ function quoteObject(t, p, around, q) {
     return { start: s, end: e, linewise: false };
 }
 
-function blockObject(t, p, around, open, close, count) {
-    let o = t[p] === open ? p : -1;
-    let from = p - 1;
-    for (let i = 0; i < count; i++) {
-        if (i > 0 || o < 0) {
+// The nearest `open` at from or before it that isn't closed by there, or -1.
+function unclosed(t, from, open, close) {
+    let depth = 0;
+    for (let k = from; k >= 0; k--) {
+        if (t[k] === close) {
+            depth++;
+        } else if (t[k] === open) {
+            if (depth === 0)
+                return k;
+            depth--;
+        }
+    }
+    return -1;
+}
+
+// i( and a( and the other brackets: the pair `count` out from the one
+// around [lo, hi) (one character's, or what's selected: if that's all of
+// it, the next one out), or as Neovim's, the next pair after lo if it's in
+// none (but not for `obj.near`).
+function blockObject(t, lo, hi, obj, open, close, count) {
+    const pair = o => {
+        let c = o, depth = 0;
+        for (; c < t.length; c++) {
+            if (t[c] === open)
+                depth++;
+            else if (t[c] === close && --depth === 0)
+                break;
+        }
+        if (c >= t.length)
+            return null;
+        if (obj.around)
+            return { start: o, end: c + 1, linewise: false };
+        // A closing bracket alone on its line keeps it, indent and all: up to
+        // the line before, whole lines if the opening one ends its line. A
+        // selection takes the last line break too.
+        const cls = lineStart(t, c), alone = cls > o && /^[ \t]*$/.test(t.slice(cls, c));
+        if (t[o + 1] === "\n")
+            return alone && cls > o + 2 ? { start: o + 2, end: cls, linewise: true }
+                : { start: o + 2, end: alone ? cls : c, linewise: false };
+        return alone ? { start: o + 1, end: cls - 1, linewise: false, to: cls - 1 }
+            : { start: o + 1, end: c, linewise: false };
+    };
+    const more = hi > lo;
+    let o = !more && t[lo] === open ? lo : unclosed(t, lo - 1, open, close);
+    if (o < 0) {
+        if (obj.near)
+            return null;
+        for (let i = 0; i < count; i++) {
             let depth = 0;
-            o = -1;
-            for (let k = from; k >= 0; k--) {
-                if (t[k] === close) {
+            for (o = (i === 0 ? lo : o) + 1; o < t.length && (t[o] !== open || depth > 0); o++) {
+                if (t[o] === close)
                     depth++;
-                } else if (t[k] === open) {
-                    if (depth === 0) {
-                        o = k;
-                        break;
-                    }
+                else if (t[o] === open)
                     depth--;
-                }
             }
-            if (o < 0)
+            if (o >= t.length)
                 return null;
         }
-        from = o - 1;
+        return pair(o);
     }
-    let c = -1, depth = 0;
-    for (let k = o; k < t.length; k++) {
-        if (t[k] === open)
-            depth++;
-        else if (t[k] === close && --depth === 0) {
-            c = k;
-            break;
-        }
+    for (let i = 1; i < count; i++) {
+        o = unclosed(t, o - 1, open, close);
+        if (o < 0)
+            return null;
     }
-    if (c < 0)
+    const r = pair(o);
+    if (!r || !more || r.start < lo || (r.to === undefined ? r.end : r.to + 1) > hi)
+        return r;
+    o = unclosed(t, o - 1, open, close);
+    return o < 0 ? null : pair(o);
+}
+
+// it and at: the `count`th pair of tags out from lo (see tagPair), or with
+// `more` than a character selected, from [lo, hi), or if what's in it is
+// all that's selected, the pair itself.
+function tagObject(t, lo, hi, around, count, more) {
+    const pair = tagPair(t, lo, count, more ? hi : undefined);
+    if (!pair)
         return null;
-    if (around)
-        return { start: o, end: c + 1, linewise: false };
-    // A block whose braces sit on their own lines is changed linewise.
-    if (t[o + 1] === "\n") {
-        const cls = lineStart(t, c);
-        if (/^[ \t]*$/.test(t.slice(cls, c)) && cls > o + 2)
-            return { start: o + 2, end: cls, linewise: true };
-        return { start: o + 2, end: c, linewise: false };
-    }
-    return { start: o + 1, end: c, linewise: false };
+    const all = { start: pair.o1, end: pair.c2, linewise: false }, inner = { start: pair.o2, end: pair.c1, linewise: false };
+    return around || hi > lo && inner.start === lo && inner.end === hi ? all : inner;
 }
 
 // The `count`th pair of tags out from p (an HTML or XML element p is in,
 // its tags too), as { o1, o2, c1, c2 }: [o1, o2) the opening tag, [c1, c2)
 // the closing one. A closing tag pairs with the nearest open one of its
 // name, leaving those between unpaired (`<br>`, an `<li>` with no
-// `</li>`); a tag ending with `/>` has no pair. Null if there's none.
-function tagPair(t, p, count) {
+// `</li>`); a tag ending with `/>` has no pair. With `end`, those out from
+// [p, end), which it's inside of. Null if there's none.
+function tagPair(t, p, count, end) {
     const around = [];
     eachTagPair(t, (o, c, depth) => {
         // Pairs are nested or apart, so those p is in close innermost first.
-        if (o.start <= p && p < c.end)
+        if (end === undefined ? o.start <= p && p < c.end : o.start < p && end <= c.end)
             around.push({ o1: o.start, o2: o.end, c1: c.start, c2: c.end });
         return around.length >= count || depth === 0 && c.start > p;
     });
@@ -765,37 +1115,87 @@ function eachTagPair(t, fn) {
     }
 }
 
-function paragraphObject(t, p, around) {
+// ip and ap, as vim's current_par: the lines of a paragraph, or the blank
+// ones between two (with only blanks too, unlike } and {), each of `count`
+// one of them for ip, and for ap a paragraph with the blank lines after it
+// (or, from a blank line, those before it; or with none after the last
+// one, those before the first). `from`, on another line, goes on with more
+// of them, as many characters as were selected.
+function paragraphObject(t, p, around, count, from, lines) {
     const n = t.length;
-    const ls = lineStart(t, p);
-    const empty = isEmptyLine(t, ls);
-    const nextLine = q => {
-        const le = lineEnd(t, q);
-        return le + 1 < n ? le + 1 : -1;
+    // By the lines' starts: the next one (-1 for none), and the one before.
+    const next = ls => {
+        const le = lineEnd(t, ls);
+        return le < n ? le + 1 : -1;
     };
-    let s = ls;
-    while (s > 0 && isEmptyLine(t, lineStart(t, s - 1)) === empty)
-        s = lineStart(t, s - 1);
-    let e = ls;
-    for (let q = nextLine(e); q >= 0 && isEmptyLine(t, q) === empty; q = nextLine(q))
-        e = q;
-    if (around) {
-        let q = nextLine(e);
-        if (q >= 0) {
-            for (; q >= 0 && isEmptyLine(t, q) !== empty; q = nextLine(q))
-                e = q;
-        } else {
-            while (s > 0 && isEmptyLine(t, lineStart(t, s - 1)) !== empty)
-                s = lineStart(t, s - 1);
+    const prev = ls => ls > 0 ? lineStart(t, ls - 1) : -1;
+    const blank = ls => {
+        while (ls < n && isBlank(t[ls]))
+            ls++;
+        return isEmptyLine(t, ls);
+    };
+    let s = lineStart(t, p);
+    const extended = () => {
+        const back = from !== undefined && p < from, step = back ? prev : next;
+        for (let i = 0; i < count; i++) {
+            if (step(s) < 0)
+                return null;
+            let was = null;
+            for (let k = 0; k < (around ? 2 : 1); k++) {
+                const q = step(s);
+                if (q < 0 || was === blank(q))
+                    break;
+                was = blank(q);
+                s = q;
+                for (let r = step(s); r >= 0 && blank(r) === was; r = step(s))
+                    s = r;
+            }
         }
+        const a = from === undefined ? p : from;
+        return { start: Math.min(a, s), end: Math.max(a, s), linewise: false, anchor: a, to: s };
+    };
+    if (from !== undefined && lineStart(t, from) !== s)
+        return extended();
+    const white = blank(s), here = s;
+    for (let q = prev(s); q >= 0 && blank(q) === white; q = prev(q))
+        s = q;
+    // The last line taken, -1 for the one before s.
+    let e = -1;
+    const after = () => e < 0 ? s : next(e);
+    const take = wanted => {
+        for (let q = after(); q >= 0 && blank(q) === wanted; q = after())
+            e = q;
+    };
+    take(true);
+    let i = count - (!around && white ? 1 : 0);
+    while (i-- > 0) {
+        const q = after();
+        if (q < 0)
+            return null;
+        const blanks = !around && blank(q);
+        if (!blanks)
+            take(false);
+        if (i === 0 && white && around)
+            break;
+        if (around || blanks)
+            take(true);
     }
-    return { start: s, end: Math.min(lineEnd(t, e) + 1, n), linewise: true };
+    if (around && !white && !blank(e)) {
+        for (let q = prev(s); q >= 0 && blank(q); q = prev(q))
+            s = q;
+    }
+    // Lines selected already, and only that one: more of them.
+    if (lines && s === e) {
+        s = here;
+        return extended();
+    }
+    return { start: s, end: Math.min(lineEnd(t, e) + 1, n), linewise: true, to: e };
 }
 
 // ---- Strings and pairs -----------------------------------------------------
 
 function isWordAt(t, i) {
-    return i >= 0 && charClass(t[i], false) === 2;
+    return i >= 0 && classAt(t, i) >= 2;
 }
 
 // Whether the quote at i comes after a string's prefix, as in Python's
@@ -1557,6 +1957,32 @@ function guessIndents(t, spans, unit, textStart) {
 }
 
 // ---- Case ------------------------------------------------------------------
+
+// `digits` (a number of any length, in `base`) and `delta` added, as {
+// negative, digits }, without zeros first. Digit by digit, as past 2^53 a
+// JavaScript number isn't exact (Ctrl-A on an ID of 20 digits changed its
+// last ones).
+function addToDigits(digits, base, delta) {
+    const minus = delta < 0;
+    let carry = Math.abs(delta), r = "";
+    for (let i = digits.length - 1; i >= 0 || carry > 0 && !(minus && i < 0); i--) {
+        const d = i >= 0 ? parseInt(digits[i], base) : 0, by = carry % base;
+        carry = Math.floor(carry / base);
+        let sum = minus ? d - by : d + by;
+        if (sum < 0) {
+            sum += base;
+            carry++;
+        } else if (sum >= base) {
+            sum -= base;
+            carry++;
+        }
+        r = sum.toString(base) + r;
+    }
+    // Below 0, which `delta` is then more than: the other way round.
+    if (minus && carry > 0)
+        return { negative: true, digits: addToDigits((-delta).toString(base), base, -parseInt(digits, base)).digits };
+    return { negative: false, digits: r.replace(/^0+(?=.)/, "") };
+}
 
 // Moves each ASCII letter 13 places along the alphabet.
 function rot13(s) {

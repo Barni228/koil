@@ -633,7 +633,8 @@ function sections(help) {
                     + (isMac ? "`⌘C` and `⌘V` do." : "`Ctrl+C` does, and `Ctrl+V` while typing or in the command line.")],
                 ["`\"a` … `\"z`", "Named registers, e.g. `\"ayw`. `\"A` appends to `a`."],
                 ["`\"0`  `\"_`", "The last yank; the black hole (`\"_dd` changes no register)."],
-                ["`\"1` … `\"9`  `\"-`", "Deleted lines, the newest in `1`; text deleted within a line."],
+                ["`\"1` … `\"9`  `\"-`", "Deleted lines, the newest in `1`; text deleted within a line. `\"1p` then "
+                    + "`.` puts the one before it, and `.` again the one before that."],
                 ["`\".`  `\":`  `\"/`  `\"%`", "The last insert, command and search, and the open file or dir."],
                 ["`\"!`", "What the last shell command wrote (`:!` or `:_!`, not a filter): all of it, as `:_!` "
                     + "puts it, not only what the box showed. One line pastes in the line (`:!git rev-parse HEAD`, "
@@ -729,6 +730,7 @@ function sections(help) {
                 ["`Ctrl-V`", "Visual block, also on Windows (where `Ctrl+V` pastes while typing)."],
                 ["`I`  `A`  `c`", "In a block: type on every line of it at once."],
                 ["`$`", "In a block: reach the end of every line."],
+                ["`>`  `<`", "In a block: move what's from its left side on."],
                 ["`" + altKey + "click`", "Add or remove a cursor. A plain click goes back to one."],
                 ["`ga`", "A cursor at the start of every match of the last search (in visual mode, or on marked "
                     + "lines, every one in them), the matches highlighted: `/\\w+_\\w+`, `ga`, then `g~gn` toggles "

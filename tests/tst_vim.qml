@@ -813,6 +813,141 @@ TestCase {
         compare(render(), "xx three\nfour five\nfour five\nfour five");
     }
 
+    // What Koil did otherwise than vim, found by comparing random keys in
+    // both: each row a text, the keys, and what Neovim makes of them, with
+    // a | at the cursor.
+    function test_asVim() {
+        const rows = [
+            // Motions
+            ["one two ", "5le", "one tw|o "],
+            ["one two ", "de", "| two "],
+            ["one\n", "e", "on|e\n"],
+            ["a\n\nb\n\nc", "2}", "a\n\nb\n|\nc"],
+            ["a\n\nb\n\nc", "3}", "a\n\nb\n\n|c"],
+            ["a\n\nb\n\nc", "x4}", "|\n\nb\n\nc"],
+            ["a\n\nb\n\nc", "G3{", "|a\n\nb\n\nc"],
+            [" one two one", "*", " one two |one"],
+            ["one -- two --", "9l#", "one -- |two --"],
+            ["  -> x\n-> y\n ->", "j$*", "  -> x\n-> |y\n ->"],
+            ["x日本 x", "*", "x日本 |x"],
+            // What an operator goes over
+            ["one\ntwo\n\nthree", "d}", "|\nthree"],
+            ["one\ntwo\n\nthree", "ld}", "|o\n\nthree"],
+            ["one\ntwo\n\nthree", "y}Gp", "one\ntwo\n\nthree\n|one\ntwo"],
+            ["one\ntwo\n\nthree", "c}x<Esc>", "|x\n\nthree"],
+            ["one\ntwo three", "jdb", "|two three"],
+            ["one\ntwo three", "lvjyjdb", "one\n|wo three"],
+            ["\none two", "dwp", "one two\n|"],
+            ["\n  \none", "yw3P", "|\n\n\n\n  \none"],
+            ["one two\nthree", "d/ree<CR>", "|ree"],
+            ["one two\nthree\nfour", "2d$", "|four"],
+            ["  one\ntwo x", "dfe", "|\ntwo x"],
+            ["one two\nthree\n", "dGp", "\n|one two\nthree\n"],
+            ["one\n", "yGp", "one\n|one\n\n"],
+            ["one\ntwo\n", "jdG", "|one"],
+            ["one\ntwo\n", "jcGx<Esc>", "one\n|x"],
+            ["one\n\n", "yyjVjp", "one\n|one"],
+            ["one\ntwo", "yyjVp", "one\n|one"],
+            ["one\n", "jclx<Esc>", "one\n|x"],
+            ["one\n", "chx<Esc>", "|xone\n"],
+            ["one", "$de", "o|n"],
+            // Registers
+            ["one\ntwo\nthree", "\"addjdd\"2p", "two\n|one"],
+            ["one\ntwo", "\"ayydd\"1p", "two\n|one"],
+            ["one\ntwo\nthree\nfour", "dddddd\"1p..", "four\nthree\ntwo\n|one"],
+            ["one\ntwo", "yydGdd\"1P", "|one\ntwo\n"],
+            ["one\n\ntwo", "yyjd0p", "one\n\n|one\ntwo"],
+            // p and P
+            ["one\ntwo x", "vjyj$p", "one\ntwo x|one\nt"],
+            ["one\ntwo x", "vjyj2P", "one\n|one\ntone\nttwo x"],
+            ["one\ntwo x", "vjyvp", "|one\ntne\ntwo x"],
+            ["\none", "yGP", "|\none\n\none"],
+            ["\none", "yGp", "\n|\none\none"],
+            ["one two\n  three", "ywjVp", "one two\n|one "],
+            ["one two", "yyvp", "\n|one two\nne two"],
+            // Text objects
+            ["one two three four", "2daw", "|three four"],
+            ["one two three four", "w3diw", "one | four"],
+            ["one two three four", "2w2daw", "one tw|o"],
+            ["    one", "wdaw", "   | "],
+            ["one two\n  three four", "w2daw", "one| four"],
+            ["one\n\ntwo three", "jdaw", "one\n| three"],
+            ["one   \n  two", "$diw", "on|e\n  two"],
+            ["one two three", "viwiwd", "|two three"],
+            ["one two three", "vawawd", "|three"],
+            ["one two three", "2wvhhiwd", "one |hree"],
+            ["a\nb\n\nc\nd\n\ne", "2dap", "|e"],
+            ["a\nb\n\nc\nd\n\ne", "2dip", "|c\nd\n\ne"],
+            ["a\nb\n\nc\nd\n\ne", "vapapd", "|e"],
+            ["a\nb\n\nc\nd\n\ne", "vipyGp", "a\nb\n\nc\nd\n\ne\n|a\nb"],
+            ["a\nb\n  \nc\n\ne", "dap", "|c\n\ne"],
+            ["a\nb\n  \nc\n\ne", "4jdap", "a\nb\n  \n|c"],
+            ["f(a, (b c), d)", "6lvi(i(d", "f(|)"],
+            ["f(a, (b c), d)", "6lva(a(d", "|f"],
+            ["f(a, (b c), d)", "di(", "f(|)"],
+            ["x\nf[a]", "ci[b<Esc>", "x\nf[|b]"],
+            ["f(a,\n  b\n  )", "ldi(", "f|(\n  )"],
+            ["f(a,\n  b\n  )", "lvi(d", "f(|  )"],
+            ["f(\n  a\n  )", "jdi(", "f(\n  |)"],
+            ["f(\n  )", "lci(x<Esc>", "f(\n|x  )"],
+            ["  {\n a\n}", "wda{", "|"],
+            ["x \"a b\"  \"c\"", "4l2di\"", "x |  \"c\""],
+            ["x \"a b\"  \"c\"", "4lva\"a\"d", "x| "],
+            ["<a><b>x</b></a>", "6lvititd", "|"],
+            ["<a><b>x</b></a>", "6lvititity0P", "<a><b>x</b></a|><a><b>x</b></a>"],
+            ["<a><b>x</b></a>", "6lvatatr-", "|---------------"],
+            // Words of other scripts
+            ["say “hi there” now", "wldiw", "say “| there” now"],
+            ["say “hi there” now", "wdw", "say |hi there” now"],
+            ["a—b c", "dw", "|—b c"],
+            ["日本x カナかな", "dw", "|x カナかな"],
+            ["日本x カナかな", "$daw", "日本x カ|ナ"],
+            ["x👍y", "ldiw", "x|y"],
+            // Blocks
+            ["abc def\nghi jkl", "w<C-v>jlcxy<Esc>", "abc x|yf\nghi xyl"],
+            ["abc def\nghi jkl", "w<C-v>jAxy<Esc>", "abc |dxyef\nghi jxykl"],
+            ["abc def\nghi jkl", "w<C-v>jIxy<Esc>", "abc |xydef\nghi xyjkl"],
+            ["abc def\nghi\nabc jkl", "w<C-v>jj>", "abc |    def\nghi\nabc     jkl"],
+            ["abc    def\nghi jkl", "4l<C-v>j<", "abc |def\nghi jkl"],
+            ["abc def\nghi jkl", "w<C-v>jY0P", "|dabc def\njghi jkl"],
+            ["abc def\nghi jkl", "w<C-v>jX", "abc |ef\nghi kl"],
+            ["abc def\nghi jkl", "yyw<C-v>jP", "|abc def\nabc ef\nghi kl"],
+            ["abc def\nghi jkl", "yyw<C-v>jp", "abc ef\nghi kl\n|abc def"],
+            ["abc def\nghi jkl", "yww<C-v>jp", "abc abc| ef\nghi abc kl"],
+            ["abc def\nghi jkl", "l<C-v>jlywvp", "abc |bcef\nghi hijkl"],
+            ["abc def\nghi jkl", "l<C-v>jlyVp", "|bc\nhi\nghi jkl"],
+            ["\n\none", "<C-v>jcx<Esc>", "|x\nx\none"],
+            ["one\n\ntwo", "yyj<C-v>dp", "one\n\n|one\ntwo"],
+            ["abc def ghi\nabc", "w<C-v>$o<Esc>v<C-v>U", "abc |Def ghi\nabc"],
+            // The rest
+            ["one two\nthree", "jlgUU", "one two\n|THREE"],
+            ["  one\n  two", "jgUU", "  one\n|  TWO"],
+            ["one\ntwo\nthree", "jlgUk", "O|NE\nTWO\nthree"],
+            ["    one two", "2whr<CR>", "    one\n   | two"],
+            ["one two", "Rab<Del>c<Esc>", "ab|ctwo"],
+            ["one two", "Rab<Left>c<Esc>", "a|ce two"],
+            ["one two", "iab<Left>c<Esc>$.", "acbone tw|co"],
+            ["one two", "xdfq.", "|e two"],
+            ["one\n\ntwo", "qa~jq2@a", "One\n|\ntwo"],
+            ["one two\nthree", "jqaJ0xqu", "one two\n|three"],
+            ["one\n\ntwo", "jvA-<Esc>", "one\n|-\ntwo"],
+            ["a\nb\n\n\n", ":v/a/d<CR>", "|a"],
+        ];
+        vim.autoPairs = false;
+        for (const [text, ks, result] of rows) {
+            load(text);
+            keys(ks);
+            const t = editor.text;
+            compare(t.slice(0, vim.cursor) + "|" + t.slice(vim.cursor), result, JSON.stringify([text, ks]));
+        }
+        // Numbers of any length, where vim's stop at 64 bits.
+        load("id 12345678901234567899 -100000000000000000000 0xffffffffffffffffff");
+        keys("<C-a>");
+        keys("w<C-a>");
+        keys("w3<C-x>");
+        compare(editor.text, "id 12345678901234567900 -99999999999999999999 0xfffffffffffffffffc");
+    }
+
     // * and # in visual mode search for what's selected, as it is (not as
     // a regex), as Neovim's, without the prefixes in the listing.
     function test_visualSearch() {
@@ -1678,7 +1813,7 @@ TestCase {
         compare(vim.cursors[0].anchor, undefined);
         keys("0viw");
         compare(selections(), [[0, 2], [8, 10]]);
-        keys("aw");
+        keys("iw"); // goes on from what's selected
         compare(selections(), [[0, 3], [8, 11]]);
         keys("<Esc>gv"); // with the extra ones
         compare(vim.mode, "visual");

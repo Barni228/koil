@@ -661,6 +661,8 @@ QtObject {
     // Set by a command on whole lines that left the cursor in its column
     // (see toLine), so j and k keep wantCol after it.
     property bool colKept: false
+    // Whether the command running has failed (see macroFails).
+    property bool failing: false
     // Command-line history: ":" commands, "/" and "?" searches together,
     // and the tags typed for a surround ("<", see askTag).
     property var history: ({ ":": [], "/": [], "<": [] })
@@ -1032,10 +1034,17 @@ QtObject {
         if (mode === "replace") {
             if (tok === "<Esc>") {
                 leaveInsert();
-            } else if (!isSpecial(tok) || ["<CR>", "<Tab>", "<BS>"].includes(tok)) {
-                if (insertSession && !insertSession.broken)
-                    insertSession.keys.push(tok);
+            } else if (!isSpecial(tok) || ["<CR>", "<Tab>", "<BS>", "<Del>"].includes(tok)) {
+                if (insertSession)
+                    keepKey(insertSession, tok);
                 replaceKey(tok);
+            } else if (insertMoves.includes(tok)) {
+                // As in insert mode, it starts over there.
+                breakInsert();
+                insertMove(tok);
+                replaceStack = [];
+                for (const c of cursors)
+                    c.replaceStack = [];
             }
             return true;
         }
@@ -1453,6 +1462,10 @@ QtObject {
         return tok.length > 2 && tok[0] === "<" && tok[tok.length - 1] === ">";
     }
 
+    // The keys that move the cursor in insert mode (see insertMoved).
+    readonly property var insertMoves: ["<Left>", "<Right>", "<Up>", "<Down>", "<Home>", "<End>", "<PageUp>",
+        "<PageDown>"]
+
     function insertKey(tok, event) {
         if (tok === "<Esc>") {
             leaveInsert();
@@ -1471,12 +1484,12 @@ QtObject {
         if (leavesIndent(tok))
             return true;
         const s = insertSession;
-        const move =["<Left>", "<Right>", "<Up>", "<Down>", "<Home>", "<End>", "<PageUp>", "<PageDown>"].includes(tok);
+        const move = insertMoves.includes(tok);
         const typed = !isSpecial(tok) || ["<CR>", "<Tab>", "<BS>", "<Del>", "<D-BS>"].includes(tok);
         if (move)
             breakInsert();
-        else if (s && !s.broken && typed)
-            s.keys.push(tok);
+        else if (s && typed)
+            keepKey(s, tok);
         // The editor doesn't know Cmd+Backspace: with a selection, it
         // deletes that, as Backspace does.
         const from = editor.selectionStart, to = editor.selectionEnd;
@@ -2447,6 +2460,8 @@ QtObject {
             macroFails();
             return;
         }
+        const repeated = dot;
+        failing = false;
         const changing = marking ? !["y", "Y", ":", "!", "g!", "g/", "@", "Q"].includes(cmd.action) : isChange(cmd);
         const wasVisual = isVisual;
         // A selection's surround, once its tag is typed, isn't repeated, as
@@ -2482,6 +2497,9 @@ QtObject {
                 atEveryCursor(() => executeAction(cmd), typingActions.includes(cmd.action));
         } else
             executeAction(cmd);
+        // One that failed isn't what . repeats, as in vim (dfx with no x).
+        if (failing && !inserting)
+            dot = repeated;
         // What the status line calls the insert's repeat (see repeatInsert).
         if (insertSession && insertSession.count > 1)
             insertSession.label = insertSession.count + cmd.action;
@@ -2555,13 +2573,50 @@ QtObject {
             macroFails();
             return;
         }
-        applyOperator(cmd.op, range, cmd.reg, range.linewise ? Math.min(cursor, range.target) : range.start);
+        applyOperator(cmd.op, range, cmd.reg, operatorCursor(t, cmd, cursor, range));
+    }
+
+    // The lines of t from a's to b's, as a linewise range (see
+    // operatorRange). `last`: the text's last line is one of them, which
+    // has no line break of its own. (`adjusted`, in what they give: lines
+    // that a motion or brackets made whole, after which d goes to the
+    // first character that isn't blank rather than keep the column.)
+    function linesRange(t, a, b) {
+        const le = Txt.lineEnd(t, b);
+        return { start: Txt.lineStart(t, a), end: Math.min(le + 1, t.length), linewise: true, last: le >= t.length };
+    }
+
+    // The text of `range` (see operatorRange), as a register holds it:
+    // each line with a line break.
+    function rangeText(t, range) {
+        return t.slice(range.start, range.end) + (range.last ? "\n" : "");
+    }
+
+    // What a motion goes over, `range` of t, as vim's operators take it (`:h
+    // exclusive`): up to a line's start (not `inclusive`), it stops at the
+    // end of the line before (`d}` leaves the blank line, `db` the line
+    // break), and is whole lines if it starts at a line's first character
+    // that isn't blank, or before it, as it is for d if only blanks would
+    // be left of them (`2d$`).
+    function motionRange(t, range, inclusive, op) {
+        const s = range.start, ls = Txt.lineStart(t, s), first = Txt.lineEnd(t, s) + 1;
+        if (range.end < first)
+            return range;
+        const indented = s <= indentEnd(t, ls), le = Txt.lineStart(t, range.end);
+        if (!inclusive && range.end <= prefixEnd(t, le)) {
+            if (indented)
+                return Object.assign(linesRange(t, s, le - 1), { adjusted: true });
+            range = { start: s, end: le - 1, linewise: false };
+        }
+        if (op === "d" && indented && range.end >= first && onlyBlanks(t, range.end, Txt.lineEnd(t, range.end)))
+            return linesRange(t, s, range.end);
+        return range;
     }
 
     // What operator `cmd.op` goes over from the cursor (or `from`), by
     // cmd's motion or text object, or the operator again (linewise), as {
-    // start, end, linewise, regOne, target }, where `target` is where the
-    // motion went. Null if it fails.
+    // start, end, linewise, last, regOne, target }, where `target` is where
+    // the motion went (`last` as linesRange's). Null if it fails.
     function operatorRange(t, cmd, count, from) {
         const n = t.length, p = from === undefined ? cursor : from;
         let range, target = p;
@@ -2569,11 +2624,15 @@ QtObject {
             let le = Txt.lineEnd(t, p);
             for (let i = 1; i < count && le < n; i++)
                 le = Txt.lineEnd(t, le + 1);
-            range = { start: Txt.lineStart(t, p), end: Math.min(le + 1, n), linewise: true };
+            range = linesRange(t, p, le);
         } else if (cmd.textObj) {
             range = textObject(t, p, cmd.textObj, count);
             if (!range)
                 return null;
+            if (!range.linewise)
+                range = motionRange(t, range, true, cmd.op);
+            else if (cmd.textObj.ch !== "p")
+                range.adjusted = true;
             target = range.start;
         } else {
             let r;
@@ -2594,22 +2653,36 @@ QtObject {
                 return null;
             target = r.pos;
             const a = Math.min(p, r.pos), b = Math.max(p, r.pos);
+            const inclusive = r.type === "inclusive";
             if (r.type === "linewise")
-                range = { start: Txt.lineStart(t, a), end: Math.min(Txt.lineEnd(t, b) + 1, n), linewise: true };
+                range = linesRange(t, a, b);
             else
-                range = { start: a, end: r.type === "inclusive" ? Txt.charEnd(t, b) : Math.min(b, n), linewise: false };
+                range = motionRange(t, { start: a, end: inclusive && t[b] !== "\n" ? Txt.charEnd(t, b) : Math.min(b, n),
+                    linewise: false }, inclusive || r.eol, cmd.op);
             // Deleting with these always fills "1, even within a line, as in Vi.
-            range.regOne = ["%", "n", "N", "{", "}"].includes(cmd.motion.name);
+            range.regOne = ["%", "n", "N", "*", "#", "{", "}"].includes(cmd.motion.name);
         }
         range.target = target;
         return range;
     }
 
+    // Where operator `cmd.op` that leaves the lines of `range` where they are
+    // (y, a case change) at p puts the cursor, as vim's: where they start,
+    // but gUU, on one line, no further than its first character that isn't
+    // blank.
+    function operatorCursor(t, cmd, p, range) {
+        const alone = cmd.linewise && cmd.op !== "y" && range.end <= Txt.lineEnd(t, p) + 1;
+        return range.linewise ? Math.min(p, alone ? firstNonBlank(t, p) : range.target) : range.start;
+    }
+
+    // Runs operator `op` over `range`. The cursor goes to `yankCursor` for
+    // what leaves the text where it is: y and the case changes.
     function applyOperator(op, range, reg, yankCursor) {
         const t = bufferText();
-        if (!range.linewise && range.end <= range.start && op !== "c")
+        // Nothing to do, but for what goes by lines, or types there.
+        if (!range.linewise && range.end <= range.start && !["c", ">", "<", "=", "g=", "!", "g!"].includes(op))
             return;
-        const lines = range.linewise ? Txt.spannedLines(t.slice(range.start, range.end)) : 0;
+        const lines = range.linewise ? Txt.spannedLines(rangeText(t, range)) : 0;
         switch (op) {
         case "y":
             yank(t, range, reg);
@@ -2626,7 +2699,7 @@ QtObject {
             yank(t, range, reg, true);
             let s = range.start, e = range.end;
             if (range.linewise) {
-                if (e > s && t[e - 1] === "\n")
+                if (!range.last)
                     e--; // keep an empty line to type on
                 s = Math.min(textStart(t, s), e); // and its prefix (icon and all) or indent
             }
@@ -2645,7 +2718,8 @@ QtObject {
         case "!":
         case "g!": {
             // As vim's: a command line for the lines, on the first of them.
-            const first = Txt.lineOf(t, range.start), last = Txt.lineOf(t, Math.max(range.start, range.end - 1));
+            const first = Txt.lineOf(t, range.start);
+            const last = Txt.lineOf(t, range.last ? t.length : Math.max(range.start, range.end - 1));
             setCursor(clampNormal(t, firstNonBlank(t, range.start)));
             openCommandLine(":", (last > first ? ".,.+" + (last - first) : ".") + "!");
             break;
@@ -2654,7 +2728,7 @@ QtObject {
             // Koil's: a search in what it goes over, which becomes the last
             // selection (gv's), as \%V keeps a search to that (see
             // patternRegExp), shown while it's typed. The cursor stays.
-            const last = Math.max(range.start, range.end - 1);
+            const last = range.last ? t.length : Math.max(range.start, range.end - 1);
             lastVisual = range.linewise ? { mode: "visualLine", anchor: range.start, cursor: Txt.lineStart(t, last),
                 wantCol: wantCol } : { mode: "visual", anchor: range.start, cursor: Txt.charStart(t, last), wantCol: wantCol };
             searchInSelection();
@@ -2662,6 +2736,7 @@ QtObject {
         }
         default: // g~, gu, gU
             changeCase(range, op[1]);
+            setCursor(clampNormal(bufferText(), yankCursor));
             break;
         }
     }
@@ -2761,6 +2836,8 @@ QtObject {
                 const text = Txt.toggleCase(t.slice(p, e));
                 replaceRange(p, e, text, carriedHidden(p, e, text));
                 setCursor(clampNormal(bufferText(), e));
+            } else {
+                macroFails(); // on an empty line
             }
             break;
         }
@@ -2769,11 +2846,12 @@ QtObject {
             let e = p, k = 0;
             for (; k < count && e < le; k++)
                 e = Txt.charEnd(t, e);
-            if (k < count)
+            if (k < count) {
+                macroFails(); // the line is shorter
                 break;
+            }
             if (cmd.ch === "\n") {
-                replaceRange(p, e, lineBreak);
-                setCursor(p + lineBreak.length);
+                breakLine(p, e);
             } else {
                 replaceRange(p, e, cmd.ch.repeat(count));
                 setCursor(p + cmd.ch.length * (count - 1));
@@ -2898,6 +2976,28 @@ QtObject {
         }
     }
 
+    // r and Enter: a line break in place of [p, e), with the indent Enter
+    // gives the new line (see Auto-indent), the cursor where Esc after it
+    // would leave it, as vim's.
+    function breakLine(p, e) {
+        if (!autoIndents) {
+            replaceRange(p, e, lineBreak);
+            setCursor(p + lineBreak.length);
+            return;
+        }
+        replaceRange(p, e, "");
+        const edit = indentedEdit(bufferText(), p, "<CR>", false, {}, null);
+        replaceRange(edit.start, edit.end, edit.text);
+        let q = edit.start + editCursor(edit);
+        const blanks = freshIndent(bufferText(), q);
+        if (blanks) {
+            replaceRange(blanks.start, blanks.end, "");
+            q = blanks.start;
+        }
+        const t = bufferText();
+        setCursor(clampNormal(t, q > Txt.lineStart(t, q) ? Txt.charStart(t, q - 1) : q));
+    }
+
     // zj (zk, `back`): goes to the start of the next misspelled word (or
     // the one before), `count` times, going on from the text's other end,
     // as vim's ]s and [s, whose brackets are Koil's keys.
@@ -2954,10 +3054,7 @@ QtObject {
             return;
         }
         if (cmd.textObj) {
-            moveSelections((from, p) => {
-                const r = textObject(t, p, cmd.textObj, count);
-                return r && r.end > r.start ? { anchor: r.start, pos: Txt.charStart(t, r.end - 1) } : null;
-            });
+            selectObject(t, cmd.textObj, count);
             return;
         }
         if (cmd.action === "gn" || cmd.action === "gN") {
@@ -3005,10 +3102,12 @@ QtObject {
             const la = Txt.lineStart(t, anchor), lc = Txt.lineStart(t, cursor);
             anchor = Txt.advance(t, la, cc, Txt.lineEnd(t, la));
             setCursor(Txt.advance(t, lc, ca, Txt.lineEnd(t, lc)));
+            wantCol = Txt.column(t, cursor);
             return;
         }
         if (a === "o" || a === "O") {
             moveSelections((from, p) => ({ anchor: p, pos: from }));
+            wantCol = Txt.column(t, cursor); // no longer to the lines' ends, after $
             return;
         }
         // :, ! and g! leave visual mode, for a command on its lines, as in
@@ -3071,16 +3170,42 @@ QtObject {
         visualEdit(cmd);
     }
 
+    // A text object in visual mode, `count` times: it's what's selected
+    // then, or with more than a character selected already, goes on from
+    // that (see Txt.textObject). As vim's, ip and ap select lines, and the
+    // others characters, but at many cursors, which select only those.
+    function selectObject(t, obj, count) {
+        const lines = mode === "visualLine", many = cursors.length > 0;
+        let next = mode;
+        moveSelections((from, p) => {
+            const r = textObject(t, p, obj, count, from, lines);
+            if (!r || r.end <= r.start && r.to === undefined)
+                return null;
+            const whole = r.linewise && obj.ch === "p";
+            if (whole && !many)
+                next = "visualLine";
+            else if (obj.ch !== "p" && (lines || !"wW\"'`".includes(obj.ch)))
+                next = "visual";
+            const a = r.anchor !== undefined ? r.anchor : whole && Txt.lineStart(t, from) === r.start ? from : r.start;
+            return { anchor: outOfPrefix(t, a),
+                pos: outOfPrefix(t, r.to !== undefined && !(whole && many) ? r.to : Txt.charStart(t, r.end - 1)) };
+        });
+        if (next !== mode) {
+            setMode(next);
+            setCursor(cursor);
+        }
+        wantCol = Txt.column(t, cursor);
+    }
+
     // A visual-mode edit (d, c, y, >, ~, r, J, I, p and the like) on the
     // selection from `anchor` to `cursor`, back in normal mode (or insert
     // mode, to type).
     function visualEdit(cmd) {
         const t = bufferText();
-        const n = t.length;
         const count = Math.max(cmd.count, 1);
         const a = cmd.action;
         const lo = Math.min(anchor, cursor), hi = Math.max(anchor, cursor);
-        const lineRange = { start: Txt.lineStart(t, lo), end: Math.min(Txt.lineEnd(t, hi) + 1, n), linewise: true };
+        const lineRange = linesRange(t, lo, hi);
         const range = mode === "visualLine" ? lineRange : { start: lo, end: Txt.charEnd(t, hi), linewise: false };
         setMode("normal");
         setCursor(clampNormal(t, lo));
@@ -3121,14 +3246,15 @@ QtObject {
         }
         case "J":
         case "gJ":
-            joinLines(Txt.spannedLines(t.slice(lineRange.start, lineRange.end)), a === "J");
+            joinLines(Txt.spannedLines(rangeText(t, lineRange)), a === "J");
             break;
         case "I":
             startInsert(1, range.start, null);
             insertSession.dot = null;
             break;
         case "A":
-            startInsert(1, range.linewise ? Txt.lineEnd(t, hi) : range.end, null);
+            // Before a line break it ends with.
+            startInsert(1, range.linewise ? Txt.lineEnd(t, hi) : t[hi] === "\n" ? hi : range.end, null);
             insertSession.dot = null;
             break;
         case "p":
@@ -3143,16 +3269,28 @@ QtObject {
             } else if (!r.linewise && range.linewise) {
                 text = text + "\n";
             }
-            const removed = t.slice(range.start, range.end);
+            // The text's last line had no line break to replace.
+            if (range.last)
+                text = text.slice(0, -1);
+            const removed = rangeText(t, range);
             const removedHidden = hiddenIn(hidden, range.start, range.end);
-            const x = prefixLines(range.start, range.end, text, entries);
-            replaceRange(range.start, range.end, x.text, x.entries);
+            if (r.blockwise && !range.linewise) {
+                // A block goes on this line and the ones after it.
+                replaceRange(range.start, range.end, "");
+                const u = bufferText(), line = Txt.lineOf(u, range.start), col = Txt.column(u, range.start);
+                putBlock(r, line, col, 1);
+                const nt = bufferText();
+                setCursor(clampNormal(nt, range.start));
+            } else {
+                const x = prefixLines(range.start, range.end, text, entries);
+                replaceRange(range.start, range.end, x.text, x.entries);
+                const nt = bufferText();
+                setCursor(clampNormal(nt, r.linewise || range.linewise
+                    ? firstNonBlank(nt, range.start + (range.linewise ? 0 : 1))
+                    : pastedCursor(nt, range.start, x.text)));
+            }
             if (a === "p")
                 setRegister(null, removed, range.linewise, false, removedHidden);
-            const nt = bufferText();
-            setCursor(clampNormal(nt, r.linewise
-                ? firstNonBlank(nt, range.start + (range.linewise ? 0 : 1))
-                : Txt.charStart(nt, range.start + x.text.length - 1)));
             break;
         }
         }
@@ -3181,6 +3319,21 @@ QtObject {
             return p;
         replaceRange(ls, ls, blankPrefix);
         return ls + blankPrefix.length;
+    }
+
+    // Keeps the key `tok` typed in the insert `s`, for . and counts to type
+    // again. After the cursor moved, what's typed is an insert of its own
+    // (i's, or R's), as vim's.
+    function keepKey(s, tok) {
+        if (s.broken) {
+            s.broken = false;
+            s.keys = [];
+            s.count = 1;
+            s.openLine = null;
+            if (!replaying)
+                s.dot = dot = { cmd: { reg: null, count: 0, action: mode === "replace" ? "R" : "i" }, insertKeys: [] };
+        }
+        s.keys.push(tok);
     }
 
     // Moving around in insert mode ends the repeatable part of the insert and
@@ -3234,12 +3387,19 @@ QtObject {
         const block = blockHome;
         clearCursors();
         const t = bufferText();
-        const p = block && !block.moved ? Txt.lineToPos(t, block.line) + block.offset
+        const p = block && !block.moved ? blockStart(t, block)
             : cursor > Txt.lineStart(t, cursor) ? Txt.charStart(t, cursor - 1) : cursor;
         setMode("normal");
         commitChange();
         setCursor(clampNormal(t, p));
         wantCol = Txt.column(t, cursor);
+    }
+
+    // Where the block insert that started at `block` (blockHome) did, or
+    // the line's end if Backspace made it shorter than that.
+    function blockStart(t, block) {
+        const ls = Txt.lineToPos(t, block.line);
+        return Math.min(ls + block.offset, Txt.lineEnd(t, ls));
     }
 
     // Types what the insert `s` typed count - 1 more times (3ix<Esc>), each
@@ -3503,6 +3663,13 @@ QtObject {
             }
             return p > prefixEnd(t, Txt.lineStart(t, p)) ? q : p;
         }
+        // Delete replaces nothing, as in insert mode.
+        if (tok === "<Del>") {
+            const e = typedEdit(t, p, tok);
+            if (e)
+                replaceRange(e.start, e.end, e.text);
+            return p;
+        }
         // A line break is inserted without replacing anything, with the new
         // line's prefix.
         if (tok === "<CR>") {
@@ -3528,6 +3695,10 @@ QtObject {
     function repeatDot(count) {
         if (!dot)
             return;
+        // From "1 to "8, the next one each time, as in vim: "1p.. puts the
+        // last three deletes.
+        if (/^[1-8]$/.test(dot.cmd.reg || ""))
+            dot = Object.assign({}, dot, { cmd: Object.assign({}, dot.cmd, { reg: String(Number(dot.cmd.reg) + 1) }) });
         const cmd = Object.assign({}, dot.cmd);
         if (count)
             cmd.count = count;
@@ -3893,8 +4064,8 @@ QtObject {
             typed.push("<BS>");
         for (const ch of text)
             typed.push(ch);
-        if (s && !s.broken)
-            s.keys.push(...typed);
+        if (s)
+            typed.forEach(k => keepKey(s, k));
         if (cursors.length) {
             for (const k of typed)
                 typeKey(k);
@@ -3982,7 +4153,7 @@ QtObject {
     function completeWords(backward) {
         const t = bufferText();
         let start = cursor;
-        while (start > 0 && Txt.charClass(t[start - 1], false) === 2)
+        while (start > 0 && Txt.isWordAt(t, start - 1))
             start--;
         const leader = t.slice(start, cursor), options = wordsFor(t, start, leader, backward);
         const index = backward ? options.length - 1 : 0;
@@ -4088,11 +4259,14 @@ QtObject {
         const a = cmd.action;
         const b = blockShape(t);
         const lines = b.lines;
+        // Nothing on one line leaves the registers as they are.
+        const held = lines.length > 1 || lines[0].end > lines[0].start;
         if (["D", "C"].includes(a))
             for (const l of lines)
                 l.end = l.le;
-        // Lines that reach the block; the others are left alone.
-        const reached = lines.filter(l => l.cols > b.left);
+        // Lines that reach the block (an empty one too, at its first
+        // column); the others are left alone.
+        const reached = lines.filter(l => l.cols > b.left || b.left <= Txt.column(t, prefixEnd(t, l.ls)));
         const points = (reached.length ? reached : lines.slice(0, 1))
             .map(l => ({ line: l.line, offset: l.start - l.ls, pad: "" }));
         const home = () => {
@@ -4103,24 +4277,46 @@ QtObject {
         };
         switch (a) {
         case "y":
+        case "Y":
         case "d":
         case "x":
+        case "X":
         case "<Del>":
         case "D":
         case "c":
         case "s":
         case "C": {
-            const r = blockText(t, lines);
-            setRegister(cmd.reg, r.text, false, a === "y", r.entries, true);
-            if (a === "y")
+            const r = blockText(t, lines), yanking = a === "y" || a === "Y";
+            if (yanking || held)
+                setRegister(cmd.reg, r.text, false, yanking, r.entries, true);
+            if (yanking)
                 flashYank(cmd.reg, lines.filter(l => l.end > l.start).map(l => ({ start: l.start, end: l.end })));
             setMode("normal");
-            if (a !== "y")
+            if (!yanking)
                 deleteBlock(lines);
             if (["c", "s", "C"].includes(a))
-                startBlockInsert(points);
+                startBlockInsert(points, null);
             else
                 home();
+            return true;
+        }
+        case ">":
+        case "<": {
+            // As vim's, from the block's left on: blanks put in there, or
+            // taken away.
+            const width = 4 * Math.max(cmd.count, 1);
+            setMode("normal");
+            const edits = lines.filter(l => l.cols > b.left).map(l => {
+                if (a === ">")
+                    return { start: l.start, end: l.start, text: t[l.start] === "\t" ? "\t".repeat(width / 4) : " ".repeat(width) };
+                let e = l.start;
+                for (let cols = 0; cols < width && Txt.isBlank(t[e]); e++)
+                    cols += t[e] === "\t" ? 4 : 1;
+                return { start: l.start, end: e, text: "" };
+            });
+            if (edits.length)
+                replaceRanges(edits);
+            home();
             return true;
         }
         case "I":
@@ -4137,7 +4333,7 @@ QtObject {
                         points.push({ line: l.line, offset: Txt.advance(t, l.ls, col, l.le) - l.ls, pad: "" });
                 }
             }
-            startBlockInsert(points);
+            startBlockInsert(points, a === "I" ? points[0] : { line: lines[0].line, offset: lines[0].start - lines[0].ls });
             return true;
         }
         case "~":
@@ -4169,9 +4365,12 @@ QtObject {
         case "p":
         case "P": {
             const r = registerToPaste(cmd.reg);
-            if (!r)
+            if (!r) {
+                leaveVisual();
                 return true;
+            }
             const removed = blockText(t, lines);
+            let end = -1; // where the text put on its first line ends
             setMode("normal");
             deleteBlock(lines);
             if (r.blockwise) {
@@ -4179,20 +4378,26 @@ QtObject {
             } else if (!r.linewise && !r.text.includes("\n")) {
                 // One line of text goes on every line of the block.
                 const nt = bufferText();
-                replaceRanges(points.map(q => {
+                end = replaceRanges(points.map(q => {
                     const p = Txt.lineToPos(nt, q.line) + q.offset;
                     return { start: p, end: p, text: r.text, entries: r.hidden };
-                }));
+                }))[0];
             } else {
+                // Lines go under the block, or above it for P.
                 const nt = bufferText();
-                setCursor(r.linewise ? Txt.lineToPos(nt, lines[lines.length - 1].line)
+                setCursor(r.linewise ? Txt.lineToPos(nt, lines[a === "p" ? lines.length - 1 : 0].line)
                     : Txt.lineToPos(nt, points[0].line) + points[0].offset);
-                paste(cmd.reg, r.linewise, 1);
+                paste(cmd.reg, r.linewise && a === "p", 1);
             }
-            if (a === "p")
+            if (a === "p" && held)
                 setRegister(null, removed.text, false, false, removed.entries, true);
-            if (!r.linewise)
+            if (end > 0) {
+                const nt = bufferText();
+                setCursor(clampNormal(nt, Txt.charStart(nt, end - 1)));
+                wantCol = Txt.column(nt, cursor);
+            } else if (!r.linewise) {
                 home();
+            }
             return true;
         }
         }
@@ -4258,8 +4463,9 @@ QtObject {
     // Starts insert mode with a cursor at each of `points` ({ line, offset,
     // pad }, top to bottom: offset is from the line's start, and the spaces
     // in pad are added there first, to line the cursors up), the first being
-    // the main one.
-    function startBlockInsert(points) {
+    // the main one. Esc then goes to `home` ({ line, offset }), the block's
+    // start, or with none, as after c, to the end of what was typed.
+    function startBlockInsert(points, home) {
         // The lines' starts, in one pass (the points are in order of their
         // lines; lineToPos goes over every line before), then the padding,
         // as one edit.
@@ -4275,7 +4481,7 @@ QtObject {
         startInsert(1, at[0], null);
         insertSession.dot = null;
         setCursors(at.slice(1).map(p => ({ pos: p })));
-        blockHome = { line: points[0].line, offset: points[0].offset + points[0].pad.length };
+        blockHome = home && { line: home.line, offset: home.offset };
     }
 
     // ---- Multiple cursors --------------------------------------------------
@@ -4570,7 +4776,7 @@ QtObject {
         case "~": {
             const e = Txt.advance(t, p, count, Txt.lineEnd(t, p));
             if (e <= p)
-                return stay;
+                return Object.assign({ failed: true }, stay);
             const text = Txt.toggleCase(t.slice(p, e));
             return { start: p, end: e, text: text, entries: carriedHidden(p, e, text), edit: true,
                 at: (u, s) => clampNormal(u, s + text.length) };
@@ -4583,7 +4789,7 @@ QtObject {
             for (; k < count && e < le; k++)
                 e = Txt.charEnd(t, e);
             if (k < count)
-                return stay;
+                return Object.assign({ failed: true }, stay);
             return { start: p, end: e, text: cmd.ch.repeat(count), entries: [], edit: true,
                 at: (u, s) => s + cmd.ch.length * (count - 1) };
         }
@@ -4612,7 +4818,7 @@ QtObject {
         case "gJ": {
             const parts = joinEdits(t, p, count, a === "J");
             if (!parts.length)
-                return { start: p, end: p, at: (u, s) => clampNormal(u, s) };
+                return { start: p, end: p, failed: true, at: (u, s) => clampNormal(u, s) };
             // The last line break's place, from the first one's.
             const last = parts[parts.length - 1];
             const to = last.start - parts[0].start + parts.slice(0, -1).reduce((d, e) => d + edited(e), 0);
@@ -4633,7 +4839,7 @@ QtObject {
         const range = operatorRange(t, c, count, p);
         if (!range)
             return Object.assign({ failed: true }, stay);
-        return plannedOperator(t, p, c.op, range, stay, lineAt);
+        return plannedOperator(t, operatorCursor(t, c, p, range), c.op, range, stay, lineAt);
     }
 
     // Where what c on the line that starts at ls in t changes starts: after
@@ -4642,20 +4848,20 @@ QtObject {
         return autoIndents ? ls + Txt.indentOf(t, ls, t.length).length : prefixEnd(t, ls);
     }
 
-    // What operator `op` over `range` (see operatorRange) at p in t would
-    // do, as applyOperator would (see plannedEdit, `stay` and `lineAt`, where
-    // toLine puts the cursor), > and < `times` times (once if not given),
-    // as visual mode's count has them.
+    // What operator `op` over `range` (see operatorRange) in t would do, as
+    // applyOperator would, where p is its operatorCursor (see plannedEdit,
+    // `stay` and `lineAt`, where toLine puts the cursor), > and < `times`
+    // times (once if not given), as visual mode's count has them.
     function plannedOperator(t, p, op, range, stay, lineAt, times) {
-        const s = range.start, e = range.end, whole = !!range.linewise, slice = t.slice(s, e);
-        if (!whole && e <= s && op !== "c")
+        const s = range.start, e = range.end, whole = !!range.linewise, slice = rangeText(t, range);
+        if (!whole && e <= s && !["c", ">", "<"].includes(op) || t === "" && op === "d")
             return stay;
         const lines = whole ? Txt.spannedLines(slice) : 0;
-        const yank = deleting => ({ text: whole && !slice.endsWith("\n") ? slice + "\n" : slice, linewise: whole,
+        const yank = deleting => ({ text: slice, linewise: whole,
             hidden: hiddenIn(hidden, s, e), regOne: range.regOne, yanking: !deleting });
         switch (op) {
         case "y": {
-            const q = whole ? Math.min(p, range.target) : s;
+            const q = whole ? p : s;
             return { start: q, end: q, yank: yank(false), flash: { start: s, end: e },
                 message: lines > 2 ? lines + " lines yanked" : "", at: (u, x) => clampNormal(u, x) };
         }
@@ -4663,7 +4869,7 @@ QtObject {
             if (!whole)
                 return { start: s, end: e, text: "", entries: [], edit: true, yank: yank(true),
                     at: (u, x) => clampNormal(u, x) };
-            const last = !slice.endsWith("\n");
+            const last = range.last;
             return { start: last ? Math.max(0, s - 1) : s, end: e, text: "", entries: [], edit: true, yank: yank(true),
                 lines: true, toLine: true, dLines: { from: s, last: last },
                 message: lines > 2 ? lines + " fewer lines" : "", at: lineAt };
@@ -4671,7 +4877,7 @@ QtObject {
         case "c": {
             let cs = s, ce = e;
             if (whole) {
-                if (ce > cs && t[ce - 1] === "\n")
+                if (!range.last)
                     ce--; // keep an empty line to type on
                 cs = Math.min(textStart(t, cs), ce);
             }
@@ -4689,9 +4895,9 @@ QtObject {
                 at: lineAt };
         }
         }
-        const text = caseChanged(slice, op[1]);
+        const text = caseChanged(t.slice(s, e), op[1]), down = whole ? p - s : 0;
         return { start: s, end: e, text: text, entries: carriedHidden(s, e, text), edit: true, lines: whole,
-            at: (u, x) => clampNormal(u, x) };
+            at: (u, x) => clampNormal(u, x + down) };
     }
 
     // What p (`after`) or P of register `reg` at p in t would do, as paste
@@ -4708,7 +4914,7 @@ QtObject {
             return n > 2 ? n + " more lines" : "";
         };
         if (r.linewise) {
-            let body = r.text.repeat(count), at;
+            let body = r.text.repeat(count), at, down = 0;
             if (!after) {
                 at = Txt.lineStart(t, p);
             } else {
@@ -4719,16 +4925,17 @@ QtObject {
                     at = t.length;
                     body = "\n" + body.slice(0, -1);
                     entries = shifted(entries, 1);
+                    down = 1;
                 }
             }
-            const x = prefixLines(at, at, body, entries), down = body[0] === "\n" ? 1 : 0;
+            const x = prefixLines(at, at, body, entries);
             return { start: at, end: at, text: x.text, entries: x.entries, edit: true, message: told(x),
                 at: (u, s) => clampNormal(u, firstNonBlank(u, s + down)) };
         }
         const at = after && p < Txt.lineEnd(t, p) ? Txt.charEnd(t, p) : p;
         const x = prefixLines(at, at, r.text.repeat(count), entries);
         return { start: at, end: at, text: x.text, entries: x.entries, edit: true, message: told(x),
-            at: (u, s) => clampNormal(u, s + Math.max(x.text.length - 1, 0)) };
+            at: (u, s) => clampNormal(u, pastedCursor(u, s, x.text)) };
     }
 
     // What the visual-mode edit cmd (see visualEdit) would do on the
@@ -4743,10 +4950,9 @@ QtObject {
     // c, I and A on a line of the listing without a prefix, which
     // startInsert gives one.
     function plannedVisual(t, c, cmd) {
-        const a = cmd.action, n = t.length, count = Math.max(cmd.count, 1);
+        const a = cmd.action, count = Math.max(cmd.count, 1);
         const lo = Math.min(c.anchor, c.pos), hi = Math.max(c.anchor, c.pos);
-        const lines = { start: Txt.lineStart(t, lo), end: Math.min(Txt.lineEnd(t, hi) + 1, n), linewise: true,
-            target: lo };
+        const lines = Object.assign(linesRange(t, lo, hi), { target: lo });
         const chars = { start: lo, end: Txt.charEnd(t, hi), linewise: false, target: lo };
         const at = (u, s) => clampNormal(u, s), stay = { start: lo, end: lo, at: at };
         const lineAt = (u, s) => clampNormal(u, Txt.atColumn(u, Txt.lineStart(u, Math.min(s, u.length)), wantCol));
@@ -4777,10 +4983,10 @@ QtObject {
         case "J":
         case "gJ":
             return plannedEdit(t, clampNormal(t, lo),
-                { action: a, count: Txt.spannedLines(t.slice(lines.start, lines.end)) });
+                { action: a, count: Txt.spannedLines(rangeText(t, lines)) });
         case "I":
         case "A": {
-            const q = a === "I" ? lo : chars.end, ls = Txt.lineStart(t, q);
+            const q = a === "I" ? lo : t[hi] === "\n" ? hi : chars.end, ls = Txt.lineStart(t, q);
             if (linePrefixes && prefixEnd(t, ls) === ls)
                 return null;
             return { start: q, end: q, inserting: { count: 1, openLine: null, noDot: true }, at: (u, s) => s };
@@ -4799,6 +5005,8 @@ QtObject {
         const r = registerToPaste(reg);
         if (!r)
             return stay;
+        if (r.blockwise)
+            return null;
         let text = r.text, entries = r.hidden;
         if (r.linewise) {
             text = "\n" + text;
@@ -4807,7 +5015,7 @@ QtObject {
         const x = prefixLines(range.start, range.end, text, entries);
         const plan = { start: range.start, end: range.end, text: x.text, entries: x.entries, edit: true,
             at: (u, s) => clampNormal(u, r.linewise ? firstNonBlank(u, s + 1)
-                : Txt.charStart(u, s + x.text.length - 1)) };
+                : pastedCursor(u, s, x.text)) };
         if (swap) {
             plan.yank = { text: t.slice(range.start, range.end), linewise: false,
                 hidden: hiddenIn(hidden, range.start, range.end), yanking: false, reg: null };
@@ -5462,7 +5670,9 @@ QtObject {
                     continue;
                 }
                 const le = Txt.lineEnd(t, ls);
-                if (end >= le && (le < t.length ? end > le : start < ls))
+                // An empty last line is left by an edit of only the lines
+                // before it, which starts where one of them does.
+                if (end >= le && (le < t.length ? end > le : start < ls && (end > ls || Txt.lineStart(t, start) < start)))
                     continue;
                 // What's left of it starts where the edit's text ends.
                 const before = text.length ? text[text.length - 1] : start > 0 ? t[start - 1] : "\n";
@@ -5739,6 +5949,7 @@ QtObject {
     // next, as :normal does, with the macros it ran. Not a :normal without
     // a range (`whole`), which fails as a command, stopping what runs it.
     function macroFails() {
+        failing = true;
         let i = typeahead.length - 1;
         while (i >= 0 && !(typeahead[i].each && !typeahead[i].each.whole))
             i--;
@@ -6338,8 +6549,9 @@ QtObject {
 
     // `entries` are the hidden-text entries for `text`, if it has any. A
     // blockwise register holds a visual block, one line of it per line.
-    // With no name, a yank goes in "0, and a delete of lines (or with a
-    // `regOne` motion) in "1, the older ones moving up to "9, else in "-.
+    // With no name, a yank goes in "0, and what a change deletes in "-. If
+    // that's over lines (or by a `regOne` motion), it goes in "1 instead,
+    // the older ones moving up to "9, also when it has a name.
     function setRegister(name, text, linewise, isYank, entries, blockwise, regOne) {
         if (name === "_" || readOnlyRegisters.includes(name))
             return;
@@ -6356,31 +6568,32 @@ QtObject {
             return;
         }
         const entry = { text: own(text), linewise: linewise, hidden: entries, blockwise: blockwise };
+        let all = entry; // with what an uppercase name's had
         if (name && /^[A-Z]$/.test(name)) {
             const key = name.toLowerCase();
             const old = registers[key];
             if (old) {
                 const sep = linewise && !old.linewise ? "\n" : "";
-                entry.text = own(old.text + sep + text);
-                entry.hidden = old.hidden.concat(shifted(entries, old.text.length + sep.length));
+                all = { text: own(old.text + sep + text), linewise: linewise || old.linewise, blockwise: blockwise,
+                    hidden: old.hidden.concat(shifted(entries, old.text.length + sep.length)) };
             }
-            entry.linewise = linewise || (old && old.linewise);
-            registers[key] = entry;
+            registers[key] = all;
         } else if (name && name !== "\"") {
             registers[name] = entry;
         } else if (isYank) {
             registers["0"] = entry;
-        } else {
+        }
+        if (!isYank) {
             const small = !linewise && !text.includes("\n");
             if (!small || regOne) {
                 for (let i = 9; i > 1; i--)
                     registers[i] = registers[i - 1];
                 registers["1"] = entry;
             }
-            if (small)
+            if (small && (!name || name === "\""))
                 registers["-"] = entry;
         }
-        registers["\""] = entry;
+        registers["\""] = all;
     }
 
     // Why "! holds nothing, after a command that wrote too much to keep, or
@@ -6582,11 +6795,11 @@ QtObject {
     }
 
     // `deleting` for the text a change deletes.
+    // One that deletes nothing leaves the registers as they are.
     function yank(t, range, reg, deleting) {
-        let text = t.slice(range.start, range.end);
-        if (range.linewise && !text.endsWith("\n"))
-            text += "\n";
-        setRegister(reg, text, range.linewise, !deleting, hiddenIn(hidden, range.start, range.end), false,
+        if (deleting && (t === "" || !range.linewise && range.end <= range.start))
+            return;
+        setRegister(reg, rangeText(t, range), range.linewise, !deleting, hiddenIn(hidden, range.start, range.end), false,
             range.regOne);
         if (!deleting)
             flashYank(reg, [{ start: range.start, end: range.end }]);
@@ -6616,22 +6829,18 @@ QtObject {
     }
 
     function deleteRange(t, range, reg) {
-        let s = range.start;
-        let text = t.slice(s, range.end);
-        if (range.linewise && !text.endsWith("\n")) {
-            // Last line without a trailing newline: take the one before it.
-            text += "\n";
-            if (s > 0)
-                s--;
-        }
-        setRegister(reg, text, range.linewise, false, hiddenIn(hidden, range.start, range.end), false,
+        // The last line has no line break: take the one before it.
+        const s = range.last ? Math.max(0, range.start - 1) : range.start;
+        if (t === "")
+            return; // nor an empty line, for its register
+        setRegister(reg, rangeText(t, range), range.linewise, false, hiddenIn(hidden, range.start, range.end), false,
             range.regOne);
         replaceRange(s, range.end, "");
         const nt = bufferText();
-        if (range.linewise)
+        if (range.linewise && !range.adjusted)
             toLine(nt, Math.min(s, nt.length));
         else
-            setCursor(clampNormal(nt, s));
+            setCursor(clampNormal(nt, range.linewise ? firstNonBlank(nt, s) : s));
     }
 
     function paste(reg, after, count) {
@@ -6658,7 +6867,7 @@ QtObject {
         }
         let entries = repeated(r.hidden, r.text.length, count);
         if (r.linewise) {
-            let body = r.text.repeat(count);
+            let body = r.text.repeat(count), down = 0;
             let at;
             if (!after) {
                 at = Txt.lineStart(t, p);
@@ -6670,20 +6879,27 @@ QtObject {
                     at = t.length;
                     body = "\n" + body.slice(0, -1);
                     entries = shifted(entries, 1);
+                    down = 1;
                 }
             }
             const x = prefixLines(at, at, body, entries);
             replaceRange(at, at, x.text, x.entries);
             const nt = bufferText();
-            setCursor(clampNormal(nt, firstNonBlank(nt, body[0] === "\n" ? at + 1 : at)));
+            setCursor(clampNormal(nt, firstNonBlank(nt, at + down)));
             more(Txt.lineBreaks(x.text, 0, x.text.length).length);
         } else {
             const at = after && p < Txt.lineEnd(t, p) ? Txt.charEnd(t, p) : p;
             const x = prefixLines(at, at, r.text.repeat(count), entries);
             replaceRange(at, at, x.text, x.entries);
-            setCursor(clampNormal(bufferText(), at + Math.max(x.text.length - 1, 0)));
+            setCursor(clampNormal(bufferText(), pastedCursor(bufferText(), at, x.text)));
             more(Txt.lineBreaks(x.text, 0, x.text.length).length);
         }
+    }
+
+    // Where p and P leave the cursor in u, after `text` put at `at`: on its
+    // last character, or if it's over lines, as vim's, on its first.
+    function pastedCursor(u, at, text) {
+        return text.includes("\n") ? at : Txt.charStart(u, at + Math.max(text.length - 1, 0));
     }
 
     // Cmd+V in insert mode: pastes `r` at every cursor, or in Koil's
@@ -7446,14 +7662,17 @@ QtObject {
         return q;
     }
 
-    // A text object (see Txt.textObject), which doesn't start in a prefix:
-    // `aw` takes the blanks before a name's first word, say.
-    function textObject(t, p, obj, count) {
+    // A text object (see Txt.textObject; `from` and `lines` in visual
+    // mode), which doesn't start in a prefix: `aw` takes the blanks before
+    // a name's first word, say.
+    function textObject(t, p, obj, count, from, lines) {
         if (obj.match)
             return matchRange(t, p, obj.match === "N");
-        const r = Txt.textObject(t, p, obj, count);
+        const r = Txt.textObject(t, p, obj, count, linePrefixes ? ls => prefixEnd(t, ls) : undefined, from, lines);
         if (r && !r.linewise)
             r.start = Math.min(outOfPrefix(t, r.start), r.end);
+        else if (r && r.to !== undefined)
+            r.last = Txt.lineEnd(t, r.to) >= t.length; // as linesRange's
         return r;
     }
 
@@ -7465,6 +7684,7 @@ QtObject {
         const t = bufferText(), edits = joinEdits(t, cursor, count, spaces);
         if (!edits.length) {
             setCursor(clampNormal(t, cursor));
+            macroFails(); // on the last line
             return;
         }
         // On the last line break.
@@ -7539,16 +7759,17 @@ QtObject {
         if (/^0[xXbB]/.test(s)) {
             const base = /^0[xX]/.test(s) ? 16 : 2;
             const digits = s.slice(2);
-            text = Math.max(0, parseInt(digits, base) + delta).toString(base).padStart(digits.length, "0");
+            const sum = Txt.addToDigits(digits, base, delta);
+            text = (sum.negative ? "0" : sum.digits).padStart(digits.length, "0");
             const letters = digits.match(/[a-fA-F]/g);
             if (letters && /[A-F]/.test(letters[letters.length - 1]))
                 text = text.toUpperCase();
             text = s.slice(0, 2) + text;
         } else {
-            const n = parseInt(s, 10) + delta;
-            const digits = s.replace("-", "");
+            const digits = s.replace("-", ""), below = s[0] === "-";
+            const sum = Txt.addToDigits(digits, 10, below ? -delta : delta);
             const width = digits.length > 1 && digits[0] === "0" ? digits.length : 1;
-            text = (n < 0 ? "-" : "") + String(Math.abs(n)).padStart(width, "0");
+            text = (sum.negative !== below && sum.digits !== "0" ? "-" : "") + sum.digits.padStart(width, "0");
         }
         const start = ls + m.index;
         return { start: start, end: start + s.length, text: text };
@@ -7708,7 +7929,7 @@ QtObject {
         if (ch === "t")
             return Txt.tagPair(t, p, count);
         if ("b()B{}r[]a<>".includes(ch)) {
-            const r = Txt.textObject(t, p, { around: true, ch: { a: ">", r: "]" }[ch] || ch }, count);
+            const r = Txt.textObject(t, p, { around: true, near: true, ch: { a: ">", r: "]" }[ch] || ch }, count);
             return r && { o1: r.start, o2: r.start + 1, c1: r.end - 1, c2: r.end };
         }
         if ("\"'`".includes(ch)) {
@@ -9731,14 +9952,16 @@ QtObject {
         case "h":
         case "<Left>":
         case "<BS>": {
+            // An operator (ch, >h) can also go over nothing.
             const ls = prefixEnd(t, Txt.lineStart(t, p));
-            return p > ls ? { pos: Txt.retreat(t, p, count, ls), type: "exclusive" } : null;
+            return p > ls || forOp ? { pos: Txt.retreat(t, p, count, ls), type: "exclusive" } : null;
         }
         case "l":
         case "<Right>":
         case " ": {
+            // An operator (cl) can also go over nothing, on an empty line.
             const le = Txt.lineEnd(t, p);
-            return p < le ? { pos: Txt.advance(t, p, count, le), type: "exclusive" } : null;
+            return p < le || forOp ? { pos: Txt.advance(t, p, count, le), type: "exclusive" } : null;
         }
         case "j":
         case "<Down>":
@@ -9803,11 +10026,12 @@ QtObject {
                 prev = q;
                 q = wordStep(t, q, Txt.nextWordStart, big);
             }
-            // "dw" on the last word of a line stops at the end of that line.
+            // "dw" on the last word of a line stops at the end of that line,
+            // and on an empty line goes over only that.
             if (forOp) {
                 const le = Txt.lineEnd(t, prev);
-                if (q > le && le > prev)
-                    q = le;
+                if (q > le)
+                    q = le > prev ? le : Math.min(q, outOfPrefix(t, le + 1));
             }
             return q === p ? null : { pos: q, type: "exclusive" };
         }
@@ -9819,7 +10043,7 @@ QtObject {
         case "e":
         case "E": {
             const q = steps(p, count, q => wordStep(t, q, Txt.wordEnd, m.name === "E"));
-            return q === p ? null : { pos: q, type: "inclusive" };
+            return q === p && !forOp ? null : { pos: q, type: "inclusive" };
         }
         case "ge":
         case "gE": {
@@ -9848,9 +10072,10 @@ QtObject {
             return Txt.matchPair(t, p);
         }
         case "}":
-            return { pos: steps(p, count, q => Txt.nextParagraph(t, q)), type: "exclusive" };
-        case "{":
-            return { pos: steps(p, count, q => Txt.prevParagraph(t, q)), type: "exclusive" };
+        case "{": {
+            const q = Txt.paragraphs(t, p, count, m.name === "}");
+            return q < 0 ? null : { pos: q, type: "exclusive" };
+        }
         case "n":
         case "N": {
             // An operator's search (d/foo, see runCommandLine), which is
@@ -9870,12 +10095,20 @@ QtObject {
         }
         case "*":
         case "#": {
-            const w = Txt.wordAt(t, p);
-            if (!w)
+            const w = Txt.starAt(t, p);
+            if (!w) {
+                showError("E348: No string under cursor");
                 return null;
-            lastSearch = { pattern: "\\b" + Txt.escapeRegExp(w.text) + "\\b", forward: m.name === "*" };
+            }
+            // Whole words, where it starts and ends with one.
+            // Not where another script's goes on (`x日本`), which has no \b.
+            const end = w.start + w.text.length, wordAt = i => i >= 0 && Txt.classAt(t, i) >= 2 && Txt.classAt(t, i) !== 3;
+            const edge = (i, next) => wordAt(i) && !wordAt(next) ? "\\b" : "";
+            lastSearch = { pattern: edge(w.start, w.start - 1) + Txt.escapeRegExp(w.text) + edge(end - 1, end),
+                forward: m.name === "*" };
             highlightPattern = lastSearch.pattern;
-            const q = search(t, lastSearch.pattern, lastSearch.forward, count, lastSearch.forward ? p : w.start);
+            // From the word's start, which can be after the cursor.
+            const q = search(t, lastSearch.pattern, lastSearch.forward, count, w.start);
             return q === null ? null : { pos: q, type: "exclusive" };
         }
         case "H":

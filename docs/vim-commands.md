@@ -3,9 +3,11 @@
 - **Visual block** (`visualBlock`): the editor's selection can't be a block, so
   it's cleared and Editor.qml draws `vim.blockSpans()` (the lines in
   view: all of a 100,000-line block took a second a key). Columns count
-  characters, and `wantCol === Infinity` (after `$`) makes the block reach
-  every line end. `I`/`A`/`c` put an extra cursor on each other line;
-  `blockHome` makes Esc remove them and go back to the start. Ctrl+V is Paste
+  characters, and `wantCol === Infinity` (after `$`, till `o` or `O`) makes
+  the block reach every line end. `I`/`A`/`c` put an extra cursor on each
+  other line; `blockHome` makes Esc remove them and go back to the block's
+  start, but after `c`, as vim's, to the end of what was typed. `>` and `<`
+  go from the block's left on, as vim's, not the whole lines. Ctrl+V is Paste
   on Windows, so `handleKey` lets it through as `<C-v>` outside insert mode; in
   insert mode it pastes on every OS. Likewise Ctrl+Y (Redo on Windows, Paste in
   Qt's macOS bindings) scrolls outside insert mode.
