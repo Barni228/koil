@@ -257,8 +257,10 @@
     does Tab (`switchView`, `vim.tabIsKey` while typing: there's no dir to
     complete), as going to a listing that isn't one would be of no use;
     once they're open, Tab goes between the words and the listing as
-    ever. Shift+Enter stays in the field, and a click on one goes to it. Up
-    and Down are the words found by before (`findHistory`). Esc is vim's,
+    ever. Shift+Enter stays in the field, and a click on one goes to it
+    (`openFound`), by its text: what's listed is found in what the dir has
+    now, so by its line's number, the cursor was on another file once one
+    more had come. Up and Down are the words found by before (`findHistory`). Esc is vim's,
     to edit the words, and in normal mode cancels (`cancelFind`), and so
     does the first if there are no words (`dropEmptyFind`), as in a list's
     search. `-` goes to where they look (`goUp`), also before they're

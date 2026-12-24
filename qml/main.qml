@@ -1536,13 +1536,17 @@ ApplicationWindow {
     }
 
     // A click on the line `line` (from 0) of what words find: lists it all,
-    // with the cursor there, as Enter does on the first.
+    // with the cursor on that one, as Enter does on the first. By its text:
+    // the listing is of what's there now, which may be more or less than
+    // what the walk had.
     function openFound(line) {
+        const clicked = foundView.textArea.text.split("\n")[line];
         if (!updateListing())
             return;
         activate(editorView);
-        const t = editorView.textArea.text;
-        vim.jumpTo(Txt.atColumn(t, Txt.lineToPos(t, Math.min(line + 1, Txt.countLines(t))), 0));
+        const t = editorView.textArea.text, at = t.split("\n").indexOf(clicked);
+        if (at >= 0)
+            vim.jumpTo(Txt.atColumn(t, Txt.lineToPos(t, at + 1), 0));
     }
 
     // Reads the edited listing into Koil, then opens `open` (a dir, relative
