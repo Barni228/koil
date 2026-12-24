@@ -41,6 +41,8 @@ serde_json = "1"
 # spell checking, with Hunspell's dictionaries (dictionaries/), Rust alone,
 # so it builds for the web
 spellbook = "0.4.2"
+# how many columns a terminal gives a character of a command's output
+unicode-width = "0.2"
 # the web version's export of a folder, as a .zip, deflated by flate2 with
 # miniz_oxide, which is Rust alone, so it builds for the web; and what a
 # .zip has, for the preview pane

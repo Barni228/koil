@@ -758,6 +758,7 @@ dependencies = [
  "serde_json",
  "spellbook",
  "tempfile",
+ "unicode-width 0.2.2",
  "uzers",
  "windows-sys 0.61.2",
  "zip",

@@ -253,7 +253,11 @@
   Linux) once it and what it started are done. What it writes goes
   through `Screen`, as a terminal shows it: no escapes but what they do;
   the colors an SGR sets (see the colors above); `\r`, a backspace and
-  a tab moving the cursor (a tab without writing); and the cursor's
+  a tab moving the cursor (a tab without writing), by columns as a
+  terminal counts them (`columns_of`: two for a Chinese character or an
+  emoji, none for an accent of its own, on the one before it; `ls -C` on
+  such names was out of line, though the box's font may still draw them
+  narrower than two columns); and the cursor's
   moves and erasing (`Screen::csi`: up, down and to a row or column,
   `\e[K` and `\e[J`, characters erased, deleted and inserted, the cursor
   saved and gone back to, `\e7` and `\e8` too, and `\eM`, `\eD`, `\eE`),

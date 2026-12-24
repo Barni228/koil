@@ -21,6 +21,7 @@ use std::time::{Duration, Instant};
 
 use cxx_qt_lib::{QByteArray, QByteArrayBase64Options};
 use serde::{Deserialize, Serialize};
+use unicode_width::UnicodeWidthChar;
 
 use crate::{listing, stored};
 
@@ -1303,12 +1304,19 @@ impl Line {
         let cells = &row.cells;
         let end = cells
             .iter()
-            .rposition(|&(c, style)| !c.is_whitespace() || style.shows_blank())
+            .rposition(|cell| {
+                !cell.c.is_whitespace() || cell.style.shows_blank() || cell.marks.is_some()
+            })
             .map_or(0, |i| i + 1);
         let mut line = Line::default();
         let mut at = 0;
-        for &(c, style) in &cells[..end] {
-            let length = c.len_utf16();
+        for Cell { c, style, marks } in &cells[..end] {
+            let (c, style) = (*c, *style);
+            if c == WIDE {
+                continue;
+            }
+            let marks = marks.as_deref().map_or("", String::as_str);
+            let length = c.len_utf16() + listing::utf16_len(marks);
             if style != Style::default() {
                 match line.spans.last_mut() {
                     Some(span) if span.style == style && span.start + span.length == at => {
@@ -1322,6 +1330,7 @@ impl Line {
                 }
             }
             line.text.push(c);
+            line.text.push_str(marks);
             at += length;
         }
         if row.past > 0 {
@@ -1349,19 +1358,79 @@ impl Line {
     }
 }
 
-/// A row of a `Screen`: its characters, each in its style, up to the
-/// screen's `width`, and how many it has past that, which are left out.
+/// A column of a `Row`: the character there, in its style, with the marks
+/// on it (accents of their own, which take no column).
+#[derive(Debug, Clone)]
+struct Cell {
+    c: char,
+    style: Style,
+    marks: Option<Box<String>>,
+}
+
+/// A blank, which a line is erased with.
+const BLANK: Cell = Cell {
+    c: ' ',
+    style: Style {
+        color: Color::Default,
+        background: Color::Default,
+        look: 0,
+    },
+    marks: None,
+};
+
+/// What the second column of a character that takes two has (which no text
+/// has, as the screen leaves it out).
+const WIDE: char = '\0';
+
+/// How many columns a terminal gives `c`: none to an accent of its own, two
+/// to one of Chinese, Japanese or Korean, or an emoji.
+fn columns_of(c: char) -> usize {
+    match c {
+        // Most of what's written, at once.
+        ..'\u{300}' => 1,
+        c => c.width().unwrap_or(1),
+    }
+}
+
+/// A row of a `Screen`: its columns, up to the screen's `width`, and how
+/// many it has past that, which are left out.
 #[derive(Debug, Default, Clone)]
 struct Row {
-    cells: Vec<(char, Style)>,
+    cells: Vec<Cell>,
     past: usize,
 }
 
 impl Row {
     /// Takes what's from `column` on, on a screen of `width`.
     fn truncate(&mut self, column: usize, width: usize) {
+        self.part(column);
         self.cells.truncate(column);
         self.past = self.past.min(column.saturating_sub(width));
+    }
+
+    /// Before what's on one side of `column` changes: a character that's on
+    /// both goes, as in a terminal.
+    fn part(&mut self, column: usize) {
+        if self.cells.get(column).is_some_and(|cell| cell.c == WIDE) {
+            self.cells[column - 1..=column].fill(BLANK);
+        }
+    }
+
+    /// Puts the mark `c` on the character before `column`; false if there's
+    /// none.
+    fn mark(&mut self, column: usize, c: char) -> bool {
+        let wide = |cells: &[Cell], i: usize| cells.get(i).is_some_and(|cell| cell.c == WIDE);
+        let Some(mut at) = column.checked_sub(1) else {
+            return false;
+        };
+        if wide(&self.cells, at) {
+            at -= 1;
+        }
+        let Some(cell) = self.cells.get_mut(at) else {
+            return false;
+        };
+        cell.marks.get_or_insert_default().push(c);
+        true
     }
 }
 
@@ -1386,7 +1455,8 @@ fn colors_of<'a>(lines: impl IntoIterator<Item = &'a Line>) -> Vec<Vec<Span>> {
 /// what `\r`, a backspace or the cursor going back (`\e[2A`) wrote over
 /// written over (a progress bar, a man page's bold, the bars of many
 /// lines pip draws), tabs to every 8th column (with `tabs`, kept, each a
-/// column), and no blanks at the ends of lines.
+/// column; a wide character takes two, see `columns_of`), and no blanks at
+/// the ends of lines.
 /// Its last `height` lines are a terminal's screen, its `rows`, which the
 /// cursor goes up and down on, and writes over; those before went up past
 /// its top, and stay as they are (`lines`). Its lines aren't as wide as a
@@ -1430,16 +1500,6 @@ struct Screen {
     /// which only a terminal can show: what's written after is left out.
     full_screen: bool,
 }
-
-/// A blank a line is erased with.
-const BLANK: (char, Style) = (
-    ' ',
-    Style {
-        color: Color::Default,
-        background: Color::Default,
-        look: 0,
-    },
-);
 
 impl Default for Screen {
     fn default() -> Screen {
@@ -1634,6 +1694,10 @@ impl Screen {
             // Erases, deletes or inserts characters where the cursor is.
             'X' | 'P' | '@' => {
                 let column = self.column;
+                self.rows[self.row].part(column);
+                if end != '@' {
+                    self.rows[self.row].part(column.saturating_add(n));
+                }
                 let Row { cells: row, past } = &mut self.rows[self.row];
                 let to = column.saturating_add(n).min(row.len());
                 if column < row.len() {
@@ -1658,19 +1722,29 @@ impl Screen {
     /// Writes `c` in `style` over what's there, as a terminal does, with
     /// blanks before it if the cursor is past the line's end.
     fn put(&mut self, c: char, style: Style) {
-        let Row { cells: row, past } = &mut self.rows[self.row];
-        if self.column >= self.width {
-            self.column += 1;
-            *past = (*past).max(self.column - self.width);
+        let columns = columns_of(c);
+        let row = &mut self.rows[self.row];
+        if columns == 0 && (self.column > self.width || row.mark(self.column, c)) {
             return;
         }
-        if self.column < row.len() {
-            row[self.column] = (c, style);
-        } else {
-            row.resize(self.column, BLANK);
-            row.push((c, style));
+        let (from, to) = (self.column, self.column + columns.max(1));
+        self.column = to;
+        if from >= self.width {
+            row.past = row.past.max(to - self.width);
+            return;
         }
-        self.column += 1;
+        row.part(from);
+        row.part(to);
+        if row.cells.len() < to {
+            row.cells.resize(to, BLANK);
+        }
+        for (i, cell) in row.cells[from..to].iter_mut().enumerate() {
+            *cell = Cell {
+                c: if i == 0 { c } else { WIDE },
+                style,
+                marks: None,
+            };
+        }
     }
 
     /// Goes a row down, to a new one at the bottom, where the screen's top
@@ -1735,6 +1809,7 @@ impl Screen {
             0 => row.truncate(self.column, self.width),
             1 => {
                 let to = self.column.saturating_add(1).min(row.cells.len());
+                row.part(to);
                 row.cells[..to].fill(BLANK);
             }
             2 => *row = Row::default(),

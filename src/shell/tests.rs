@@ -283,6 +283,20 @@ fn test_cursor() {
     assert_eq!(shown("abc\x1b[2;1fX"), "abc\nX");
     // a tab moves past what it doesn't write
     assert_eq!(shown("abcdefghij\r\tX"), "abcdefghXj");
+    // a wide character takes two columns, and an accent of its own none,
+    // as those that write in columns count on
+    assert_eq!(shown("日本\tx\nabcd\tx"), "日本    x\nabcd    x");
+    assert_eq!(shown("🍄\x1b[5Gx"), "🍄  x");
+    assert_eq!(shown("e\u{301}e\u{301}\x1b[4Gx"), "e\u{301}e\u{301} x");
+    assert_eq!(shown("日\u{301}x\ry"), "y x");
+    // half of one written over takes the other half with it
+    assert_eq!(shown("日本\x1b[2Gx"), " x本");
+    assert_eq!(shown("日本\x1b[2G\x1b[K"), "");
+    assert_eq!(shown("日本\x1b[3G\x1b[1Kx"), "  x");
+    assert_eq!(shown("日本語\x1b[2G\x1b[2Px"), " x語");
+    assert_eq!(shown("日本\r\x1b[1Xx"), "x 本");
+    // an accent with nothing before it stays
+    assert_eq!(shown("\u{301}a"), "\u{301}a");
     // the screen erased from the cursor, to it, or all of it
     assert_eq!(shown("a\nb\nc\x1b[2A\x1b[J"), "a");
     assert_eq!(shown("ab\ncde\x1b[2D\x1b[1J"), "\n  e");
@@ -558,6 +572,9 @@ fn test_live() {
         vec![span(0, 1, style("1;31"))],
     ];
     assert_eq!(told.colors, both);
+    // whose lengths are the text's, not the columns'
+    let colored = colors("日\x1b[31m本\u{301}x\x1b[m🍄\x1b[31my");
+    assert_eq!(colored, [[span(1, 3, red), span(6, 1, red)]]);
     // a line written again in another color alone is told again
     live.add(b"\r\x1b[32mc");
     let told = live.due(true).unwrap();
