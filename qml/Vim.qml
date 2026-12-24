@@ -2702,6 +2702,8 @@ QtObject {
                 if (!range.last)
                     e--; // keep an empty line to type on
                 s = Math.min(textStart(t, s), e); // and its prefix (icon and all) or indent
+            } else {
+                e = withPrefixes(t, range, true).end;
             }
             replaceRange(s, e, "");
             startInsert(1, s, null, range.linewise);
@@ -3274,16 +3276,17 @@ QtObject {
                 text = text.slice(0, -1);
             const removed = rangeText(t, range);
             const removedHidden = hiddenIn(hidden, range.start, range.end);
+            const end = range.linewise || r.linewise ? range.end : withPrefixes(t, range, true).end;
             if (r.blockwise && !range.linewise) {
                 // A block goes on this line and the ones after it.
-                replaceRange(range.start, range.end, "");
+                replaceRange(range.start, end, "");
                 const u = bufferText(), line = Txt.lineOf(u, range.start), col = Txt.column(u, range.start);
                 putBlock(r, line, col, 1);
                 const nt = bufferText();
                 setCursor(clampNormal(nt, range.start));
             } else {
-                const x = prefixLines(range.start, range.end, text, entries);
-                replaceRange(range.start, range.end, x.text, x.entries);
+                const x = prefixLines(range.start, end, text, entries);
+                replaceRange(range.start, end, x.text, x.entries);
                 const nt = bufferText();
                 setCursor(clampNormal(nt, r.linewise || range.linewise
                     ? firstNonBlank(nt, range.start + (range.linewise ? 0 : 1))
@@ -4866,9 +4869,11 @@ QtObject {
                 message: lines > 2 ? lines + " lines yanked" : "", at: (u, x) => clampNormal(u, x) };
         }
         case "d": {
-            if (!whole)
-                return { start: s, end: e, text: "", entries: [], edit: true, yank: yank(true),
+            if (!whole) {
+                const cut = withPrefixes(t, range, false);
+                return { start: cut.start, end: cut.end, text: "", entries: [], edit: true, yank: yank(true),
                     at: (u, x) => clampNormal(u, x) };
+            }
             const last = range.last;
             return { start: last ? Math.max(0, s - 1) : s, end: e, text: "", entries: [], edit: true, yank: yank(true),
                 lines: true, toLine: true, dLines: { from: s, last: last },
@@ -4880,6 +4885,8 @@ QtObject {
                 if (!range.last)
                     ce--; // keep an empty line to type on
                 cs = Math.min(textStart(t, cs), ce);
+            } else {
+                ce = withPrefixes(t, range, true).end;
             }
             const ls = Txt.lineStart(t, cs);
             if (linePrefixes && prefixEnd(t, ls) === ls)
@@ -5012,8 +5019,9 @@ QtObject {
             text = "\n" + text;
             entries = shifted(entries, 1);
         }
-        const x = prefixLines(range.start, range.end, text, entries);
-        const plan = { start: range.start, end: range.end, text: x.text, entries: x.entries, edit: true,
+        const end = r.linewise ? range.end : withPrefixes(t, range, true).end;
+        const x = prefixLines(range.start, end, text, entries);
+        const plan = { start: range.start, end: end, text: x.text, entries: x.entries, edit: true,
             at: (u, s) => clampNormal(u, r.linewise ? firstNonBlank(u, s + 1)
                 : pastedCursor(u, s, x.text)) };
         if (swap) {
@@ -6830,12 +6838,14 @@ QtObject {
 
     function deleteRange(t, range, reg) {
         // The last line has no line break: take the one before it.
-        const s = range.last ? Math.max(0, range.start - 1) : range.start;
+        const cut = range.linewise ? { start: range.last ? Math.max(0, range.start - 1) : range.start, end: range.end }
+            : withPrefixes(t, range, false);
+        const s = cut.start;
         if (t === "")
             return; // nor an empty line, for its register
         setRegister(reg, rangeText(t, range), range.linewise, false, hiddenIn(hidden, range.start, range.end), false,
             range.regOne);
-        replaceRange(s, range.end, "");
+        replaceRange(s, cut.end, "");
         const nt = bufferText();
         if (range.linewise && !range.adjusted)
             toLine(nt, Math.min(s, nt.length));
@@ -7425,6 +7435,12 @@ QtObject {
         return linePrefixes ? ls + prefixLength(t, ls, hiddenAt) : ls;
     }
 
+    // prefixEnd, for Txt's paragraphs and textObject: where a line starts
+    // for them. Undefined outside the listing, where that's its start.
+    function textStarts(t) {
+        return linePrefixes ? ls => prefixEnd(t, ls) : undefined;
+    }
+
     // p, or if it's in a prefix, where that ends.
     function outOfPrefix(t, p) {
         if (!linePrefixes)
@@ -7597,6 +7613,20 @@ QtObject {
         return r;
     }
 
+    // What goes with `range` of t (characters) as it's taken away, { start,
+    // end }: with a line break it ends with, the next line's prefix, as
+    // what's left of its line is joined to that one (as for J and Delete),
+    // so its icon isn't in a name. But a whole name goes with its own
+    // prefix (v$d from its start), which leaves the next entry as it is,
+    // unless its line stays to type or put something on (`staying`).
+    function withPrefixes(t, range, staying) {
+        const start = range.start, end = range.end;
+        if (!linePrefixes || end <= start || t[end - 1] !== "\n")
+            return range;
+        const ls = Txt.lineStart(t, start);
+        return !staying && start === prefixEnd(t, ls) ? { start: ls, end: end } : { start: start, end: prefixEnd(t, end) };
+    }
+
     // `text` (whose icons hide `entries`) to put in place of [start, end),
     // with three spaces added before each line it starts that has no
     // prefix: text from another app has none, and a line break leaves the
@@ -7668,7 +7698,7 @@ QtObject {
     function textObject(t, p, obj, count, from, lines) {
         if (obj.match)
             return matchRange(t, p, obj.match === "N");
-        const r = Txt.textObject(t, p, obj, count, linePrefixes ? ls => prefixEnd(t, ls) : undefined, from, lines);
+        const r = Txt.textObject(t, p, obj, count, textStarts(t), from, lines);
         if (r && !r.linewise)
             r.start = Math.min(outOfPrefix(t, r.start), r.end);
         else if (r && r.to !== undefined)
@@ -9343,22 +9373,34 @@ QtObject {
     // substituteMatches) replaced by what textFor gives it (for :s, see
     // Txt.substitution): { start, end, text, entries } to put in place of
     // [start, end) of t, from the first match to the end of the last (the
-    // hidden text between them stays), and `spans`, where each replacement
-    // is in the new text, as { start, end }. A line a replacement starts
-    // gets a prefix (see prefixLines).
+    // hidden text between them stays), `spans`, where each replacement is
+    // in the new text, as { start, end }, and `cuts`, what each took the
+    // place of in t. A line a replacement starts gets a prefix (see
+    // prefixLines), and one joined to the line before, as its line break is
+    // replaced, loses its own (see withPrefixes).
     function substituted(t, found, textFor) {
-        const start = found[0].start, entries = [], spans = [];
-        let text = "", i = start;
-        for (const f of found) {
+        const entries = [], spans = [], texts = found.map(textFor);
+        let i = 0;
+        const cuts = found.map((f, k) => {
+            let cut = texts[k].endsWith("\n") ? f : withPrefixes(t, f, texts[k] !== "");
+            if (cut.start < i) // its line was joined already
+                cut = withPrefixes(t, f, true);
+            i = cut.end;
+            return cut;
+        });
+        const start = cuts[0].start;
+        let text = "";
+        i = start;
+        cuts.forEach((f, k) => {
             for (const h of shifted(hiddenIn(hidden, i, f.start), text.length))
                 entries.push(h);
             text += t.slice(i, f.start);
-            const r = prefixLines(f.start, f.end, textFor(f), []).text;
+            const r = prefixLines(f.start, f.end, texts[k], []).text;
             spans.push({ start: start + text.length, end: start + text.length + r.length });
             text += r;
             i = f.end;
-        }
-        return { start: start, end: i, text: text, entries: entries, spans: spans };
+        });
+        return { start: start, end: i, text: text, entries: entries, spans: spans, cuts: cuts };
     }
 
     // "1 line", "3 lines".
@@ -9619,7 +9661,7 @@ QtObject {
         const shift = done.text.length - (done.end - done.start);
         previewing = true;
         replaceRange(done.start, done.end, done.text, done.entries);
-        const u = bufferText(), at = (p, last) => previewedAt(u, p, replaced, done.spans, last);
+        const u = bufferText(), at = (p, last) => previewedAt(u, p, done.cuts, done.spans, last);
         setCursor(clampNormal(u, at(cursor, false)));
         if (visualShown) {
             const v = lastVisual, forward = v.anchor <= v.cursor;
@@ -10073,7 +10115,7 @@ QtObject {
         }
         case "}":
         case "{": {
-            const q = Txt.paragraphs(t, p, count, m.name === "}");
+            const q = Txt.paragraphs(t, p, count, m.name === "}", textStarts(t));
             return q < 0 ? null : { pos: q, type: "exclusive" };
         }
         case "n":

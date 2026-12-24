@@ -384,12 +384,6 @@ FocusScope {
         return out;
     }
 
-    // What replaces m, one of scan's: its replacement, with a prefix
-    // (see Prefixes in Vim.qml) on each line it starts that has none.
-    function newText(m) {
-        return vim.prefixLines(m.start, m.end, replacementFor(m.match), []).text;
-    }
-
     // Replaces the match at the cursor and moves to the next one. When the
     // cursor isn't at a match, only moves to the next one, as in VS Code.
     function replaceOne() {
@@ -403,16 +397,17 @@ FocusScope {
                 next();
                 return;
             }
-            const m = matches[current], start = m.start, end = m.end, text = newText(m);
+            const r = vim.substituted(vim.bufferText(), [matches[current]], m => replacementFor(m.match));
+            const start = r.spans[0].start, text = r.text;
             moving = true;
             vim.jumpTo(start);
-            vim.externalEdit(() => vim.replaceRange(start, end, text));
+            vim.externalEdit(() => vim.replaceRange(r.start, r.end, text, r.entries));
             moving = false;
             currentStart = -1;
             find();
             // The next match after the replacement (after an empty match
             // that stayed empty, after where it was).
-            const after = start + text.length + (text === "" && end === start ? 1 : 0);
+            const after = start + text.length + (text === "" && r.end === r.start ? 1 : 0);
             if (matches.length) {
                 const i = matches.findIndex(m => m.start >= after);
                 moveTo(i < 0 ? 0 : i);

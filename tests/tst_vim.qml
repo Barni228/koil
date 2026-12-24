@@ -7505,6 +7505,37 @@ TestCase {
         compare(render(), "   \n<C:h2>  xxx");
     }
 
+    // What takes a line break away, but no whole line, takes the next
+    // line's prefix with it, so no icon is left in a name. A name taken
+    // whole goes with its own prefix, and the next entry stays.
+    function test_prefixGoesWithLineBreak() {
+        for (const [ks, result] of [
+            ["lv$d", "<M:h1>  otwo|<M:h3>  three"],
+            ["v$d", "<C:h2>  two|<M:h3>  three"],
+            ["v$cz<Esc>", "<M:h1>  ztwo|<M:h3>  three"],
+            ["yiwv$p", "<M:h1>  onetwo|<M:h3>  three"],
+            ["yyv$p", "<M:h1>  |<M:h1>  one|<C:h2>  two|<M:h3>  three"],
+            [":1s/\\n//<CR>", "<M:h1>  onetwo|<M:h3>  three"],
+            [":%s/\\n/,/<CR>", "<M:h1>  one,two,three"],
+            [":%s/\\n/,/c<CR>yy", "<M:h1>  one,two,three"],
+            [":%s/two\\n//<CR>", "<M:h1>  one|<M:h3>  three"],
+            [":%s/one\\n|two\\n//<CR>", "<M:h3>  three"],
+            [":%s/e\\n|two\\n//<CR>", "<M:h1>  onthree"],
+            [":%s/\\n/\\r/<CR>", "<M:h1>  one|<C:h2>  two|<M:h3>  three"],
+            ["mjmJ", "<M:h1>  one two|<M:h3>  three"]
+        ]) {
+            loadListing("M  one\nC  two\nM  three");
+            keys(ks);
+            compare(render(), result.split("|").join("\n"), ks);
+        }
+        // At every cursor.
+        loadListing("M  one\nC  two\nM  three");
+        vim.toggleCursor(vim.cursor + 1);
+        vim.toggleCursor(editor.text.indexOf("three"));
+        keys("v$d");
+        compare(render(), "<C:h2>  two\n<M:h3>  ");
+    }
+
     // Pasted lines get a prefix if they have none, and text with an
     // entry's icon (its ID) pastes as lines.
     function test_prefixPaste() {

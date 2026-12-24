@@ -640,10 +640,11 @@ function bracketPair(t, p, before, from, to) {
 // Where } (or {, not `forward`) goes from p, `count` times: to the blank
 // line after the paragraph (before it), or for the last of them, to the
 // text's end (its start) if there's none. -1 if it's there before that, as
-// vim's fail.
-function paragraphs(t, p, count, forward) {
+// vim's fail. `startOf` as textObject's.
+function paragraphs(t, p, count, forward, startOf) {
+    const empty = ls => isEmptyLine(t, startOf ? startOf(ls) : ls);
     for (let i = 1; ; i++) {
-        const q = forward ? nextParagraph(t, p) : prevParagraph(t, p);
+        const q = forward ? nextParagraph(t, p, empty) : prevParagraph(t, p, empty);
         if (q < 0)
             return i < count ? -1 : forward ? t.length : 0;
         if (i === count)
@@ -652,31 +653,32 @@ function paragraphs(t, p, count, forward) {
     }
 }
 
-// The next blank line after p's paragraph, or -1.
-function nextParagraph(t, p) {
+// The next blank line after p's paragraph, or -1, where `empty(ls)` says
+// whether the line that starts at ls is.
+function nextParagraph(t, p, empty) {
     const n = t.length;
     let q = lineStart(t, p);
-    while (q < n && isEmptyLine(t, q))
-        q++;
+    while (q < n && empty(q))
+        q = lineEnd(t, q) + 1;
     while (q < n) {
         const le = lineEnd(t, q);
         if (le >= n)
             return -1;
         q = le + 1;
-        if (isEmptyLine(t, q))
+        if (empty(q))
             return q;
     }
     return -1;
 }
 
 // The one before it, or -1.
-function prevParagraph(t, p) {
+function prevParagraph(t, p, empty) {
     let q = lineStart(t, p);
-    while (q > 0 && isEmptyLine(t, q))
+    while (q > 0 && empty(q))
         q = lineStart(t, q - 1);
     while (q > 0) {
         q = lineStart(t, q - 1);
-        if (isEmptyLine(t, q))
+        if (empty(q))
             return q;
     }
     return -1;
@@ -703,7 +705,7 @@ function textObject(t, p, obj, count, startOf, from, lines) {
     case "W":
         return wordObject(t, p, obj.around, obj.ch === "W", count, from, startOf || (ls => ls));
     case "p":
-        return paragraphObject(t, p, obj.around, count, more ? from : undefined, lines);
+        return paragraphObject(t, p, obj.around, count, more ? from : undefined, lines, startOf);
     case "\"":
     case "'":
     case "`": {
@@ -1121,7 +1123,7 @@ function eachTagPair(t, fn) {
 // (or, from a blank line, those before it; or with none after the last
 // one, those before the first). `from`, on another line, goes on with more
 // of them, as many characters as were selected.
-function paragraphObject(t, p, around, count, from, lines) {
+function paragraphObject(t, p, around, count, from, lines, startOf) {
     const n = t.length;
     // By the lines' starts: the next one (-1 for none), and the one before.
     const next = ls => {
@@ -1130,6 +1132,8 @@ function paragraphObject(t, p, around, count, from, lines) {
     };
     const prev = ls => ls > 0 ? lineStart(t, ls - 1) : -1;
     const blank = ls => {
+        if (startOf)
+            ls = startOf(ls);
         while (ls < n && isBlank(t[ls]))
             ls++;
         return isEmptyLine(t, ls);
