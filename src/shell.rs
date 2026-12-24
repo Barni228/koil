@@ -443,27 +443,50 @@ impl Running {
             }
             None => return,
         };
-        signal(pid, false);
+        signal(pid, Signal::Interrupt);
         let running = self.clone();
         thread::spawn(move || {
             thread::sleep(KILL_AFTER);
             if running.lock().as_ref().is_some_and(|p| p.pid == pid) {
-                signal(pid, true);
+                signal(pid, Signal::Kill);
             }
         });
     }
+
+    /// `stop`, as the window closes: it's told so too, as when a terminal
+    /// closes. Koil may be gone before it's killed, and one that ignores
+    /// Ctrl-C (as a shell has what `&` starts do) went on without it.
+    pub fn hang_up(&self) {
+        self.stop();
+        if let Some(process) = self.lock().as_ref() {
+            signal(process.pid, Signal::HangUp);
+        }
+    }
+}
+
+/// What `signal` sends.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Signal {
+    /// Ctrl-C's.
+    Interrupt,
+    /// A terminal's that closes.
+    HangUp,
+    Kill,
 }
 
 /// Sends the command `pid` and what it started (its process group, see
-/// `command`) Ctrl-C's signal, or with `kill`, kills them. On Windows,
-/// kills its process tree either way.
-fn signal(pid: u32, kill: bool) {
+/// `command`) `signal`. On Windows, kills its process tree, once.
+fn signal(pid: u32, signal: Signal) {
     #[cfg(unix)]
     {
         let Ok(group) = libc::pid_t::try_from(pid) else {
             return;
         };
-        let signal = if kill { libc::SIGKILL } else { libc::SIGINT };
+        let signal = match signal {
+            Signal::Interrupt => libc::SIGINT,
+            Signal::HangUp => libc::SIGHUP,
+            Signal::Kill => libc::SIGKILL,
+        };
         // SAFETY: kill only sends a signal; a group that's gone is an error
         // it returns, which doesn't matter here.
         unsafe { libc::kill(-group, signal) };
@@ -471,7 +494,9 @@ fn signal(pid: u32, kill: bool) {
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
-        let _ = kill;
+        if signal == Signal::HangUp {
+            return;
+        }
         let _ = Command::new("taskkill")
             .args(["/T", "/F", "/PID", &pid.to_string()])
             .creation_flags(CREATE_NO_WINDOW)
@@ -692,7 +717,7 @@ impl Started {
         let pid = self.child.id();
         let read = AssertUnwindSafe(|| self.read_to_end(running, tell));
         catch_unwind(read).unwrap_or_else(|_| {
-            signal(pid, true);
+            signal(pid, Signal::Kill);
             running.end();
             Ran {
                 error: "Koil can't read what it writes (a bug in Koil)".to_string(),
@@ -1974,7 +1999,7 @@ fn read_environment(
             Ok((_, Some(chunk))) => bytes.extend(chunk),
             Ok((_, None)) | Err(RecvTimeoutError::Disconnected) => break None,
             Err(RecvTimeoutError::Timeout) => {
-                signal(child.id(), true);
+                signal(child.id(), Signal::Kill);
                 break None;
             }
         }

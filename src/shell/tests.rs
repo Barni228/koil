@@ -750,6 +750,35 @@ mod running {
     }
 
     #[test]
+    fn test_hang_up() {
+        // Koil quits: one that ignores Ctrl-C ends too, with no one left to
+        // kill it
+        let temp = tempfile::tempdir().unwrap();
+        let request = Request {
+            shell: "/bin/sh".into(),
+            command: "trap '' INT; sleep 100; sleep 100".into(),
+            cwd: temp.path().into(),
+            ..Request::default()
+        };
+        let running = Running::default();
+        let (_, started) = start(&request, &running).unwrap();
+        let pid = started.child.id();
+        // Once it's past its `trap`.
+        thread::sleep(Duration::from_millis(300));
+        signal(pid, Signal::Interrupt);
+        thread::sleep(Duration::from_millis(300));
+        let at = Instant::now();
+        signal(pid, Signal::HangUp);
+        assert_eq!(started.finish(&running, |_| {}).code, None);
+        assert!(at.elapsed() < Duration::from_secs(50));
+        // and what's closed is stopped, as by Esc
+        let (_, started) = start(&request, &running).unwrap();
+        running.hang_up();
+        assert!(started.finish(&running, |_| {}).stopped);
+        running.hang_up();
+    }
+
+    #[test]
     fn test_panic() {
         // Koil hears that the command is done, and can run another
         let temp = tempfile::tempdir().unwrap();

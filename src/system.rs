@@ -616,7 +616,7 @@ pub struct SystemRust {
 /// A command still running as Koil quits ends with it.
 impl Drop for SystemRust {
     fn drop(&mut self) {
-        self.running.stop();
+        self.running.hang_up();
     }
 }
 

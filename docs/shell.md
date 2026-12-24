@@ -191,7 +191,9 @@
   the box has them. A failure
   ("shell returned 1") is an error, which stops a macro. What it starts
   with `&` keeps its output open, which is read only `AFTER_EXIT` longer.
-  Koil quitting stops it (`SystemRust`'s `Drop`). The Settings window's
+  Koil quitting stops it, or its window closing (`SystemRust`'s `Drop`,
+  `Running::hang_up`), with a terminal's SIGHUP too, as Koil may be gone
+  by the time it would kill one that ignores SIGINT. The Settings window's
   list is `shell::shells`: `/etc/shells`, or cmd.exe, both PowerShells and
   Git Bash where it installs or by git on the PATH. Windows' kinds were
   tried with cmd.exe, Windows PowerShell and Git Bash: `%` quoted as each
