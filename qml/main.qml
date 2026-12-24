@@ -1259,6 +1259,7 @@ ApplicationWindow {
     // there already: then it keeps its undo history.
     function showPath(path) {
         pathProblems = [];
+        findRefused = "";
         dropFound();
         const dir = finds ? finds.dir : "", text = finds ? finds.words : path;
         if (findIn === dir && pathView.textArea.text === text)
@@ -1485,16 +1486,18 @@ ApplicationWindow {
         if (findKey(dir, words) !== findRequest)
             return;
         stopFinding();
-        const r = JSON.parse(json);
-        pathProblems = r.message ? [{ line: 0, column: 0, severity: "error", message: r.message }] : [];
+        const r = JSON.parse(json), refused = findRefused === findKey(dir, words);
+        if (!refused)
+            pathProblems = r.message ? [{ line: 0, column: 0, severity: "error", message: r.message }] : [];
         foundView.iconColors = Object.assign({}, foundView.iconColors, r.colors);
         foundView.setText(r.text);
         // found again (see findAgain), where it was scrolled to
         if (found?.words !== words)
             foundView.flickable.contentY = 0;
-        vim.showMessage(r.message || (r.count ? r.count.toLocaleString(Qt.locale(), "f", 0) + " found" : r.nothing));
+        if (!refused)
+            vim.showMessage(r.message || (r.count ? r.count.toLocaleString(Qt.locale(), "f", 0) + " found" : r.nothing));
         // As it's shown, without the marks of the keys it names.
-        found = { count: r.count, words: words, said: vim.message };
+        found = { count: r.count, words: words, said: refused ? "" : vim.message };
     }
 
     // What an Editor that shows what `words` found highlights of them (see
@@ -1586,8 +1589,10 @@ ApplicationWindow {
         if (!r.ok) {
             if (r.problems.length)
                 problems = r.problems;
-            if (r.pathProblems.length)
+            if (r.pathProblems.length) {
                 pathProblems = r.pathProblems;
+                findRefused = targetKey(t);
+            }
             if (!toHold || !unreadable(r))
                 vim.showError(r.message);
         } else if (!r.moved) {
@@ -5629,6 +5634,7 @@ ApplicationWindow {
             onKeyReleased: root.keyReleased()
             onEdited: {
                 root.pathProblems = [];
+                root.findRefused = "";
                 root.updatePathSyntax();
                 if (root.findIn)
                     Qt.callLater(root.previewFind);

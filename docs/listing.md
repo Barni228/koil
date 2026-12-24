@@ -239,7 +239,9 @@
     and going as a dir's size being counted does (`findTimer`,
     `sayFinding`, `dotsTimer`), until something else is said. They aren't
     limited to 10,000, as the first letters find more, but opening them
-    is, as a pattern is.
+    is, as a pattern is. Why Enter couldn't list them stays said until
+    they're edited (`findRefused`), though what they find may only come
+    then, or be found again, which said "200,000 found" over it.
   - **Highlights**: what the words are in each name in view is underlined,
     in a color of its own (`theme.matchMark`), as a list's search shows
     what it matched (`Editor.markFound`, its `foundMarks` layer: the text
