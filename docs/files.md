@@ -576,6 +576,9 @@
       14 s for all of them), or unpacked the zip in it again. So an
       `Archive` has its entries by name, and finds one without going
       through them all.
+    - A file is modified when its zip says it was (`modified`: in
+      seconds, or else in the local time), as `unzip` and Finder leave it,
+      which the copy koil makes of it keeps as any copy does.
     - Each is unpacked once (`Pasted::known`, by its hidden text), also
       pasted twice or read again after `u`, unless the zip changed since
       (its `Stamp`); one whose zip is gone is as it was. They stay until

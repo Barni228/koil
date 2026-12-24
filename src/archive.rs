@@ -11,10 +11,13 @@ use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use chrono::{NaiveDate, TimeDelta};
 use koil_core::with_slashes;
 use serde::Serialize;
-use zip::ZipArchive;
+use zip::read::ZipFile;
+use zip::{ExtraField, ZipArchive};
 
 use crate::document::Stamp;
 use crate::link;
@@ -212,13 +215,14 @@ impl Archive {
 
     /// Unpacks the file that's the `i`th of `entries` to `to`, where there
     /// must be none (a zip can have two whose names are one here, as `a`
-    /// and `A` on Windows), as it can be run or not, until `stop`; or why
-    /// it can't be.
+    /// and `A` on Windows), as it can be run or not, and modified when it
+    /// was, until `stop`; or why it can't be.
     fn write(&mut self, i: usize, to: &Path, stop: &AtomicBool) -> Result<(), String> {
         let Entry { index, size, .. } = self.entries[i];
         let file = (self.zip.by_index(index)).map_err(|why| listing::describe(&why))?;
         #[cfg(unix)]
         let mode = file.unix_mode();
+        let modified = modified(&file);
         let mut out = File::create_new(to).map_err(|why| match why.kind() {
             io::ErrorKind::AlreadyExists => "its zip has another of that name".to_string(),
             _ => why.to_string(),
@@ -241,8 +245,35 @@ impl Archive {
             permissions.set_mode(permissions.mode() | (readable >> 2));
             fs::set_permissions(to, permissions).map_err(|why| why.to_string())?;
         }
+        // Not worth failing for.
+        let _ = modified.map(|time| out.set_modified(time));
         Ok(())
     }
+}
+
+/// When a file in a zip was modified, if it says so: in seconds, as most
+/// programs write it, or else in the local time of who made it, as is this
+/// computer's.
+fn modified<R: Read>(file: &ZipFile<R>) -> Option<SystemTime> {
+    let exact = file.extra_data_fields().find_map(|field| match field {
+        ExtraField::ExtendedTimestamp(times) => times.mod_time(),
+        _ => None,
+    });
+    if let Some(seconds) = exact {
+        return UNIX_EPOCH.checked_add(Duration::from_secs(seconds.into()));
+    }
+    // 1980's first second is none.
+    let time = (file.last_modified()).filter(|time| *time != zip::DateTime::default())?;
+    let day = NaiveDate::from_ymd_opt(time.year().into(), time.month().into(), time.day().into())?;
+    let local = day.and_hms_opt(
+        time.hour().into(),
+        time.minute().into(),
+        time.second().into(),
+    )?;
+    // As if it was UTC, then by how far from it this computer is then.
+    let utc = |offset: i32| SystemTime::from(local.and_utc() - TimeDelta::seconds(offset.into()));
+    let offset = |time| listing::local_time(time).offset().local_minus_utc();
+    Some(utc(offset(utc(offset(utc(0))))))
 }
 
 /// `file`, which can't be read any more once `stop` is set.
@@ -346,9 +377,13 @@ impl Zips {
             // Past a file in it: that's a zip in the zip.
             let inner = (ends.map(|end| &rest[..end]))
                 .find(|file| archive.has_file(file) && !archive.has_dir(&format!("{file}/")));
-            let Some(inner) = inner.filter(|_| depth <= DEEPEST) else {
+            let Some(inner) = inner else {
                 break;
             };
+            if depth > DEEPEST {
+                let why = format!("Koil goes no deeper than {DEEPEST} zips in each other");
+                return Err(cannot(inner, why));
+            }
             let bytes = archive.read(inner).map_err(|why| cannot(inner, why))?;
             let zip = at[..zip.len() + inner.len() + 1].to_string();
             let archive =

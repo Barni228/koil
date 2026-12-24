@@ -142,6 +142,17 @@ fn zips_in_zips() {
     );
     // By what it has, not its name.
     assert_eq!(view_of(files, "text.zip").unwrap().0.text, "hi");
+    // As deep as Koil goes: 8 in the one on disk.
+    let deeper = |zips| (0..zips).fold(b"deep".to_vec(), |inner, _| zip_of(&[("a", &inner)]));
+    let (at, into) = ("a/".repeat(8), |zip: &[u8], at: &str| {
+        view_of(&[("a", zip)], at)
+    });
+    assert_eq!(
+        into(&deeper(8), &(at.clone() + "a")).unwrap().0.text,
+        "deep"
+    );
+    let why = "Can't open `a`: Koil goes no deeper than 8 zips in each other";
+    assert_eq!(into(&deeper(9), &(at + "a")).unwrap_err(), why);
 }
 
 #[test]
@@ -335,6 +346,44 @@ fn unpacked_whole() {
     assert!(unpack(&["a", "../b"], false).is_err());
     assert!(!into.exists());
     assert_eq!(unpack(&["a"], false), Ok(vec![into.join("a")]));
+}
+
+/// What's unpacked was modified when the zip says, in seconds or in the
+/// local time.
+#[test]
+fn modified_when() {
+    let temp = tempfile::tempdir().unwrap();
+    let zip_path = temp.path().join("a.zip");
+    let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
+    let options = zip::write::SimpleFileOptions::default();
+    let local = |month| zip::DateTime::from_date_and_time(2001, month, 3, 4, 5, 6).unwrap();
+    for (name, month) in [("winter", 1), ("summer", 7)] {
+        let options = options.last_modified_time(local(month));
+        zip.start_file(name, options).unwrap();
+    }
+    let none = options.last_modified_time(zip::DateTime::default());
+    zip.start_file("none", none).unwrap();
+    let mut exact = zip::write::FullFileOptions::default().last_modified_time(local(1));
+    let seconds = [&[1u8][..], &1_000_000_007u32.to_le_bytes()].concat();
+    exact.add_extra_field(0x5455, &seconds[..], false).unwrap();
+    zip.start_file("exact", exact).unwrap();
+    fs::write(&zip_path, zip.finish().unwrap().into_inner()).unwrap();
+
+    let into = temp.path().join("into");
+    let places = ["winter", "summer", "none", "exact"].map(String::from);
+    let stop = AtomicBool::new(false);
+    let paths = unpack(&zip_path, &places, &into, &stop).unwrap();
+    let times: Vec<SystemTime> = (paths.iter())
+        .map(|path| fs::metadata(path).unwrap().modified().unwrap())
+        .collect();
+    let shown = |i: usize| {
+        let time = listing::local_time(times[i]);
+        time.format("%Y-%m-%d %H:%M:%S").to_string()
+    };
+    assert_eq!(shown(0), "2001-01-03 04:05:06");
+    assert_eq!(shown(1), "2001-07-03 04:05:06");
+    assert!(times[2].elapsed().unwrap() < Duration::from_secs(60));
+    assert_eq!(times[3], UNIX_EPOCH + Duration::from_secs(1_000_000_007));
 }
 
 #[test]
