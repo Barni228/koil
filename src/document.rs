@@ -1,4 +1,4 @@
-use std::io;
+use std::io::{self, Read};
 use std::path::{Component, Path, PathBuf};
 use std::pin::Pin;
 use std::time::SystemTime;
@@ -996,10 +996,27 @@ unsafe fn as_document<'a>(object: *mut cxx_qt::QObject) -> Option<Pin<&'a mut qo
     unsafe { Pin::new_unchecked(&mut *object) }.downcast_pin::<qobject::Document>()
 }
 
+/// The biggest file Koil opens: Qt's positions in a text are ints.
+const BIGGEST: u64 = i32::MAX as u64;
+
 /// The text of the file `path` and how it's stored, or why it can't be
 /// read.
 fn read(path: &str) -> Result<(String, Stored), String> {
-    let bytes = std::fs::read(path).map_err(|err| cannot("open", path, &err))?;
+    let read = || {
+        let mut file = stored::open(Path::new(path))?;
+        let size = file.metadata()?.len();
+        if size > BIGGEST {
+            let (size, most) = (listing::show_size(size), listing::show_size(BIGGEST));
+            let why = format!("it's {size}, and Koil opens up to {most}");
+            return Err(io::Error::other(why));
+        }
+        // Room for all of it at once, as `fs::read` makes.
+        let mut bytes = Vec::new();
+        bytes.try_reserve_exact(size as usize)?;
+        file.read_to_end(&mut bytes)?;
+        Ok(bytes)
+    };
+    let bytes = read().map_err(|err| cannot("open", path, &err))?;
     stored::decode(bytes).map_err(|why| cannot("open", path, &io::Error::other(why)))
 }
 
@@ -1098,6 +1115,29 @@ mod tests {
         );
         std::fs::write(path, "text").unwrap();
         assert_eq!(read(path), Ok(("text".to_string(), Stored::default())));
+        // Too big for Qt, which it isn't read to know.
+        let file = std::fs::File::options().write(true).open(path).unwrap();
+        file.set_len(3_000_000_000).unwrap();
+        assert_eq!(
+            read(path),
+            Err("Can't open `photo.jpg`: it's 3.0 GB, and Koil opens up to 2.1 GB".to_string())
+        );
+    }
+
+    /// A pipe would keep its reader waiting for good.
+    #[cfg(unix)]
+    #[test]
+    fn test_pipe() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("pipe");
+        let made = std::process::Command::new("mkfifo").arg(&path).status();
+        assert!(made.unwrap().success());
+        let path = path.to_str().unwrap();
+        let why = "it's a pipe or a device, not a file";
+        assert_eq!(read(path), Err(format!("Can't open `pipe`: {why}")));
+        assert!(!archive::is_zip_file(Path::new(path)));
+        let error = archive::view(Path::new(path), "", true).unwrap_err();
+        assert_eq!(error, format!("Can't open `pipe`: {why}"));
     }
 
     /// A text's own BOM isn't Qt's to drop.

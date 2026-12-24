@@ -51,7 +51,7 @@ pub fn is_zip(name: &str, bytes: &[u8]) -> bool {
 /// Whether the file at `path` is a zip (see [`is_zip`]), by how it starts.
 pub fn is_zip_file(path: &Path) -> bool {
     let mut start = Vec::new();
-    let read = File::open(path).and_then(|file| file.take(4).read_to_end(&mut start));
+    let read = stored::open(path).and_then(|file| file.take(4).read_to_end(&mut start));
     let name = path.file_name().unwrap_or_default().to_string_lossy();
     read.is_ok() && is_zip(&name, &start)
 }
@@ -92,7 +92,7 @@ struct Entry {
 impl Archive {
     /// The zip at `path`, or why it can't be read.
     pub fn open(path: &Path) -> Result<Archive, String> {
-        let file = File::open(path).map_err(|why| why.to_string())?;
+        let file = stored::open(path).map_err(|why| why.to_string())?;
         Archive::of(Box::new(BufReader::new(file)))
     }
 

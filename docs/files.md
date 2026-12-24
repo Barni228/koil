@@ -70,7 +70,11 @@
   back as it was, BOM and all (`Document`'s `stored`; Save As too), and
   with its line ends (see Line ends).
   Other encodings aren't opened: without a BOM they can't be told apart,
-  and a Latin-1 fallback (vim's) would open a picture as text. A file that
+  and a Latin-1 fallback (vim's) would open a picture as text. Nor is a
+  pipe or a device (`stored::open`), which was read on the GUI thread and
+  kept Koil waiting for good, or read without an end, nor a file too big
+  for Qt, whose positions are ints (`BIGGEST`); and a pipe isn't written
+  to (save.rs). A file that
   can't be read (one that isn't text, like a picture) isn't opened, and
   the status line says why,
   as for a save that fails (no `MessageDialog`, whose macOS style can't

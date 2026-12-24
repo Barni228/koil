@@ -11,8 +11,15 @@ mod tests;
 
 /// Writes `bytes` to the file at `path` (or that it links to), as
 /// `fs::write` does, but if that fails, the file is as it was, or not there
-/// if it wasn't.
+/// if it wasn't. Not to a pipe, which would keep Koil waiting for a reader.
 pub fn write(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::FileTypeExt;
+        if fs::metadata(path).is_ok_and(|meta| meta.file_type().is_fifo()) {
+            return Err(io::Error::other("it's a pipe, not a file"));
+        }
+    }
     write_with(path, |file| file.write_all(bytes))
 }
 

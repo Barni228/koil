@@ -172,3 +172,15 @@ fn test_leftovers() {
     write(&file, b"new").unwrap();
     assert_eq!(vec![".koil-999999999-1", "notes.txt"], names(temp.path()));
 }
+
+/// Writing to a pipe would wait for a reader for good.
+#[cfg(unix)]
+#[test]
+fn test_pipe() {
+    let temp = tempfile::tempdir().unwrap();
+    let pipe = temp.path().join("pipe");
+    let made = std::process::Command::new("mkfifo").arg(&pipe).status();
+    assert!(made.unwrap().success());
+    let error = write(&pipe, b"new").unwrap_err();
+    assert_eq!("it's a pipe, not a file", error.to_string());
+}

@@ -3,6 +3,9 @@
 //! (see Files in docs/files.md). Without Qt.
 
 use std::borrow::Cow;
+use std::fs::{self, File};
+use std::io;
+use std::path::Path;
 
 #[cfg(test)]
 mod tests;
@@ -102,6 +105,16 @@ impl Encoding {
             Encoding::Utf16Le => Some(u16::from_le_bytes),
             Encoding::Utf16Be => Some(u16::from_be_bytes),
         }
+    }
+}
+
+/// Opens the file at `path` to read it, but not a pipe, which would keep
+/// its reader waiting for good, nor a device, which can have no end.
+pub fn open(path: &Path) -> io::Result<File> {
+    let kind = fs::metadata(path)?.file_type();
+    match kind.is_file() || kind.is_dir() {
+        true => File::open(path),
+        false => Err(io::Error::other("it's a pipe or a device, not a file")),
     }
 }
 
