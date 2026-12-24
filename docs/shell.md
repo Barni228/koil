@@ -121,8 +121,14 @@
   Koil's (see Terminal below), or else through one pipe (`io::pipe`), in
   order, shown as a terminal would show them (`shell::Screen`, see
   Terminal), its last `SHOWN_LINES`
-  (1000, as a terminal keeps the last;
-  `Ran::cut` is how many came before, which the box says over them): a
+  (1000, as a terminal keeps the last, or fewer if they're long,
+  `SHOWN_BYTES`;
+  `Ran::cut` is how many came before, which the box says over them), each
+  up to `SHOWN_COLUMNS` (2000 characters: it ends with how many more it
+  has, dim, `Row::past`; `"!` and `:_!` have all of it). Laying them out
+  is what takes long: `grep` over minified files, with lines of 60,000,
+  froze Koil for 5 s each time it was told more, Esc too, when a line
+  could have 65,536, and now for 0.4 s. A
   line that fits goes in the status line (`StatusLine.fits`), more in
   the output box (`help.showText`, see Output box, where `/` searches it,
   and Enter closes it, as vim's "Press ENTER"). A `Screen` is given what's

@@ -221,10 +221,24 @@ fn test_screen() {
         text.lines().last(),
         Some((SHOWN_LINES + 5).to_string().as_str())
     );
-    // a line's end past SHOWN_COLUMNS is left out
+    // a line's end past SHOWN_COLUMNS is left out, and counted
     let mut screen = Screen::default();
-    screen.write("x".repeat(SHOWN_COLUMNS + 9).as_bytes());
-    assert_eq!(screen.text().len(), SHOWN_COLUMNS);
+    let start = "x".repeat(SHOWN_COLUMNS);
+    screen.write(format!("{start}yyyyyyyyy\nz").as_bytes());
+    let line = format!("{start} … 9 more characters");
+    assert_eq!(screen.text(), format!("{line}\nz"));
+    let dim = span(SHOWN_COLUMNS, 20, style("2"));
+    assert_eq!(colors_of(&screen.shown()), [vec![dim], vec![]]);
+    // while it stays: erased from the cursor on, and written shorter
+    screen.write(b"\x1b[A\ry");
+    assert!(screen.text().ends_with("x … 9 more characters\nz"));
+    screen.write(format!("\r{start}y\x1b[K").as_bytes());
+    assert!(screen.text().ends_with("x … 1 more character\nz"));
+    screen.write(b"\rhi\x1b[K");
+    assert_eq!(screen.text(), "hi\nz");
+    // but all of it is kept where it isn't shown
+    let long = format!("{start}yyyyyyyyy");
+    assert_eq!(as_shown(long.clone().into_bytes(), false), long);
     // UTF-16 after its BOM, which can come a byte at a time, and what
     // isn't text
     let mut screen = Screen::default();

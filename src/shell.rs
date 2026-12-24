@@ -26,10 +26,15 @@ use crate::{listing, stored};
 
 /// How much of a command's output (stdout and stderr together) is kept to
 /// show, its last lines: how many of them, of how many bytes together, and
-/// how long a line may be, in characters (see `Screen::last`).
+/// how long a line may be, in characters, after which it says how many more
+/// it has (see `Screen::last`). Laying them out takes Qt long by how much
+/// text they have: with 2.5 MB of it, of lines of 60,000 characters (as
+/// `grep` finds in minified files), Koil was frozen for 5 s each time it
+/// was told more. This much takes 0.4 s, and lines of 160 on average, as
+/// long as any that's read, are all shown.
 const SHOWN_LINES: usize = 1000;
-const SHOWN_BYTES: usize = 1 << 20;
-const SHOWN_COLUMNS: usize = 1 << 16;
+const SHOWN_BYTES: usize = 160_000;
+const SHOWN_COLUMNS: usize = 2000;
 /// How many rows and columns a terminal has, as most do, when the room
 /// for a command's output isn't known (the scratchpad's, a test's): what
 /// the cursor can go back up to of what it wrote, and how far to the right
@@ -1292,9 +1297,10 @@ struct Line {
 }
 
 impl Line {
-    /// `cells`, each a character in its style, without the blanks at the
-    /// end that don't show.
-    fn new(cells: &[(char, Style)]) -> Line {
+    /// `row`, without the blanks at the end that don't show, and with how
+    /// much of it is left out, if any is.
+    fn new(row: &Row) -> Line {
+        let cells = &row.cells;
         let end = cells
             .iter()
             .rposition(|&(c, style)| !c.is_whitespace() || style.shows_blank())
@@ -1318,12 +1324,44 @@ impl Line {
             line.text.push(c);
             at += length;
         }
+        if row.past > 0 {
+            let more = match row.past {
+                1 => " … 1 more character".to_string(),
+                n => format!(" … {n} more characters"),
+            };
+            line.spans.push(Span {
+                start: at,
+                length: listing::utf16_len(&more),
+                style: Style {
+                    look: DIM,
+                    ..Style::default()
+                },
+            });
+            line.text.push_str(&more);
+        }
         line
     }
 
-    /// About how many bytes it takes.
+    /// How long Qt takes to lay it out, in bytes of text: a span takes
+    /// about as long as 10.
     fn size(&self) -> usize {
-        self.text.len() + self.spans.len() * size_of::<Span>()
+        self.text.len() + self.spans.len() * 10
+    }
+}
+
+/// A row of a `Screen`: its characters, each in its style, up to the
+/// screen's `width`, and how many it has past that, which are left out.
+#[derive(Debug, Default, Clone)]
+struct Row {
+    cells: Vec<(char, Style)>,
+    past: usize,
+}
+
+impl Row {
+    /// Takes what's from `column` on, on a screen of `width`.
+    fn truncate(&mut self, column: usize, width: usize) {
+        self.cells.truncate(column);
+        self.past = self.past.min(column.saturating_sub(width));
     }
 }
 
@@ -1359,7 +1397,7 @@ struct Screen {
     /// How many lines are kept at most, the last ones, besides the one the
     /// cursor is on, and bytes of those that went past the top (but the
     /// screen's always), and how long a line may be, in characters: what's
-    /// written past that is left out.
+    /// written past that is only counted (see `Row::past`).
     keep: usize,
     room: usize,
     width: usize,
@@ -1380,9 +1418,9 @@ struct Screen {
     lines: VecDeque<Line>,
     bytes: usize,
     ended: usize,
-    /// The screen's rows, as many as were gone to (one at least), each
-    /// character in its style, and where the cursor is on them.
-    rows: VecDeque<Vec<(char, Style)>>,
+    /// The screen's rows, as many as were gone to (one at least), and where
+    /// the cursor is on them.
+    rows: VecDeque<Row>,
     row: usize,
     column: usize,
     /// Where `\e7` (or `\e[s`) put the cursor, its row counted from the
@@ -1426,7 +1464,7 @@ impl Screen {
             lines: VecDeque::new(),
             bytes: 0,
             ended: 0,
-            rows: VecDeque::from([Vec::new()]),
+            rows: VecDeque::from([Row::default()]),
             row: 0,
             column: 0,
             saved: (0, 0, Style::default()),
@@ -1596,7 +1634,7 @@ impl Screen {
             // Erases, deletes or inserts characters where the cursor is.
             'X' | 'P' | '@' => {
                 let column = self.column;
-                let row = &mut self.rows[self.row];
+                let Row { cells: row, past } = &mut self.rows[self.row];
                 let to = column.saturating_add(n).min(row.len());
                 if column < row.len() {
                     match end {
@@ -1605,6 +1643,7 @@ impl Screen {
                         _ => {
                             let blanks = std::iter::repeat_n(BLANK, n.min(self.columns));
                             row.splice(column..column, blanks);
+                            *past += row.len().saturating_sub(self.width);
                             row.truncate(self.width);
                         }
                     }
@@ -1619,10 +1658,12 @@ impl Screen {
     /// Writes `c` in `style` over what's there, as a terminal does, with
     /// blanks before it if the cursor is past the line's end.
     fn put(&mut self, c: char, style: Style) {
+        let Row { cells: row, past } = &mut self.rows[self.row];
         if self.column >= self.width {
+            self.column += 1;
+            *past = (*past).max(self.column - self.width);
             return;
         }
-        let row = &mut self.rows[self.row];
         if self.column < row.len() {
             row[self.column] = (c, style);
         } else {
@@ -1639,12 +1680,12 @@ impl Screen {
             self.row += 1;
             return;
         }
-        self.rows.push_back(Vec::new());
+        self.rows.push_back(Row::default());
         self.row += 1;
         if self.rows.len() > self.height {
-            let cells = self.rows.pop_front().unwrap_or_default();
+            let row = self.rows.pop_front().unwrap_or_default();
             self.row -= 1;
-            let line = Line::new(&cells);
+            let line = Line::new(&row);
             self.bytes += line.size();
             self.lines.push_back(line);
             self.ended += 1;
@@ -1668,7 +1709,7 @@ impl Screen {
     fn go_to_row(&mut self, row: usize) {
         let row = row.min(self.height - 1);
         while self.rows.len() <= row {
-            self.rows.push_back(Vec::new());
+            self.rows.push_back(Row::default());
         }
         self.row = row;
     }
@@ -1691,12 +1732,12 @@ impl Screen {
     fn erase_line(&mut self, part: usize) {
         let row = &mut self.rows[self.row];
         match part {
-            0 => row.truncate(self.column),
+            0 => row.truncate(self.column, self.width),
             1 => {
-                let to = self.column.saturating_add(1).min(row.len());
-                row[..to].fill(BLANK);
+                let to = self.column.saturating_add(1).min(row.cells.len());
+                row.cells[..to].fill(BLANK);
             }
-            2 => row.clear(),
+            2 => *row = Row::default(),
             _ => {}
         }
     }
@@ -1711,10 +1752,10 @@ impl Screen {
                 self.rows.truncate(self.row + 1);
             }
             1 => {
-                self.rows.iter_mut().take(self.row).for_each(Vec::clear);
+                (self.rows.iter_mut().take(self.row)).for_each(|row| *row = Row::default());
                 self.erase_line(1);
             }
-            2 => self.rows.iter_mut().for_each(Vec::clear),
+            2 => (self.rows.iter_mut()).for_each(|row| *row = Row::default()),
             _ => {}
         }
     }
@@ -1730,7 +1771,7 @@ impl Screen {
         let start = start.max(self.cut());
         let past = self.lines.iter().skip(start - self.cut()).cloned();
         let rows = self.rows.iter().skip(start.saturating_sub(self.ended));
-        let mut lines: Vec<Line> = past.chain(rows.map(|row| Line::new(row))).collect();
+        let mut lines: Vec<Line> = past.chain(rows.map(Line::new)).collect();
         while lines.last().is_some_and(|line| line.text.is_empty()) {
             lines.pop();
         }
