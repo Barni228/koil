@@ -1314,6 +1314,7 @@ impl qobject::Koil {
         rust.sync_count += 1;
         rust.sync = None;
         let this = rust.sync_count;
+        rust.history.merge_new(&mut rust.koil);
         let ((mut koil, stop), sizes) = (rust.koil.copy_to_read(), rust.sizes.clone());
         let job = move || {
             let sizes = sizes.known(measure);

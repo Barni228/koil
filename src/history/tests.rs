@@ -88,6 +88,26 @@ fn test_two_koils_share_a_file() {
     assert_eq!([b], koil.history());
 }
 
+/// What another Koil wrote is merged before a sync, but not read again and
+/// again while nothing did.
+#[test]
+fn test_merge_new() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("history.json");
+    let (mut a, mut b) = (History::at(Some(path.clone())), History::at(Some(path)));
+    let (mut koil_a, mut koil_b) = (Koil::default(), Koil::default());
+    // There's no file yet.
+    b.merge_new(&mut koil_b);
+    koil_a.set_history(vec![applied(1, "a")]);
+    a.merge(&mut koil_a);
+    b.merge_new(&mut koil_b);
+    assert_eq!(koil_b.history(), koil_a.history());
+    // This one's own changes aren't written by it, nor lost.
+    koil_a.set_history(Vec::new());
+    a.merge_new(&mut koil_a);
+    assert!(koil_a.history().is_empty());
+}
+
 #[test]
 fn test_file_that_cant_be_read() {
     let temp = tempfile::tempdir().unwrap();

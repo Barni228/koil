@@ -187,6 +187,9 @@
   reads the file and merges both ways after anything that changes
   koil's (an apply, a create, an undo, and a sync whose steps followed a
   rename, `merge_changed`), and before the history is shown or undone.
+  A sync merges first what another Koil wrote since (`merge_new`, by the
+  file's time and size), as it finds what that one renamed: koil-core has
+  the steps before a rename follow it, but not before an apply that did it.
   Applies are told apart by their time, and what both had at the last
   merge (`last`) tells one the other Koil added from one this one undid.
   A file that can't be read (half written) is as it was at the last

@@ -20,6 +20,8 @@ pub struct History {
     /// None if there's nowhere to keep it (no home dir).
     path: Option<PathBuf>,
     last: Vec<Applied>,
+    /// The file as it was then (see `version`), if it's there.
+    written: Option<(SystemTime, u64)>,
     /// What an apply or an undo that runs did so far (see `start`).
     running: Option<Arc<Running>>,
 }
@@ -36,6 +38,7 @@ impl History {
         History {
             path,
             last: Vec::new(),
+            written: None,
             running: None,
         }
     }
@@ -107,6 +110,17 @@ impl History {
             }
         }
         self.last = merged;
+        self.written = self.path.as_deref().and_then(version);
+    }
+
+    /// `merge`, if another Koil wrote the file since the last one: before a
+    /// sync, which would take what that one applied for renamed by another
+    /// program, and have the steps of the applies before it follow it.
+    pub fn merge_new(&mut self, koil: &mut Koil) {
+        let written = self.path.as_deref().and_then(version);
+        if written.is_some() && written != self.written {
+            self.merge(koil);
+        }
     }
 
     /// `merge`, if `koil`'s history changed since the last one: a sync can
@@ -149,6 +163,13 @@ impl History {
         koil.set_history(kept);
         self.merge(koil);
     }
+}
+
+/// When the file `path` was written, and how long it is: each write makes
+/// it anew.
+fn version(path: &Path) -> Option<(SystemTime, u64)> {
+    let meta = fs::metadata(path).ok()?;
+    Some((meta.modified().ok()?, meta.len()))
 }
 
 /// The history `saved` in the file and `ours` (Koil's) together, given
