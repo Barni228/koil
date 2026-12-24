@@ -236,6 +236,11 @@ mod tests {
         for flag in ["-w", "--wait"] {
             assert!(run(&[flag]).wait);
         }
+        // Given again, as an alias has it too, it's as given once.
+        assert!(run(&["-w", "-w", "src"]).wait);
+        assert!(run(&["-r", "src", "--reveal"]).reveal);
+        assert_eq!(run(&["-f", "a", "-f", "b"]).find.as_deref(), Some("b"));
+        assert_eq!(run(&["-c", "a", "-c", "b"]).commands, ["a", "b"]);
         assert!(run(&["--foreground"]).foreground);
         assert!(run(&["--serve"]).serve);
         assert!(run(&["--from-cli", "src"]).from_cli && !run(&["src"]).from_cli);

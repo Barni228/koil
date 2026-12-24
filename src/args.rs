@@ -59,6 +59,9 @@ pub struct Args {
 pub fn command() -> Command {
     command!()
         .about("Koil edits a directory as text, with vim's keys.")
+        // One given again is as given once (`alias koil='koil -w'`), but
+        // `-c`, which has each one's.
+        .args_override_self(true)
         .arg(
             arg!(-s --scratchpad "Start in the scratchpad, over PATH's listing")
                 .visible_short_alias('t')

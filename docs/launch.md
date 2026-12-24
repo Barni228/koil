@@ -63,7 +63,8 @@
   positionals in order, so `[PATH]`, `[+N]` and a hidden `more` only
   collect them, and `parse` tells `-`, `+N` and the path apart by what
   they are; after `--` they're all paths (`escaped`, a `last`
-  positional), as in vim. `-psn_…`, which older macOS passes, is taken
+  positional), as in vim. An option given again is as given once
+  (`args_override_self`; `alias koil='koil -w'`), but for `-c`. `-psn_…`, which older macOS passes, is taken
   out before clap, which would read it as `-p -s -n`. Qt is given every
   argument too (cxx-qt passes them all), so Koil's mustn't be options Qt
   reads (`-platform`, `-style`, `-reverse`), which are errors here (Qt's
