@@ -192,7 +192,7 @@ function sections(help) {
                 "sidescrolloff", "siso", "hidden", "hid",
                 "gitignore", "ignore", "regex", "re", "sort", "sortreverse", "sr", "dirsfirst", "df", "findskip", "autosave", "as",
                 "autopairs", "ap", "autoindent", "ai", "colors", "theme", "shellenv", "guipty", "previewwidth",
-                "pvw", "previewer", "readonly", "ro", "noreadonly", "noro", "read-only", "modifiable", "E21"],
+                "pvw", "previewer", "readonly", "ro", "noreadonly", "noro", "read-only", "modifiable", "E21", "fileformat", "ff"],
             intro: "`:set` alone lists the options that aren't at their default. Several can be set at "
                 + "once: `:set nu rnu fs=18`. They last until the window closes; `:settings` saves them (see `:h settings`).",
             rows: [
@@ -253,6 +253,9 @@ function sections(help) {
                     + "Moving, searching and yanking work as ever, and changes made before can still be saved "
                     + "or applied. The status line says `READ-ONLY`. The scratchpad never is, and what's in a "
                     + "zip always is (see `:h zips`)."],
+                ["`fileformat`  `ff`", "What ends the file's lines: `unix` (`\\n`), `dos` (`\\r\\n`, Windows') or `mac` "
+                    + "(`\\r`, an old Mac's). It's the file's own, as it was read, and setting it changes them all "
+                    + "once it's saved: `:set ff=unix`. `u` doesn't take that back."],
                 ["`theme`", "`system` (the system's), `light` or `dark`, in every window, as it's Koil's, until Koil "
                     + "quits or it's set again. Default: the one in Settings (`system`)."],
                 ["`confirm`", "When applying asks first: `always`, `deleting` (when it would delete something) "
@@ -321,8 +324,7 @@ function sections(help) {
             tags: ["commands", "command", "ex", "w", "write", "w!", "write!", "quit", "wq", "wq!", "x", "x!",
                 "confirm", "conf", "noh", "nohlsearch", "help", "h", "history", "e", "edit", "e!", "edit!", "reload", "favorite", "favorites",
                 "bookmark", "bookmarks", "norm", "normal", "norm!", "normal!", "-c", "startup", "sav", "saveas",
-                "sav!", "saveas!", "save as", "cmdline-completion", "c_<tab>", "wildmenu", "line ends", "crlf",
-                "fileformat", "ff"],
+                "sav!", "saveas!", "save as", "cmdline-completion", "c_<tab>", "wildmenu", "line ends", "crlf"],
             rows: [
                 ["`:e path`", "Open a file, or list a dir or pattern, like `:e ~/src`, read as the path field "
                     + "reads it, from the open dir, or a share's (`:e smb://nas/media`: see `:h shares`). "
@@ -336,7 +338,7 @@ function sections(help) {
                     + "something else changed the file on disk since Koil read it, Koil asks first; `:w!` "
                     + "saves over it without asking, as do `:wq!` and `:x!`."],
                 ["Line ends", "A file is saved with those it had: Windows' (`\\r\\n`) too, also on the lines you "
-                    + "add. If only some of its lines have those, each `\\r` shows as a box, which `:%s/\\r$//` "
+                    + "add; `:set ff=dos` or `ff=unix` changes them. If only some of its lines have those, each `\\r` shows as a box, which `:%s/\\r$//` "
                     + "takes out."],
                 ["`:sav path`", "Save as another file, from the open dir (`~` is the home dir), and show it in "
                     + "its place, as File > Save As…: not over a file, but with `:sav! path`."],

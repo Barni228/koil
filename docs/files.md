@@ -110,6 +110,18 @@
   made anew, empty, by the next apply, and `u` took away too much. And
   text read again was compared with the editor's with its `\r`s, so a
   `\r` went in alone, as an empty line.
+  `:set fileformat` (`ff`: `unix`, `dos` or `mac`, `Ends`' names) is how
+  to change them, as in vim. It's the file's, not the window's as Koil's
+  other options (`file: true` in vim's `options`, so a new window doesn't
+  take it): `load` sets `vim.fileFormat` to what `Document.lineEnds` says
+  of the file shown, also one shown again from under another, and what
+  the user sets goes to `Document.setLineEnds` (`setLineEnds` in
+  main.qml). The text stays as it is, so the file is modified by it
+  (`unedited.ends`), saved by `:w` or autosave, and `u` doesn't take it
+  back, as in vim. Refused where there's no file (the listing, the
+  scratchpad, which has `\n`), and in a zip or with `:set ro`, as any
+  edit. In a file with both kinds, the `\r`s in the text stay whatever it's
+  set to (`dos` would save `\r\r\n`), so it says how to take them out.
 - **Saving** (save.rs): a save that fails (the disk is full) leaves the
   file as it was. `fs::write` empties it first, so it was left with
   nothing, and its text only in Koil. On macOS a new file is written next

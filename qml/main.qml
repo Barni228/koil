@@ -599,6 +599,7 @@ ApplicationWindow {
         activate(editorView);
         zip = inZip || null;
         filePath = path;
+        vim.fileFormat = path ? doc.lineEnds(path) : "unix";
         editorView.setText(text);
         vim.reset(entries);
         markUnedited();
@@ -608,15 +609,27 @@ ApplicationWindow {
     // Takes what the editor has as unedited (see `unedited`): a file opened
     // or saved, or the listing shown.
     function markUnedited() {
-        unedited = { text: editorView.textArea.latest.text, hidden: listing ? editorView.hidden : null };
+        unedited = { text: editorView.textArea.latest.text, hidden: listing ? editorView.hidden : null, ends: vim.fileFormat };
         modified = listing && pendingChanges;
     }
 
-    // Whether the editor's text isn't `unedited`'s. The texts are compared
+    // :set fileformat: the file's lines end so once it's saved, which it
+    // isn't yet, as in vim, though its text is the same.
+    function setLineEnds() {
+        if (!vim.hasFileFormat || doc.lineEnds(filePath) === vim.fileFormat)
+            return;
+        doc.setLineEnds(filePath, vim.fileFormat);
+        checkModified();
+        if (autoSave)
+            autoSaveTimer.restart();
+    }
+
+    // Whether the editor's text isn't `unedited`'s, or its line ends (see
+    // setLineEnds). The texts are compared
     // only if they're as long, and by System (V4's `===` hashes all of
     // both), and the hidden text only if they're the same.
     function isEdited() {
-        return !unedited || editedSince(unedited);
+        return !unedited || !listing && unedited.ends !== vim.fileFormat || editedSince(unedited);
     }
 
     // Whether the editor's text isn't what it was: `then`, as `unedited`.
@@ -652,6 +665,7 @@ ApplicationWindow {
             const t = editorView.textArea.latest.text, p = vim.cursor;
             const line = Txt.lineOf(t, p), column = Txt.column(t, p);
             vim.replaceText(text, []);
+            vim.fileFormat = doc.lineEnds(path);
             const u = editorView.textArea.latest.text;
             vim.jumpTo(Txt.atColumn(u, Txt.lineToPos(u, line), column));
             markUnedited();
@@ -4273,8 +4287,10 @@ ApplicationWindow {
         // In the scratchpad, or the words' file, the one kept under it.
         const kept = keptFiles(), file = kept.length ? kept[kept.length - 1].path : filePath;
         const options = {};
-        for (const o of vim.options)
-            options[o.property] = vim[o.property];
+        for (const o of vim.options) {
+            if (!o.file)
+                options[o.property] = vim[o.property];
+        }
         // Also while what words found is listed, whose sort :set has then.
         options.sort = vim.sort;
         options.sortReverse = vim.sortReverse;
@@ -4383,7 +4399,7 @@ ApplicationWindow {
         }
         const file = files[0];
         askAbout(file.path, file.text, () => {
-            file.unedited = { text: file.text, hidden: null };
+            file.unedited = { text: file.text, hidden: null, ends: doc.lineEnds(file.path) };
             file.modified = false;
         }, () => askAboutKept(files.slice(1), open));
     }
@@ -5479,6 +5495,8 @@ ApplicationWindow {
         // The text without the preview can change while the editor's
         // doesn't (the find bar's Replace from its replace field).
         onSubstitutionChanged: Qt.callLater(root.checkModified)
+        hasFileFormat: root.filePath !== "" && !root.listing && !root.scratchpad
+        onFileFormatChanged: root.setLineEnds()
         onHelpRequested: topic => {
             if (!help.show(topic))
                 vim.showError("E149: Sorry, no help for " + topic);

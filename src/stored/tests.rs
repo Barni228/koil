@@ -89,7 +89,15 @@ fn line_ends() {
             ..Stored::default()
         };
         assert_eq!(encode("a\nnew\n", stored), saved.as_bytes());
+        assert_eq!(Ends::named(ends.name()), Some(ends));
     }
+}
+
+#[test]
+fn names() {
+    let names = [Ends::Lf, Ends::CrLf, Ends::Cr].map(Ends::name);
+    assert_eq!(names, ["unix", "dos", "mac"]);
+    assert_eq!(Ends::named("crlf"), None);
 }
 
 /// Every file is saved with the bytes it had, but for what's edited.

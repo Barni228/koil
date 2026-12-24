@@ -291,7 +291,7 @@
   copies of that window, as JSON (a `cli::Start` with `options`, so
   `commandLine` is false: none of the command line's file, `-s`, `+N` or
   `-c`). That's the window's `:set`
-  options in use (every one of `vim.options`, zoom too: `startUp` sets
+  options in use (every one of `vim.options` but `fileformat`, the file's, zoom too: `startUp` sets
   those that differ, so the others still follow the saved settings, as
   they did there), then the dir or pattern it lists (`location`, also
   while it shows a file or the scratchpad over the listing), as if it

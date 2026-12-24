@@ -309,6 +309,11 @@ QtObject {
         ? "it's read-only (" + Txt.key(":set noreadonly") + ")" : "")
     // While koilsEdit runs.
     property bool koilEditing: false
+    // :set fileformat: what ends the file's lines once it's saved, "unix"
+    // (\n), "dos" (\r\n) or "mac" (\r), as those it was read with, until
+    // it's set. main.qml says which it is, and whether there's a file.
+    property string fileFormat: "unix"
+    property bool hasFileFormat: false
     // Koil's listing: each line starts with a prefix, its entry's icon
     // and two spaces, or three spaces on a line that has none, which the
     // cursor never goes into (see Prefixes). A line without one is plain.
@@ -9909,7 +9914,8 @@ QtObject {
     // vim's autowrite and autowriteall do, and after edits; vim's confirm
     // asks rather than failing, as Koil's :confirm does), and
     // syntax is on or off (vim's is the language, which :syntax off turns
-    // off). wrap wraps at a word's start, as vim's does with linebreak on,
+    // off). fileformat is the file's (`file`: see fileFormat), not the
+    // window's. wrap wraps at a word's start, as vim's does with linebreak on,
     // and autoindent goes by brackets too, as vim's smartindent.
     readonly property var options: [
         { name: "fontsize", short: "fs", property: "fontSize", default: defaultFontSize,
@@ -9939,6 +9945,8 @@ QtObject {
         { name: "spellcode", property: "spellCode", default: defaultSpellCode },
         { name: "spellnames", property: "spellNames", default: defaultSpellNames },
         { name: "readonly", short: "ro", property: "readOnly", default: false },
+        { name: "fileformat", short: "ff", property: "fileFormat", default: "unix", values: ["unix", "dos", "mac"],
+            file: true },
         { name: "theme", property: "colorScheme", default: defaultColorScheme, values: ["system", "light", "dark"] },
         { name: "confirm", property: "confirmChanges", default: defaultConfirmChanges,
             values: ["always", "deleting", "never"] }
@@ -9989,6 +9997,12 @@ QtObject {
             : o.property === "readOnly" && locked !== "" || vim[o.property];
         const defaultOf = o => saved ? savedSettings.defaultOf(o.property) : o.default;
         const change = (o, value) => {
+            if (o.file && value !== vim[o.property]) {
+                if (!hasFileFormat)
+                    showError("Only a file has line ends to set");
+                if (!hasFileFormat || refusesChange())
+                    return;
+            }
             if (saved)
                 savedSettings.change(o.property, value);
             else
@@ -9999,6 +10013,9 @@ QtObject {
                 refusesChange();
             else if (o.property === "readOnly" && scratchpad)
                 showMessage("Files and the listing are read-only now, but not the scratchpad");
+            // Those of a file with more than one kind are in its text.
+            else if (o.file && (bufferText() + "\n").includes("\ufdd2\n"))
+                showMessage("Some lines still end in a \\r of their own: " + Txt.key(":%s/\\r$//") + " takes them out");
         };
         if (!words.length)
             shown.push(...known.filter(o => valueOf(o) !== defaultOf(o)).map(o => optionLabel(o, valueOf(o))));

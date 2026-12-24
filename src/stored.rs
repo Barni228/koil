@@ -55,6 +55,21 @@ impl Ends {
         }
     }
 
+    /// As `:set fileformat` calls them, vim's names.
+    pub fn name(self) -> &'static str {
+        match self {
+            Ends::Lf => "unix",
+            Ends::CrLf => "dos",
+            Ends::Cr => "mac",
+        }
+    }
+
+    pub fn named(name: &str) -> Option<Ends> {
+        [Ends::Lf, Ends::CrLf, Ends::Cr]
+            .into_iter()
+            .find(|ends| ends.name() == name)
+    }
+
     fn as_text(self) -> &'static str {
         match self {
             Ends::Lf => "\n",

@@ -10834,6 +10834,47 @@ TestCase {
         compare(editor.text, " two\nthree");
     }
 
+    // :set fileformat, which is the file's.
+    function test_fileFormat() {
+        load("a\nb");
+        const only = "Only a file has line ends to set";
+        keys(":set ff=dos<CR>");
+        compare([vim.fileFormat, vim.message, vim.messageIsError], ["unix", only, true]);
+        keys(":set ff=unix<CR>");
+        compare(vim.message, "");
+        vim.hasFileFormat = true;
+        vim.fileFormat = "dos"; // as it was read
+        keys(":set<CR>");
+        verify(vim.message.includes("  fileformat=dos"), vim.message);
+        keys(":set ff?<CR>");
+        compare(vim.message, "  fileformat=dos");
+        keys(":set fileformat=mac<CR>");
+        compare([vim.fileFormat, vim.message, editor.text], ["mac", "", "a\nb"]);
+        keys(":set ff&<CR>");
+        compare(vim.fileFormat, "unix");
+        keys(":set ff=crlf<CR>");
+        compare([vim.fileFormat, vim.message], ["unix", "E474: Invalid argument: ff=crlf (unix, dos, mac)"]);
+        keys(":set ff=<Tab>");
+        compare(vim.commandCompletion.options.map(o => o.name).sort(), ["dos", "mac", "unix"]);
+        keys("<Esc><Esc>");
+        // An edit of the file, so not where there can be none.
+        vim.readOnly = true;
+        keys(":set ff=dos<CR>");
+        compare(vim.fileFormat, "unix");
+        verify(vim.message.startsWith("E21: "), vim.message);
+        vim.readOnly = false;
+        // In a file with both kinds, each \r in its text stays.
+        for (const text of ["a\ufdd2\nb", "a\nb\ufdd2"]) {
+            load(text);
+            keys(":set ff=dos<CR>");
+            compare([vim.fileFormat, vim.messageIsError], ["dos", false]);
+            verify(/still end in a \\r/.test(vim.message), vim.message);
+            keys(":set ff=unix<CR>:%s/\\r$//<CR>:set ff=dos<CR>");
+            compare([editor.text, vim.message], ["a\nb", ""]);
+            keys(":set ff=unix<CR>");
+        }
+    }
+
     function test_readOnlyOption() {
         load("a");
         keys(":set ro<CR>:set ro?<CR>");

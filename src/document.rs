@@ -12,7 +12,7 @@ use serde_json::json;
 use crate::convert::{Coalesced, path_string, paths, to_json};
 #[cfg(target_os = "macos")]
 use crate::install;
-use crate::stored::{self, Stored};
+use crate::stored::{self, Ends, Stored};
 use crate::temp::TempDir;
 use crate::{archive, cli, ffi, listing, remote, save, web};
 
@@ -222,6 +222,16 @@ pub mod qobject {
             force: bool,
         ) -> QString;
 
+        /// What ends the lines of the file `path`, the one shown or one
+        /// that's kept (see `keep_file`), as `save_file` writes them: "unix"
+        /// (`\n`), "dos" (`\r\n`) or "mac" (`\r`), vim's `fileformat`.
+        #[qinvokable]
+        fn line_ends(self: Pin<&mut Document>, path: &QString) -> QString;
+
+        /// Has `save_file` end its lines so from now on.
+        #[qinvokable]
+        fn set_line_ends(self: Pin<&mut Document>, path: &QString, ends: &QString);
+
         /// With `keep`, what Koil knows of the file shown, `path` (how it's
         /// stored, and how it was on disk), is kept while another one is
         /// shown over it, to go back to; else it's the file shown again.
@@ -379,11 +389,11 @@ impl DocumentRust {
 
     /// How the file `path` is stored, and what Koil knows of it: the one
     /// shown, or one that's kept.
-    fn of(&mut self, path: &Path) -> (Stored, &mut Known) {
+    fn of(&mut self, path: &Path) -> (&mut Stored, &mut Known) {
         let shown = (self.known.file.as_ref()).is_some_and(|(file, _)| file == path);
         match self.kept.iter_mut().find(|kept| kept.path == path) {
-            Some(kept) if !shown => (kept.stored, &mut kept.known),
-            _ => (self.stored, &mut self.known),
+            Some(kept) if !shown => (&mut kept.stored, &mut kept.known),
+            _ => (&mut self.stored, &mut self.known),
         }
     }
 
@@ -735,6 +745,18 @@ impl qobject::Document {
         });
     }
 
+    fn line_ends(self: Pin<&mut Self>, path: &QString) -> QString {
+        let path = PathBuf::from(path.to_string());
+        QString::from(self.rust_mut().of(&path).0.ends.name())
+    }
+
+    fn set_line_ends(self: Pin<&mut Self>, path: &QString, ends: &QString) {
+        let path = PathBuf::from(path.to_string());
+        if let Some(ends) = Ends::named(&ends.to_string()) {
+            self.rust_mut().of(&path).0.ends = ends;
+        }
+    }
+
     fn keep_file(self: Pin<&mut Self>, path: &QString, keep: bool) {
         let (mut rust, path) = (self.rust_mut(), PathBuf::from(path.to_string()));
         match keep {
@@ -750,7 +772,7 @@ impl qobject::Document {
 
     fn save_file(mut self: Pin<&mut Self>, path: &QString, text: &QString, force: bool) -> QString {
         let file = PathBuf::from(path.to_string());
-        let stored = self.as_mut().rust_mut().of(&file).0;
+        let stored = *self.as_mut().rust_mut().of(&file).0;
         QString::from(match self.write(path, &text.to_string(), stored, force) {
             Some(true) => "saved",
             Some(false) => "changed",
@@ -1101,7 +1123,7 @@ fn absolute(dir: &Path, path: String) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::stored::{Encoding, Ends};
+    use crate::stored::Encoding;
 
     #[test]
     fn test_read() {
@@ -1188,8 +1210,11 @@ mod tests {
         std::fs::write(&over, "over").unwrap();
         rust.stored = Stored::default();
         rust.known.set(over.clone(), Stamp::of(&over));
-        assert_eq!(rust.of(&over).0, Stored::default());
-        assert_eq!(rust.of(&path).0, wide);
+        assert_eq!(*rust.of(&over).0, Stored::default());
+        assert_eq!(*rust.of(&path).0, wide);
+        // Each has line ends of its own to set.
+        rust.of(&over).0.ends = Ends::Cr;
+        assert_eq!(*rust.of(&path).0, wide);
         std::fs::write(&path, "theirs").unwrap();
         assert!(rust.of(&path).1.news(&path).is_some());
         assert!(!rust.of(&path).1.save(&path, b"mine", false).unwrap());
