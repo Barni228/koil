@@ -919,6 +919,16 @@ TestCase {
             ["\n\none", "<C-v>jcx<Esc>", "|x\nx\none"],
             ["one\n\ntwo", "yyj<C-v>dp", "one\n\n|one\ntwo"],
             ["abc def ghi\nabc", "w<C-v>$o<Esc>v<C-v>U", "abc |Def ghi\nabc"],
+            // What gv selects, and '<,'>, once lines came or went above
+            ["one two\nthree four", "jviw<Esc>ggOnew<Esc>gvd", "new\none two\n| four"],
+            ["one two\nthree four", "jviw<Esc>ggA<CR>x<CR>y<Esc>gvd", "one two\nx\ny\n| four"],
+            ["one\ntwo\nthree\nfour", "jjVj<Esc>ggddgvd", "|two"],
+            ["one\ntwo\nthree\nfour", "jVj<Esc>3GOa<CR>b<Esc>gvd", "one\n|four"],
+            ["one\ntwo\nthree\nfour", "jVj<Esc>ggOx<Esc>gv:s/^/-/<CR>", "x\none\n-two\n|-three\nfour"],
+            ["one\ntwo\nthree\nfour", "jVj<Esc>:g/o/norm Ox<CR>gvd", "x\none\nx\n|x\nfour"],
+            ["one\ntwo\nthree\nfour", "jVdugvd", "one\n|three\nfour"],
+            ["one\ntwo\nthree\nfour", "jVj<Esc>ggdduxgvd", "ne\n|four"],
+            ["one\ntwo", "jve<Esc>0ixy<Esc>gvd", "one\n|wo"],
             // The rest
             ["one two\nthree", "jlgUU", "one two\n|THREE"],
             ["  one\n  two", "jgUU", "  one\n|  TWO"],
@@ -1744,6 +1754,18 @@ TestCase {
             compare(at(ks), null, ks);
         // The listing: from the names, X at their starts takes the icon.
         same("M  ab cd\nC  ef", [4, 7, 14], ["x", "X", "ciwZ<Esc>", "D", "~", "g~iw", "dw"], true);
+        // None is left in the prefix of the line that comes there.
+        loadListing("M  a1 x\nC  b2\nM  c3\nC  d4");
+        vim.toggleCursor(8);
+        keys("dd");
+        compare(render(), "<M:h3>  c3\n<C:h4>  d4");
+        for (const p of [vim.cursor].concat(vim.cursors.map(c => c.pos)))
+            verify(!vim.inPrefix(editor.text, p), p);
+        // Nor by an Ex command, whose edit moves them.
+        loadListing("M  a\n   \nC  b\nM  a");
+        keys("/a<CR>ga:%s/\\n\\n|a/\\r/g<CR>");
+        for (const p of [vim.cursor].concat(vim.cursors.map(c => c.pos)))
+            verify(!vim.inPrefix(editor.text, p), p);
     }
 
     // One cursor at a time, a command runs in chunks, so the window goes
@@ -7511,6 +7533,7 @@ TestCase {
     function test_prefixGoesWithLineBreak() {
         for (const [ks, result] of [
             ["lv$d", "<M:h1>  otwo|<M:h3>  three"],
+            ["v$S)", "<M:h1>  (one)|<C:h2>  two|<M:h3>  three"],
             ["v$d", "<C:h2>  two|<M:h3>  three"],
             ["v$cz<Esc>", "<M:h1>  ztwo|<M:h3>  three"],
             ["yiwv$p", "<M:h1>  onetwo|<M:h3>  three"],

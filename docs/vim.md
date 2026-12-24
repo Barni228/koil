@@ -149,6 +149,11 @@
     Neovim's, but a surround's target doesn't.
   - A failed command isn't what `.` repeats, a move in insert mode starts
     another insert for it (`keepKey`), and `"1p` then `.` puts `"2`.
+  - What `gv` selects and `'<,'>` is (`lastVisual`) stays on its lines, at
+    its columns, as edits add or take away lines above (`movedVisual`), and
+    `u` brings back the one from before the change: `:'<,'>s` after an `O`
+    above had changed the line before. While the editor types, it moves
+    once, as insert mode ends (`visualBehind`).
   - `Txt.charClass` has vim's classes past ASCII (curly quotes, dashes and
     arrows aren't words, and kana, Chinese characters and emoji are each
     their own), and `Txt.attaches` every combining mark, as macOS writes

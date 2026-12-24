@@ -20,6 +20,9 @@
   typed at cursors close together is one edit over all of them instead
   (`editAtOnce`, `replaceRanges`: a block insert over 3000 lines took 12 s
   a key), and so is a count's repeat of an insert (`repeatInsert`: `10000o`).
+  What moves them otherwise (a `:s`, a macro) may leave one in a prefix or
+  past a line's end, so they're put on characters after it
+  (`settleCursors`).
   With 100,000 cursors a key still takes over a second, most of it Qt
   laying out every changed line again (a native edit per line, in one
   edit block, was no faster).

@@ -777,6 +777,7 @@ QtObject {
         marked = [];
         markedInsert = false;
         findScope = null;
+        visualBehind = null;
         yanked = null;
         blockHome = null;
         pairs = [];
@@ -2933,12 +2934,14 @@ QtObject {
                 // With the extra selections it had, in place of the
                 // cursors there are now.
                 const v = lastVisual, n = t.length;
-                anchor = Math.min(v.anchor, n);
+                // On whole characters, whatever the text is now.
+                const at = p => outOfPrefix(t, Txt.charStart(t, Math.min(p, n)));
+                anchor = at(v.anchor);
                 setMode(v.mode);
-                setCursor(Math.min(v.cursor, n));
+                setCursor(at(v.cursor));
                 if (cursors.length || v.selections) {
                     setCursors((v.selections || []).map(c => Object.assign({}, c,
-                        { pos: Math.min(c.pos, n), anchor: Math.min(c.anchor, n) })));
+                        { pos: at(c.pos), anchor: at(c.anchor) })));
                 }
             }
             break;
@@ -3311,6 +3314,7 @@ QtObject {
         setCursor(prefixEmptyLine(pos));
         indentedAt = indented && autoIndents ? cursor : -1;
         insertCount++;
+        visualBehind = lastVisual && !tracking() ? bufferText() : null;
         insertSession = { count: count, keys: [], openLine: openLine, dot: replaying ? null : dot, broken: false };
     }
 
@@ -4546,6 +4550,15 @@ QtObject {
         return runs[0];
     }
 
+    // Puts the extra cursors on characters again after an edit that wasn't
+    // made at them (a :s, a macro), as it moved them with the text.
+    function settleCursors() {
+        if (!cursors.length || mode !== "normal")
+            return;
+        const t = bufferText();
+        setCursors(cursors.map(c => Object.assign({}, c, { pos: clampNormal(t, c.pos) })));
+    }
+
     // Alt+click: adds a cursor at pos, or removes the one there.
     function toggleCursor(pos) {
         interrupt();
@@ -4857,7 +4870,7 @@ QtObject {
     // times (once if not given), as visual mode's count has them.
     function plannedOperator(t, p, op, range, stay, lineAt, times) {
         const s = range.start, e = range.end, whole = !!range.linewise, slice = rangeText(t, range);
-        if (!whole && e <= s && !["c", ">", "<"].includes(op) || t === "" && op === "d")
+        if (!whole && e <= s && !["c", ">", "<"].includes(op) || !t.length && op === "d")
             return stay;
         const lines = whole ? Txt.spannedLines(slice) : 0;
         const yank = deleting => ({ text: slice, linewise: whole,
@@ -4891,7 +4904,7 @@ QtObject {
             const ls = Txt.lineStart(t, cs);
             if (linePrefixes && prefixEnd(t, ls) === ls)
                 return null;
-            return { start: cs, end: ce, text: "", entries: [], edit: ce > cs, yank: yank(true),
+            return { start: cs, end: ce, text: "", entries: [], edit: ce > cs, yank: whole || e > s ? yank(true) : null,
                 inserting: { count: 1, openLine: null, indented: whole }, at: (u, x) => x };
         }
         case ">":
@@ -5076,12 +5089,14 @@ QtObject {
         const finish = () => {
             shifting = null;
             let extras = all.filter(c => c !== main);
-            if (selecting) {
-                const u = bufferText(), normal = mode === "normal";
-                extras = extras.map(c => Object.assign(pointOf(c), { pos: normal ? clampNormal(u, c.pos) : c.pos },
-                    colKept ? {} : { col: undefined }));
-                if (normal)
-                    main.pos = clampNormal(u, main.pos);
+            if (selecting)
+                extras = extras.map(c => Object.assign(pointOf(c), colKept ? {} : { col: undefined }));
+            // One whose place another's edit took is at the start of what's
+            // there now, which can be a prefix, or past a line's end.
+            if (mode === "normal") {
+                const u = bufferText();
+                extras = extras.map(c => Object.assign({}, c, { pos: clampNormal(u, c.pos) }));
+                main.pos = clampNormal(u, main.pos);
             }
             setCursors(extras, main.pos);
             setCursor(main.pos);
@@ -6131,6 +6146,7 @@ QtObject {
         }
         running = null;
         progress = "";
+        settleCursors();
         if (!inserting)
             commitChange();
     }
@@ -6456,7 +6472,11 @@ QtObject {
             return;
         settleHidden();
         const before = change.before, after = bufferText();
-        const c = change.cursor, bh = change.hidden, same = change.same, base = change.base;
+        const typing = visualBehind !== null;
+        catchUpVisual(after);
+        if (typing && inserting && !tracking())
+            visualBehind = after; // more is typed, after the cursor moved
+        const c = change.cursor, bh = change.hidden, same = change.same, base = change.base, visual = change.visual;
         change = null;
         const d = diff(before, after, bh, hidden, same);
         if (!d) {
@@ -6466,7 +6486,8 @@ QtObject {
         }
         const s = d.start, e1 = d.end1, e2 = d.end2;
         undoStack.push({ start: s, removed: own(before.slice(s, e1)), inserted: own(after.slice(s, e2)),
-            removedHidden: hiddenIn(bh, s, e1), insertedHidden: hiddenIn(hidden, s, e2), cursor: c, base: base });
+            removedHidden: hiddenIn(bh, s, e1), insertedHidden: hiddenIn(hidden, s, e2), cursor: c, base: base,
+            visual: visual });
         redoStack = [];
     }
 
@@ -6536,6 +6557,9 @@ QtObject {
                 replaceRange(last.start, last.start + last.removed.length, last.inserted, last.insertedHidden);
             else
                 replaceRange(last.start, last.start + last.inserted.length, last.removed, last.removedHidden);
+            // As vim's, what gv selects is as it was then.
+            if (!redoing && last.visual && lastVisual && lastVisual.mode !== "marked")
+                lastVisual = last.visual;
             to().push(last);
             return ++n < count && from().length > 0;
         }, () => {
@@ -6805,7 +6829,7 @@ QtObject {
     // `deleting` for the text a change deletes.
     // One that deletes nothing leaves the registers as they are.
     function yank(t, range, reg, deleting) {
-        if (deleting && (t === "" || !range.linewise && range.end <= range.start))
+        if (deleting && (!t.length || !range.linewise && range.end <= range.start))
             return;
         setRegister(reg, rangeText(t, range), range.linewise, !deleting, hiddenIn(hidden, range.start, range.end), false,
             range.regOne);
@@ -6841,7 +6865,7 @@ QtObject {
         const cut = range.linewise ? { start: range.last ? Math.max(0, range.start - 1) : range.start, end: range.end }
             : withPrefixes(t, range, false);
         const s = cut.start;
-        if (t === "")
+        if (!t.length) // not `t === ""`, which hashes a long text
             return; // nor an empty line, for its register
         setRegister(reg, rangeText(t, range), range.linewise, false, hiddenIn(hidden, range.start, range.end), false,
             range.regOne);
@@ -7145,8 +7169,79 @@ QtObject {
         }
         if (findScope)
             moveScope(start, end, text.length);
+        if (lastVisual && lastVisual.mode !== "marked" && !previewing) {
+            // With as many selections as cursors an edit is made at each of,
+            // they're all moved once it's done.
+            const later = lastVisual.selections && shifting !== null;
+            const behind = visualBehind !== null;
+            if (!later) {
+                catchUpVisual(old);
+                if (change && change.visual === undefined)
+                    change.visual = lastVisual; // for undo
+                lastVisual = movedVisual(lastVisual, old, start, end, text);
+                if (behind && !tracking())
+                    visualBehind = bufferText();
+            } else if (!behind) {
+                visualBehind = old;
+            }
+        }
         if (yanked)
             yanked = null;
+    }
+
+    // The text lastVisual is of, while the editor types and nothing else
+    // has its edits followed (see tracking), or an edit is made at each of
+    // many cursors, else null: what was typed then moves it at once, as
+    // insert mode ends (or vim makes an edit of its own), rather than
+    // looking for each key's edit in a long text.
+    property var visualBehind: null
+
+    // Moves lastVisual past what was typed since visualBehind, up to t.
+    function catchUpVisual(t) {
+        if (visualBehind === null)
+            return;
+        const d = lastVisual && lastVisual.mode !== "marked" ? diff(visualBehind, t, [], []) : null;
+        if (d) {
+            if (change && change.visual === undefined)
+                change.visual = lastVisual;
+            lastVisual = movedVisual(lastVisual, visualBehind, d.start, d.end1, t.slice(d.start, d.end2));
+        }
+        visualBehind = null;
+    }
+
+    // lastVisual `v` after an edit of `old` that put `text` in place of
+    // [start, end): each end on its line, at the column it had, as vim's '<
+    // and '> are, so gv and :'<,'> aren't for other lines once some came
+    // or went above. A line the edit goes over is the one after as many
+    // line breaks of `text`, or the last of its lines, if it has fewer.
+    // Marked lines stay where they were (see unmark).
+    function movedVisual(v, old, start, end, text) {
+        const d = text.length - (end - start);
+        // The edit's line breaks, before and after, found once for all the
+        // ends (gA can have thousands).
+        let was = null, now = null;
+        const at = q => {
+            const p = Math.min(q, old.length), ls = Txt.lineStart(old, p);
+            // After the edit, or all of it on lines before.
+            if (ls >= end && (ls > start || text.endsWith("\n")))
+                return p + d;
+            if (Txt.lineEnd(old, p) < start)
+                return p;
+            if (!now) {
+                was = Txt.lineBreaks(old, start, end);
+                now = Txt.lineBreaks(text, 0, text.length);
+            }
+            // Typed at the line's start, it goes on after all of them.
+            const k = ls > start ? Math.min(lastAtMost(was, ls - 1) + 1, now.length)
+                : ls === start && start === end ? now.length : 0;
+            const from = k ? start + now[k - 1] + 1 : Txt.lineStart(old, start);
+            const to = k < now.length ? start + now[k] : Txt.lineEnd(old, end) + d;
+            return Math.min(from + p - ls, to);
+        };
+        const r = Object.assign({}, v, { anchor: at(v.anchor), cursor: at(v.cursor) });
+        if (v.selections)
+            r.selections = v.selections.map(c => Object.assign({}, c, { pos: at(c.pos), anchor: at(c.anchor) }));
+        return r;
     }
 
     // How many characters a and b have in common at their starts (or ends,
@@ -7291,7 +7386,7 @@ QtObject {
         if (undoable)
             beginChange();
         batched(() => {
-            const c = movedPast(cursor, edits), a = movedPast(anchor, edits);
+            const c = movedPast(cursor, edits), a = movedPast(anchor, edits), visual = lastVisual;
             koilsEdit(() => {
                 for (let i = edits.length - 1; i >= 0; i--) {
                     const e = edits[i];
@@ -7306,8 +7401,8 @@ QtObject {
                 undoStack = kept;
                 redoStack = movedSteps(redoStack, edits, false);
             }
-            if (lastVisual) {
-                const v = lastVisual;
+            if (visual) {
+                const v = visual;
                 lastVisual = { mode: v.mode, anchor: movedPast(v.anchor, edits), cursor: movedPast(v.cursor, edits),
                     wantCol: v.wantCol };
                 if (v.marked)
@@ -8197,8 +8292,10 @@ QtObject {
         }
         const lines = sel.mode === "visualLine";
         const lo = Math.min(sel.anchor, sel.cursor, t.length), hi = Math.min(Math.max(sel.anchor, sel.cursor), t.length);
+        // Not around a line break it ends with (v$S)), which would put the
+        // closing one on the next line, before its icon in the listing.
         const start = lines ? Txt.lineStart(t, lo) : lo, end = lines ? Math.min(Txt.lineEnd(t, hi) + 1, t.length)
-            : Txt.charEnd(t, hi);
+            : t[hi] === "\n" ? hi : Txt.charEnd(t, hi);
         surroundWith(t, { start: start, end: start }, { start: end, end: end }, pair, lines, s.g !== lines);
         const u = bufferText();
         setCursor(clampNormal(u, lines ? firstNonBlank(u, start) : start));
@@ -8229,6 +8326,7 @@ QtObject {
         const kind = line[0], body = line.slice(1);
         if (kind === ":") {
             runEx(body.trim());
+            settleCursors();
             return;
         }
         const pattern = body || (lastSearch && lastSearch.pattern);
