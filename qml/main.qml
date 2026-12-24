@@ -151,6 +151,12 @@ ApplicationWindow {
     // the key (see findKey) of what Koil.find is waited for, or "".
     property var found: null
     property string findRequest: ""
+    // The words Enter couldn't list, as findRequest has them, until they're
+    // edited: why stays said, whatever comes later of what they find.
+    property string findRefused: ""
+    // While vim's settings are put back (see keepUsedSettings), which is no
+    // change to read the listing again for.
+    property bool keepsSettings: false
     // What the status line says while that's waited for, once it takes a
     // while (see findTimer): "Finding" and its dots, which come and go
     // (see infoDots), or "".
@@ -1169,6 +1175,8 @@ ApplicationWindow {
         // Vim's :set options, as one typed in a file left them: nothing of
         // the listing shown before is read now.
         const warning = moved ? koil.takeSettings() : "";
+        if (warning && koil.wasStopped())
+            keepUsedSettings();
         // Koil changed since what it reads for the listing shown before,
         // which mustn't hold up this one's (a share whose server is gone).
         stopSync();
@@ -4101,11 +4109,13 @@ ApplicationWindow {
     // with the new ones. In a run (a macro's gss, -c's set sort=size), vim
     // waits for it, as a step of the run (see updateInRun).
     function settingChanged() {
+        if (keepsSettings)
+            return;
         if (listing && vim.running) {
             vim.waiting = "Updating";
             Qt.callLater(updateInRun);
         } else if (listing) {
-            Qt.callLater(updateListing);
+            Qt.callLater(useSettings);
         }
         // Even if the listing can't be read yet.
         Qt.callLater(updatePathSyntax, true);
@@ -4116,7 +4126,31 @@ ApplicationWindow {
     // did when the run's chunk ended before it (a startup's -c after the
     // layout of `set wrap`).
     function updateInRun() {
-        vim.endWait(false, () => updateListing());
+        vim.endWait(false, () => useSettings());
+    }
+
+    // Reads the listing with the settings vim has now. False if it can't be,
+    // and then they wait for its errors to be fixed, but if the user stopped
+    // waiting for it, those it's shown with stay: else the sort menu had the
+    // one that was stopped, and its key did nothing more.
+    function useSettings() {
+        const used = updateListing();
+        if (!used && koil.wasStopped())
+            keepUsedSettings();
+        return used;
+    }
+
+    // Gives vim the settings the listing is shown with back.
+    function keepUsedSettings() {
+        const used = JSON.parse(koil.usedSettings());
+        const names = skips => skips.split(",").map(name => name.trim()).filter(name => name).join(",");
+        keepsSettings = true;
+        for (const name in used) {
+            if (name !== "findSkip" || names(vim.findSkip) !== used.findSkip)
+                vim[name] = used[name];
+        }
+        keepsSettings = false;
+        Qt.callLater(updatePathSyntax, true);
     }
 
     // Whether quitting would lose something: a file's unsaved changes, or

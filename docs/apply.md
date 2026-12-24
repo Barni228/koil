@@ -262,7 +262,9 @@
   `WaitFilter` on the app drops the user's input (keys, clicks, the
   wheel, drops; a window's Close is refused, so quitting is too), but
   Esc, which stops waiting for a read: `work::run` gives None, what the
-  read gives is dropped, and Koil is as it was ("Stopped waiting"); a walk
+  read gives is dropped, and Koil is as it was ("Stopped waiting"), its settings too, as
+  `:set`, the sort menu and `g.` show them (`keepUsedSettings`: `gsm`
+  stopped was then in use for vim, so `gsm` again did nothing); a walk
   ends there too (koil-core's `Koil::until`), but what waits for a server
   goes on; and `render` then shows the listing without what it asks the
   disk for (`listing::render_read`: where links point, which files can be
