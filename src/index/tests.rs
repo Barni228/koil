@@ -42,6 +42,43 @@ fn walked_once() {
     assert!(!Arc::ptr_eq(&first, &other));
 }
 
+/// A walk from before something changed on disk isn't fresh, nor is one that
+/// was still going on.
+#[test]
+fn walked_again_once_changed() {
+    let (temp, dir, koil) = dir_with(&["a"]);
+    let indexes = Indexes::default();
+    let first = index(&indexes, &koil, &dir);
+    fs::rename(temp.path().join("a"), temp.path().join("b")).unwrap();
+    indexes.changed();
+    let prepare = || {
+        let (said, done) = std::sync::mpsc::channel();
+        indexes.prepare(Arc::clone(&koil), &dir, &Settings::default(), move || {
+            said.send(()).unwrap()
+        });
+        done
+    };
+    let done = prepare();
+    done.recv_timeout(Duration::from_secs(10)).unwrap();
+    let again = index(&indexes, &koil, &dir);
+    assert!(!Arc::ptr_eq(&first, &again));
+    // and that one is
+    prepare();
+    assert!(indexes.0.0.lock().unwrap().walking.is_none());
+
+    // one of it that's going on, which isn't let to end here
+    let key = Key::new(&dir, &Settings::default());
+    let stop = Arc::<AtomicBool>::default();
+    let started = Instant::now();
+    indexes.0.0.lock().unwrap().walking = Some((key, Arc::clone(&stop), started));
+    prepare();
+    assert!(!stop.load(Ordering::Relaxed));
+    indexes.changed();
+    let done = prepare();
+    assert!(stop.load(Ordering::Relaxed));
+    done.recv_timeout(Duration::from_secs(10)).unwrap();
+}
+
 /// Once it isn't fresh, it's walked again when words are about to be typed,
 /// and the one before is used until then, and then it says so.
 #[test]

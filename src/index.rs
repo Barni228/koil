@@ -6,9 +6,10 @@
 //! one's, nothing showed until the user stopped typing for that long.
 //!
 //! It's what was on disk when it was walked, so it's walked again when words
-//! are about to be typed again, unless it was just walked; until that's done,
-//! the one walked before is used, and then what was found from it is found
-//! again (`prepare`'s `done`). Enter walks the dir, as ever.
+//! are about to be typed again, unless it was just walked and nothing is
+//! told to have changed on disk since (see `changed`); until that's done, the
+//! one walked before is used, and then what was found from it is found again
+//! (`prepare`'s `done`). Enter walks the dir, as ever.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
@@ -26,8 +27,11 @@ pub struct Indexes(Arc<(Mutex<State>, Condvar)>);
 struct State {
     /// The last walk done, of what, and when it started.
     done: Option<(Key, Arc<FindIndex>, Instant)>,
-    /// What's being walked, and what stops it.
-    walking: Option<(Key, Arc<AtomicBool>)>,
+    /// What's being walked, what stops it, and when it started.
+    walking: Option<(Key, Arc<AtomicBool>, Instant)>,
+    /// When something was last told to be made, renamed or deleted on disk:
+    /// a walk that started before may not have it.
+    changed: Option<Instant>,
     /// What couldn't be walked (a dir that isn't one, or one with more
     /// paths than a pattern can search): words there are found walking it at
     /// each key, which says why.
@@ -78,7 +82,7 @@ impl Indexes {
     /// it's being walked, or was walked in the last `FRESH`. A walk of it done
     /// before is used meanwhile, and once this one's done, `done` is called,
     /// if it took that one's place. On the web, which has no threads, it's
-    /// walked when it's first needed (see `get`).
+    /// walked when it's first needed then (see `get`).
     pub fn prepare(
         &self,
         koil: Arc<koil_core::Koil>,
@@ -86,17 +90,29 @@ impl Indexes {
         settings: &Settings,
         done: impl FnOnce() + Send + 'static,
     ) {
-        if cfg!(target_os = "emscripten") {
-            return;
-        }
         let key = Key::new(dir, settings);
         let mut state = self.0.0.lock().unwrap();
-        let fresh =
-            |(walked, _, started): &(Key, _, Instant)| *walked == key && started.elapsed() < FRESH;
-        let walking = state.walking.as_ref().is_some_and(|(k, _)| *k == key);
+        if cfg!(target_os = "emscripten") {
+            (state.done, state.failed) = (None, None);
+            return;
+        }
+        let changed = state.changed;
+        let has_all = |started: Instant| changed.is_none_or(|at| at < started);
+        let fresh = |(walked, _, started): &(Key, _, Instant)| {
+            *walked == key && started.elapsed() < FRESH && has_all(*started)
+        };
+        let walking = (state.walking.as_ref())
+            .is_some_and(|(walked, _, started)| *walked == key && has_all(*started));
         if !walking && !state.done.as_ref().is_some_and(fresh) {
             self.walk(&mut state, koil, key, settings.clone(), done);
         }
+    }
+
+    /// Something was made, renamed or deleted on disk (by Koil, or as the
+    /// watcher tells): the walks from before are used only until words are
+    /// about to be typed again, however soon that is.
+    pub fn changed(&self) {
+        self.0.0.lock().unwrap().changed = Some(Instant::now());
     }
 
     /// What words are found in, in `dir` (as the path field has it) with
@@ -125,7 +141,7 @@ impl Indexes {
             if stop.load(Ordering::Relaxed) {
                 return Found::Stopped;
             }
-            if state.walking.as_ref().is_none_or(|(k, _)| *k != key) {
+            if state.walking.as_ref().is_none_or(|(k, ..)| *k != key) {
                 let koil = Arc::clone(koil);
                 self.walk(&mut state, koil, key.clone(), settings.clone(), || {});
             }
@@ -144,12 +160,13 @@ impl Indexes {
         done: impl FnOnce() + Send + 'static,
     ) {
         let stop = Arc::new(AtomicBool::new(false));
-        if let Some((_, before)) = state.walking.replace((key.clone(), Arc::clone(&stop))) {
+        let started = Instant::now();
+        let walk = (key.clone(), Arc::clone(&stop), started);
+        if let Some((_, before, _)) = state.walking.replace(walk) {
             before.store(true, Ordering::Relaxed);
         }
         let shared = Arc::clone(&self.0);
         thread::spawn(move || {
-            let started = Instant::now();
             let index = koil.find_index(&key.dir, settings, Arc::clone(&stop));
             drop(koil);
             let (lock, walked) = &*shared;
@@ -158,7 +175,7 @@ impl Indexes {
             if !state
                 .walking
                 .as_ref()
-                .is_some_and(|(_, s)| Arc::ptr_eq(s, &stop))
+                .is_some_and(|(_, s, _)| Arc::ptr_eq(s, &stop))
             {
                 return;
             }

@@ -224,10 +224,12 @@
     of a second (twice that for words that find many), and as each key
     stopped the one before, nothing showed until the user stopped typing
     for that long. The walk is what was on disk then: `Space f` walks it
-    again, unless it was walked in the last 5 s (`FRESH`), and the walk
-    before is used until that's done, and then the words are found again
-    (`findIndexed`, `findAgain`), where `foundView` was scrolled to. Enter
-    walks the dir, as ever. Words about what the walk leaves out (one
+    again, unless it was walked in the last 5 s (`FRESH`) and nothing was
+    made, renamed or deleted since, by Koil or as the watcher tells
+    (`Indexes::changed`: a file just renamed wasn't found by its new name),
+    and the walk before is used until that's done, and then the words are
+    found again (`findIndexed`, `findAgain`), where `foundView` was scrolled
+    to. Enter walks the dir, as ever. Words about what the walk leaves out (one
     that starts with a `.`, a name of `findskip`) walk the dir at each key,
     as before, and so do words in a dir that can't be walked once
     (`Found::Walk`: one of over 1,000,000 paths, or not a dir, which they

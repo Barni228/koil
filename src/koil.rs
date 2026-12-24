@@ -846,7 +846,11 @@ impl Filter {
 }
 
 impl DiskWatcher {
-    fn new(thread: CxxQtThread<qobject::Koil>, sizes: Sizes) -> Option<DiskWatcher> {
+    fn new(
+        thread: CxxQtThread<qobject::Koil>,
+        sizes: Sizes,
+        indexes: Indexes,
+    ) -> Option<DiskWatcher> {
         // The web has no threads to watch on, and nothing but Koil changes
         // its disk.
         if cfg!(target_os = "emscripten") {
@@ -872,6 +876,14 @@ impl DiskWatcher {
                     }
                 }
                 Err(_) => sizes.forget(),
+            }
+            // Not a write of a file, which changes no name.
+            if !matches!(
+                event.as_ref().map(|event| event.kind),
+                Ok(EventKind::Access(_)
+                    | EventKind::Modify(ModifyKind::Data(_) | ModifyKind::Metadata(_)))
+            ) {
+                indexes.changed();
             }
             let matters = match event {
                 Ok(event) => read_filter.lock().unwrap().matters(&event),
@@ -1236,9 +1248,15 @@ impl qobject::Koil {
         job: impl FnOnce(&mut koil_core::Koil) -> T + Send + 'static,
     ) -> Option<T> {
         let running = self.as_mut().rust_mut().history.start();
-        self.with_koil(waiting, (BLOCKS_FOR, false), move |koil, _| match running {
-            Some(running) => koil.recording(move |ran| running.add(ran), job),
-            None => job(koil),
+        let indexes = self.indexes.clone();
+        self.with_koil(waiting, (BLOCKS_FOR, false), move |koil, _| {
+            let done = match running {
+                Some(running) => koil.recording(move |ran| running.add(ran), job),
+                None => job(koil),
+            };
+            // Before the watcher tells.
+            indexes.changed();
+            done
         })
     }
 
@@ -1286,7 +1304,7 @@ impl qobject::Koil {
         let mut rust = self.rust_mut();
         let rust = &mut *rust;
         if rust.watcher.is_none() {
-            rust.watcher = DiskWatcher::new(thread, rust.sizes.clone());
+            rust.watcher = DiskWatcher::new(thread, rust.sizes.clone(), rust.indexes.clone());
         }
         let by = rust.koil.sort().by;
         let filter = Filter {
