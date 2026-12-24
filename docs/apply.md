@@ -241,7 +241,7 @@
   share's folder (`reads_remote`: `remote::is_network` of the open dir,
   the location asked for, or a dir changed in another listing,
   `on_share`: `render`, `complete`, `file_at`, `target_on_line`,
-  `create_steps`, `copies_of`; mounting, see Shares)
+  `create_steps`, `copies_of`, `kind_at`; mounting, see Shares)
   run on a thread of their own (`with_koil`: on a clone of koil-core's
   Koil, which then takes its place; `ask_koil`, what changes nothing of
   it; `in_work`), as a share whose server is gone has

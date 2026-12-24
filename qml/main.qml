@@ -1110,6 +1110,16 @@ ApplicationWindow {
         return r.message ? null : r.path;
     }
 
+    // What's at `path` on disk (see Koil.kindAt): "file", "dir", "", or null
+    // if the user stopped waiting for a share's, which the status line says.
+    function kindAt(path) {
+        const kind = koil.kindAt(path);
+        if (!koil.wasStopped())
+            return kind;
+        vim.showError("Stopped waiting");
+        return null;
+    }
+
     // Lists the dir (or pattern) `path`: File > Open Folder, and at startup.
     // The cursor goes to the entry `from`, if given. False if it can't be
     // opened (the status line says why), also over a listing Koil couldn't
@@ -1754,7 +1764,7 @@ ApplicationWindow {
         askToSave(() => {
             if (openFolder(dir)) {
                 activate(editorView);
-            } else if (!doc.isDir(dir)) {
+            } else if (!koil.wasStopped() && ["file", ""].includes(kindAt(dir))) {
                 koil.forgetFolders(JSON.stringify([dir]));
                 loadRecentMenu();
             }
@@ -4337,11 +4347,12 @@ ApplicationWindow {
     function showRequest(start) {
         const arg = start.path && reach(start.path);
         if (arg) {
-            if (start.reveal && (doc.isFile(arg) || doc.isDir(arg)))
-                showFileDir(arg);
-            else if (doc.isFile(arg))
+            const kind = kindAt(arg);
+            if (start.reveal && kind)
+                showFileDir(arg, kind);
+            else if (kind === "file")
                 readFile(arg);
-            else
+            else if (kind !== null)
                 openFolder(arg);
         }
         if (typeof start.text === "string")
@@ -4418,11 +4429,11 @@ ApplicationWindow {
     // Folder would.
     function openDropped(path) {
         askToSave(() => {
-            if (doc.isFile(path)) {
+            const kind = kindAt(path);
+            if (kind === "file")
                 readFile(path);
-            } else {
+            else if (kind !== null)
                 openFolder(path);
-            }
         });
     }
 
@@ -5069,7 +5080,7 @@ ApplicationWindow {
             if (!dropArea.enabled)
                 return;
             if (file)
-                Qt.callLater(() => root.askToSave(() => root.showFileDir(path)));
+                Qt.callLater(() => root.askToSave(() => root.showFileDir(path, root.kindAt(path))));
             else
                 Qt.callLater(root.openDropped, path);
         }
@@ -6277,14 +6288,15 @@ ApplicationWindow {
         // -r: the dir it's in, on its entry (see showFileDir), if it's on
         // disk; else it's opened as without it (one that isn't there says
         // so, and a pattern is listed).
-        const reveal = arg && s.reveal && (doc.isFile(arg) || doc.isDir(arg));
-        const file = arg && !reveal && doc.isFile(arg);
+        const kind = arg ? kindAt(arg) : "";
+        const reveal = s.reveal && kind;
+        const file = !reveal && kind === "file";
         if (file) {
             const error = openFileOrZip(start);
             // One it can't read: its dir, on its entry, as `-` from it
             // would show, and why.
             if (error)
-                showFileDir(start);
+                showFileDir(start, kind);
             if (scratch) {
                 startScratch(error, text, line, commands);
                 return;
@@ -6295,16 +6307,22 @@ ApplicationWindow {
             return;
         }
         let error = "";
-        const opened = reveal ? showFileDir(arg) : openFolder(start || doc.homeDir());
+        const opened = kind !== null && (reveal ? showFileDir(arg, kind) : openFolder(start || doc.homeDir()));
         if (!opened && start) {
-            error = vim.message; // why, which openFolder showed
+            // Why was said. If the user stopped waiting for it (a share that
+            // doesn't answer), it isn't asked again.
+            const stopped = koil.wasStopped();
+            error = vim.message;
             if (openFolder(doc.homeDir()) && !scratch) {
                 // One that isn't there: the home dir, with it in the path
                 // field and why it can't be opened, to fix like one written
                 // there.
                 showPath(doc.shownPath(start));
                 updatePathSyntax();
-                updateListing();
+                if (stopped)
+                    vim.showError(error);
+                else
+                    updateListing();
             }
         }
         if (!scratch) {
@@ -6350,12 +6368,13 @@ ApplicationWindow {
     // dir's, given with a `/` after it), and "Open in Koil" on a file (or an
     // app, which Finder shows as one, so it's a dir's). A hidden one turns
     // hidden entries on (`:set hidden`, until Koil quits), or it wouldn't be
-    // listed. False if it can't be opened (see openFolder).
-    function showFileDir(path) {
+    // listed. `kind` is what it is (see Koil.kindAt). False if it can't be
+    // opened (see openFolder).
+    function showFileDir(path, kind) {
         const name = path.replace(/[\\/]+$/, "").split(/[\\/]/).pop();
         if (doc.isHidden(path))
             vim.showHidden = true;
-        return openFolder(doc.dirOf(path), doc.isDir(path) ? name + "/" : name);
+        return openFolder(doc.dirOf(path), kind === "dir" ? name + "/" : name);
     }
 
     // +N on the command line: the cursor on line `line` (the last for 0,

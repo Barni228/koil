@@ -391,6 +391,25 @@ pub mod qobject {
         #[qinvokable]
         fn file_at(self: Pin<&mut Koil>, location: &QString) -> QString;
 
+        /// What's at `path` (absolute) on disk, or what a link there leads
+        /// to: "file", "dir", or "" for neither, and for a share's that
+        /// the user stopped waiting for (see `was_stopped`): it may not
+        /// answer, and Qt's thread would hold up every window.
+        #[qinvokable]
+        fn kind_at(self: Pin<&mut Koil>, path: &QString) -> QString;
+
+        /// The settings that what's listed was read with, by the names of the
+        /// properties they come from (`showHidden` and so on), as JSON: not
+        /// the ones there if the user stopped waiting for the update that
+        /// was to use them.
+        #[qinvokable]
+        fn used_settings(self: &Koil) -> QString;
+
+        /// Whether the user stopped waiting (Esc) for what was asked last of
+        /// those that wait (see `waiting`), so it isn't asked again.
+        #[qinvokable]
+        fn was_stopped(self: &Koil) -> bool;
+
         /// Where `location` is, as written, from the open dir (see
         /// `listing::written_path`): the file `:sav` saves to.
         #[qinvokable]
@@ -604,6 +623,8 @@ pub struct KoilRust {
     dirs_first: bool,
     waiting: QString,
     stoppable: bool,
+    /// See `was_stopped`.
+    stopped: bool,
     koil: Current,
     /// Runs the syncs (see `sync`), one at a time, those of a share apart
     /// (by where it's mounted), as its server may not answer. How many were
@@ -1178,6 +1199,7 @@ impl qobject::Koil {
         self.as_mut().set_stoppable(stoppable);
         self.as_mut().set_waiting(QString::from(waiting));
         let done = work::run(moment, stoppable, job);
+        self.as_mut().rust_mut().stopped = stoppable && done.is_none();
         self.as_mut().set_waiting(QString::default());
         done
     }
@@ -1812,6 +1834,41 @@ impl qobject::Koil {
             .as_mut()
             .ask_koil(slow, move |koil, _| listing::file_at(koil, &location));
         listed("path", file.map(shown).ok_or_else(|| STOPPED.to_string()))
+    }
+
+    fn kind_at(mut self: Pin<&mut Self>, path: &QString) -> QString {
+        let path = PathBuf::from(path.to_string());
+        self.as_mut().rust_mut().stopped = false;
+        let slow = remote::is_network(&path);
+        let ask = move || match path.metadata() {
+            Ok(meta) if meta.is_dir() => "dir",
+            Ok(meta) if meta.is_file() => "file",
+            _ => "",
+        };
+        let kind = match slow {
+            true => self.in_work("Reading", (BLOCKS_FOR, true), ask),
+            false => Some(ask()),
+        };
+        QString::from(kind.unwrap_or_default())
+    }
+
+    fn used_settings(&self) -> QString {
+        let settings = self.koil.settings();
+        to_json(&serde_json::json!({
+            "showHidden": settings.show_hidden,
+            "gitignore": settings.respect_gitignore,
+            "regex": settings.regex,
+            "sort": settings.sort.by,
+            "sortReverse": settings.sort.reverse,
+            "findSort": settings.find_sort.by,
+            "findSortReverse": settings.find_sort.reverse,
+            "dirsFirst": settings.sort.dirs_first,
+            "findSkip": settings.find_skip.join(","),
+        }))
+    }
+
+    fn was_stopped(&self) -> bool {
+        self.stopped
     }
 
     fn path_from(&self, location: &QString) -> QString {

@@ -538,7 +538,11 @@
   `smb://localhost/Users`). Not `statfs`: with the server paused
   (`docker pause`) it waited too, as `stat` did, and a `readdir` 2
   minutes once the server was gone. So what reads a share runs on a
-  thread of its own (see Waiting), and Esc stops waiting; also what's
+  thread of its own (see Waiting), and Esc stops waiting; also what a path
+  is, as a window opens on it (`Koil.kindAt`: a new window from a share's
+  listing froze all of them). A listing nobody edited is left without
+  asking the share anything (koil-core's `Koil::is_untouched`), so `:e ~`
+  gets out of one that doesn't answer; also what's
   only asked about its entries (`render`'s `looks`, the problems, the path
   field's colors), which smbfs answers itself, but only for a while after
   it read them. It has no trash (see Deleting
