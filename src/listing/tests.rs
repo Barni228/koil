@@ -2939,7 +2939,11 @@ fn test_place() {
     type Open = fn(&mut Koil, &Path);
     let ways: [Open; 3] = [
         |koil, dir| koil.open(dir).unwrap(),
-        |koil, dir| koil.open(dir.join("*.rs")).unwrap(),
+        // With `/`, as a pattern takes `\` for an escape, also on Windows.
+        |koil, dir| {
+            koil.open(format!("{}/*.rs", with_slashes(dir).display()))
+                .unwrap()
+        },
         |koil, dir| koil.find(dir, "a").unwrap(),
     ];
     for open in ways {
