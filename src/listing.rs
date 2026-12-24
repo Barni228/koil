@@ -1751,9 +1751,14 @@ pub fn target_on_line(koil: &Koil, text: &str, hidden: &[Hidden], line: usize) -
     Some(target.unwrap_or_else(Target::Error))
 }
 
-/// The dir `name` (relative to the open one) as a location to open.
+/// The dir `name` (relative to the open one) as a location to open: one
+/// named `~` would be the home dir.
 fn dir_named(name: &Path) -> Result<String, String> {
-    unicode(&with_slashes(name))
+    let name = unicode(&with_slashes(name))?;
+    Ok(match name.starts_with('~') {
+        true => format!("./{name}"),
+        false => name,
+    })
 }
 
 /// A copy of `koil` that has read `entries` (a listing as read), as the

@@ -642,7 +642,8 @@
   `Space a` apply (`save`), as a `:w` typed out of habit mustn't change
   files.
   Enter in the listing opens the dir or file on its line
-  (`listing::target_on_line`: a dir if the name ends with `/`, else the file
+  (`listing::target_on_line`: a dir if the name ends with `/`, one named `~`
+  as `./~`, as `~` is the home dir, else the file
   its ID points to on disk, even if the line renames it, and so a dir
   renamed or moved here, as it's the same dir, which applying then moves;
   a new file is created first, and a copy made first, see Files); on a

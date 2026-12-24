@@ -719,6 +719,23 @@ fn test_names_the_editor_changes() {
     assert_eq!(file, Some(koil.current_dir().join("a\u{a0}b")));
 }
 
+/// A dir named `~` is opened, not the home dir.
+#[test]
+fn test_dir_named_as_the_home_dir() {
+    let (_temp, mut koil) = koil_with(&["~", "~x"], &[]);
+    let rendered = render(&koil);
+    let root = koil.current_dir().to_path_buf();
+    for (line, name) in ["~", "~x"].into_iter().enumerate() {
+        let target = target_on_line(&koil, &rendered.text, &rendered.hidden, line);
+        let Some(Target::Dir(dir)) = target else {
+            panic!("{target:?}");
+        };
+        navigate(&mut koil, &rendered.path, &Settings::default(), Some(&dir));
+        assert_eq!(koil.current_dir(), root.join(name));
+        koil.open(&root).unwrap();
+    }
+}
+
 #[test]
 fn test_check_warnings() {
     let (_temp, koil) = koil();

@@ -3309,7 +3309,7 @@ ApplicationWindow {
             }
             if (target.dir) {
                 vim.showMessage(c.message);
-                walkTo(target.name);
+                walkTo("./" + target.name); // as written: `~` is the home dir
                 return;
             }
             readFile(target.path, target.name);
