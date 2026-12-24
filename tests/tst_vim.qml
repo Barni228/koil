@@ -7463,6 +7463,24 @@ TestCase {
         compare(render(), "<M:h1>  ab");
     }
 
+    // Ctrl-H is Backspace, wherever something is typed.
+    function test_ctrlH() {
+        load("one\ntwo");
+        keys("Axy<C-h>z<Esc>");
+        compare(editor.text, "onexz\ntwo");
+        keys("ggj.");
+        compare(editor.text, "onexz\ntwoxz");
+        keys("0i<C-h>a<Esc>");
+        compare(editor.text, "onexzatwoxz");
+        keys("0RZZ<C-h><C-h><Esc>");
+        compare(editor.text, "onexzatwoxz");
+        keys(":s/one/x<C-h>y<CR>");
+        compare(editor.text, "yxzatwoxz");
+        loadListing("M  one\nC  two");
+        keys("A<C-h><Esc>j0i<C-h><C-h><Esc>");
+        compare(render(), "<M:h1>  ontwo");
+    }
+
     // Cmd+Backspace deletes to the line's start (in the listing, the
     // name's), and there is Backspace. In the command line, it's Ctrl-U.
     function test_cmdBackspace() {

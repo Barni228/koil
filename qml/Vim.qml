@@ -991,6 +991,11 @@ QtObject {
         if (tok === "<S-CR>" && (commandLine !== "" || inserting && !singleLine))
             tok = "<CR>";
         tok = unshifted(tok);
+        // Ctrl-H is Backspace while typing, as in vim.
+        if (tok === "<C-h>" && (commandLine !== "" || inserting)) {
+            tok = "<BS>";
+            event = null;
+        }
         if (commandLine !== "")
             return commandLineKey(tok);
         if (confirming)
@@ -1560,7 +1565,8 @@ QtObject {
     // Alt+Backspace) back from a name's start or forward from a line's
     // end, into a prefix. Null for the others, which the editor types.
     function prefixKey(event) {
-        if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter)
+        // Ctrl-O too on macOS, where text fields break the line with it.
+        if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter || event.matches(StandardKey.InsertLineSeparator))
             return "<CR>";
         if (editor.selectionStart !== editor.selectionEnd)
             return null;
@@ -9574,7 +9580,7 @@ QtObject {
             beginChange();
             replaceRange(r.start, r.end, r.text, r.entries);
             const u = bufferText();
-            setCursor(clampNormal(u, firstNonBlank(u, r.spans[r.spans.length - 1].start)));
+            setCursor(clampNormal(u, firstNonBlank(u, r.spans[r.spans.length - 1].end)));
             wantCol = Txt.column(u, cursor);
             commitChange(); // during a run, with it (see commitChange)
         });
