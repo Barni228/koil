@@ -16,7 +16,8 @@
   shows (see Command line). Its tests are `parse`'s too.
 - `src/instance.rs`: one Koil at a time: handing the command line's
   `Start` to the Koil running, or one started apart, on a local socket
-  (`hand_over`, `name`; see Running Koil). Its tests use a socket pair.
+  (`hand_over`, `name`), and the lock that says which Koil listens
+  (`Place`; see Running Koil). Its tests use a socket pair and a temp dir.
 - `src/bin/koil-cli.rs`: the `koil` command on Windows, a console program
   that runs Koil's and waits for it, with args.rs and Rust's std alone,
   not Koil's library, which brings Qt (see The koil command). Its test
@@ -59,8 +60,9 @@
   while it runs), with the colors its escapes set (`Style`, `Span`) and
   the cursor's moves, the terminal it writes to (`open_terminal`), and
   the shells installed (`shells`). Its
-  tests (`src/shell/tests.rs`) run sh on Unix, and cmd.exe and
-  PowerShell on Windows.
+  tests (`src/shell/tests.rs`) run sh on Unix (and each shell there is,
+  for names that are hard to quote), and cmd.exe and PowerShell on
+  Windows.
 - `src/sizes.rs`: `Sizes`, which counts the sizes of dirs on its own
   threads and keeps them (see Kept sizes). Its tests
   (`src/sizes/tests.rs`) use a temp dir.
