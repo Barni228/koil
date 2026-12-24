@@ -37,8 +37,14 @@
   modifiers (`%:p`, `:h`, `:t`, `:r`,
   `:e`); `\%` is a `%` (`date +\%F`), and `\<cfile>` a `<cfile>`, as in
   vim, also in quotes. A path is quoted as the shell's kind needs
-  (`shell::Kind`, by its name: cmd.exe, PowerShell, else sh), only if it
-  must be, and escaped instead where the `%` is in quotes (`"%"` works);
+  (`shell::Kind`, by its name: cmd.exe, PowerShell, csh, fish, else sh),
+  only if it must be, and escaped instead where the `%` is in quotes
+  (`"%"` works; `in_quote`). It must be exact, as a name can be anyone's (a
+  zip's): quoted as sh's, one with `\'` in it ended its quotes in fish,
+  which has a `\` escape them, and the rest of it ran as a command. csh
+  reads an `!` and a line break in quotes too, and PowerShell takes a curly
+  quote for a straight one, as in `John’s notes.txt` (as its docs say: not
+  tried there). `test_shells` tries hard names in each shell there is;
   one starting with `-` gets `./`. With a range (`:.,+2!`, `:'<,'>!`),
   it's vim's filter, the same everywhere: the lines go to its stdin, and
   its stdout replaces them (`Vim.filterLines`, one undo step; no output,

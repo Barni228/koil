@@ -36,6 +36,9 @@ fn test_kind() {
     assert_eq!(Kind::of(r"C:\Windows\system32\cmd.exe"), Kind::Cmd);
     assert_eq!(Kind::of("CMD.EXE"), Kind::Cmd);
     assert_eq!(Kind::of("pwsh"), Kind::PowerShell);
+    assert_eq!(Kind::of("/opt/homebrew/bin/fish"), Kind::Fish);
+    assert_eq!(Kind::of("/bin/csh"), Kind::Csh);
+    assert_eq!(Kind::of("tcsh"), Kind::Csh);
     assert_eq!(
         Kind::of(r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe"),
         Kind::PowerShell
@@ -56,6 +59,15 @@ fn test_quoted() {
     assert_eq!(quoted(r"C:\src\a.rs", Kind::PowerShell), r"C:\src\a.rs");
     assert_eq!(quoted("it's here", Kind::PowerShell), "'it''s here'");
     assert_eq!(quoted("$x", Kind::PowerShell), "'$x'");
+    // which takes a curly quote for a straight one
+    assert_eq!(quoted("John’s", Kind::PowerShell), "'John’’s'");
+    assert_eq!(typed("a”b", Kind::PowerShell, Quote::Double), "a`”b");
+    let (word, quote, _) = word_before("ls ‘a b", Kind::PowerShell);
+    assert_eq!((word.len(), quote), (3, Quote::Single));
+    // fish's escapes in single quotes, and csh's
+    assert_eq!(quoted(r"a\\b's\", Kind::Fish), r"'a\\\\b\'s\\'");
+    assert_eq!(quoted("it's!", Kind::Csh), r"'it'\''s\!'");
+    assert_eq!(quoted("a\nb", Kind::Csh), "'a\\\nb'");
 }
 
 #[test]
@@ -720,6 +732,80 @@ mod running {
         };
         let why = "No path on this line".to_string();
         assert_eq!(start(&request, &running).err(), Some(why));
+    }
+
+    /// What a command is given for a name, however it's written: with %, bare
+    /// and in quotes, and as Tab completes it, in each shell there is.
+    #[test]
+    fn test_shells() {
+        let temp = tempfile::tempdir().unwrap();
+        let names = [
+            "a b",
+            "it's",
+            "a\"b",
+            "$HOME",
+            "`x`",
+            "a\\b",
+            "a\\\\b",
+            "ends\\",
+            "\\'; echo hi; '",
+            "a!b",
+            "!!",
+            "a\nb",
+            "a\\\nb",
+            "\\!",
+            "~",
+            "*",
+            "{a,b}",
+            "#x",
+            "é 日",
+            "-x",
+            "<cfile>",
+        ];
+        let shells = ["sh", "bash", "zsh", "dash", "ksh", "csh", "tcsh", "fish"];
+        for shell in shells {
+            let there = Command::new(shell)
+                .args(["-c", "true"])
+                .stdin(Stdio::null())
+                .status();
+            if !there.is_ok_and(|status| status.success()) {
+                continue;
+            }
+            let kind = Kind::of(shell);
+            let (mut line, mut wanted) = ("/usr/bin/printf '[%s]'".to_string(), String::new());
+            for name in names {
+                let file = [temp.path().join(name)];
+                let given = match name.starts_with('-') {
+                    true => format!("./{name}"),
+                    false => name.to_string(),
+                };
+                for (command, given) in [
+                    ("%".to_string(), given.clone()),
+                    ("\"x %\"".to_string(), format!("x {given}")),
+                    ("'x %'".to_string(), format!("x {given}")),
+                    (typed(name, kind, Quote::None), name.to_string()),
+                    (
+                        format!("\"{}\"", typed(name, kind, Quote::Double)),
+                        name.to_string(),
+                    ),
+                    (
+                        format!("'{}'", typed(name, kind, Quote::Single)),
+                        name.to_string(),
+                    ),
+                ] {
+                    line.push(' ');
+                    line +=
+                        &expand(&command, kind, temp.path(), Ok(&file), Err("".into())).unwrap();
+                    wanted += &format!("[{given}]");
+                }
+            }
+            let out = Command::new(shell).args(["-c", &line]).output().unwrap();
+            assert_eq!(
+                String::from_utf8_lossy(&out.stdout),
+                wanted,
+                "{shell}: {out:?}"
+            );
+        }
     }
 
     #[test]

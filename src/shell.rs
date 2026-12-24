@@ -84,14 +84,24 @@ const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 /// How a shell reads its command line.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
-    /// sh, bash, zsh, fish, Git Bash and the like: `-c`, and single quotes.
+    /// sh, bash, zsh, Git Bash and the like: `-c`, and single quotes.
     Sh,
+    /// csh and tcsh: sh's, but an `!` is an earlier command's, and a line
+    /// break ends the command, in quotes too, unless a `\` is before them;
+    /// and in double quotes nothing else can be escaped.
+    Csh,
+    /// fish: sh's, but in single quotes a `\` escapes a `'` and itself.
+    Fish,
     /// cmd.exe: `/s /c`, and double quotes.
     Cmd,
     /// Windows PowerShell and PowerShell 7: the command encoded, and single
-    /// quotes.
+    /// quotes, which curly ones (`’`) are too.
     PowerShell,
 }
+
+/// What PowerShell takes for a `'`, and for a `"`.
+const SINGLE_QUOTES: [char; 5] = ['\'', '‘', '’', '‚', '‛'];
+const DOUBLE_QUOTES: [char; 4] = ['"', '“', '”', '„'];
 
 impl Kind {
     /// The kind of `shell` (a path, or a name on the PATH), by its name:
@@ -100,7 +110,23 @@ impl Kind {
         match program_name(shell).as_str() {
             "cmd" => Kind::Cmd,
             "powershell" | "pwsh" => Kind::PowerShell,
+            "csh" | "tcsh" => Kind::Csh,
+            "fish" => Kind::Fish,
             _ => Kind::Sh,
+        }
+    }
+
+    /// Whether it's a Unix shell: `-c`, and `/` in its paths.
+    fn is_unix(self) -> bool {
+        matches!(self, Kind::Sh | Kind::Csh | Kind::Fish)
+    }
+
+    /// What it takes for `c`, where a curly quote may be a straight one.
+    fn quote_of(self, c: char) -> char {
+        match self {
+            Kind::PowerShell if SINGLE_QUOTES.contains(&c) => '\'',
+            Kind::PowerShell if DOUBLE_QUOTES.contains(&c) => '"',
+            _ => c,
         }
     }
 }
@@ -2084,7 +2110,7 @@ fn command(
     }
     #[cfg(not(windows))]
     match Kind::of(shell) {
-        Kind::Sh => {
+        Kind::Sh | Kind::Csh | Kind::Fish => {
             if cfg!(target_os = "macos")
                 && matches!(environment, Environment::Unread)
                 && LOGIN_SHELLS.contains(&program_name(shell).as_str())
@@ -2164,7 +2190,7 @@ fn windows_arguments(shell: &str, line: &str) -> String {
         // Quoted, always: Git Bash's runtime reads its command line itself,
         // and expands a glob in an argument that isn't quoted, which
         // Command leaves one without a space.
-        Kind::Sh => format!("-c {}", msvc_quoted(line)),
+        Kind::Sh | Kind::Csh | Kind::Fish => format!("-c {}", msvc_quoted(line)),
         // /d: not cmd's AutoRun commands. With /s /c, cmd takes off the
         // first and last quote, and runs what's between as it is (as in
         // vim).
@@ -2350,9 +2376,7 @@ pub fn expand(
         }
         let escape = match (kind, quote) {
             (Kind::Sh, Quote::None | Quote::Double) => c == '\\',
-            (Kind::Cmd, Quote::None) => c == '^',
-            (Kind::PowerShell, Quote::None | Quote::Double) => c == '`',
-            _ => false,
+            _ => escapes(c, next, kind, quote),
         };
         line.push(c);
         i += 1;
@@ -2376,6 +2400,10 @@ fn escapes(c: char, next: Option<char>, kind: Kind, quote: Quote) -> bool {
         (Kind::Sh, Quote::None) => c == '\\',
         // in double quotes, a `\` before anything else is itself
         (Kind::Sh, Quote::Double) => c == '\\' && next.is_some_and(|n| r#"\"$`"#.contains(n)),
+        (Kind::Csh | Kind::Fish, Quote::None) => c == '\\',
+        (Kind::Csh, _) => c == '\\' && next.is_some_and(|n| "!\n".contains(n)),
+        (Kind::Fish, Quote::Double) => c == '\\' && next.is_some_and(|n| r#"\"$"#.contains(n)),
+        (Kind::Fish, Quote::Single) => c == '\\' && next.is_some_and(|n| r"\'".contains(n)),
         (Kind::Cmd, Quote::None) => c == '^',
         (Kind::PowerShell, Quote::None | Quote::Double) => c == '`',
         _ => false,
@@ -2387,9 +2415,10 @@ fn escapes(c: char, next: Option<char>, kind: Kind, quote: Quote) -> bool {
 fn quote_after(c: char, kind: Kind, quote: Quote) -> Quote {
     // PowerShell's '' in single quotes (cmd's "" in double ones) goes out
     // and back in, which comes to the same.
-    match (kind, quote, c) {
-        (Kind::Sh | Kind::PowerShell, Quote::None, '\'') => Quote::Single,
-        (Kind::Sh | Kind::PowerShell, Quote::Single, '\'') => Quote::None,
+    match (kind, quote, kind.quote_of(c)) {
+        (Kind::Cmd, quote, '\'') => quote,
+        (_, Quote::None, '\'') => Quote::Single,
+        (_, Quote::Single, '\'') => Quote::None,
         (_, Quote::None, '"') => Quote::Double,
         (_, Quote::Double, '"') => Quote::None,
         (_, quote, _) => quote,
@@ -2459,14 +2488,7 @@ fn word_before(command: &str, kind: Kind) -> (Vec<Typed>, Quote, bool) {
 /// `%` as `\%`, and a `<cfile>` as `\<cfile>`, which `expand` reads as
 /// themselves. The home dir's `~/` stays, for the shell to expand.
 fn typed(name: &str, kind: Kind, quote: Quote) -> String {
-    let plain = |c: char| {
-        let plain = match kind {
-            Kind::Sh => "_-./:+,@",
-            Kind::Cmd => r"_-.\/:+@~#",
-            Kind::PowerShell => r"_-.\/:+~",
-        };
-        c.is_alphanumeric() || c == '%' || plain.contains(c)
-    };
+    let plain = |c: char| c == '%' || is_plain(c, kind);
     if name == "~/" {
         return name.to_string();
     }
@@ -2482,23 +2504,56 @@ fn typed(name: &str, kind: Kind, quote: Quote) -> String {
             (_, _, '%') => typed.push('\\'),
             (_, Quote::Single | Quote::Double, '<') if is_cfile(&chars[i..]) => typed.push('\\'),
             (_, Quote::None, '\n') => {
-                typed.push_str("'\n'");
-                continue;
-            }
-            (Kind::Sh, Quote::None, c) if !plain(c) => typed.push('\\'),
-            (Kind::Sh, Quote::Double, c) if r#"\"$`"#.contains(c) => typed.push('\\'),
-            (Kind::Sh, Quote::Single, '\'') => {
-                typed.push_str(r"'\''");
+                typed.push_str(&quoted("\n", kind));
                 continue;
             }
             (Kind::PowerShell, Quote::None, c) if !plain(c) => typed.push('`'),
-            (Kind::PowerShell, Quote::Double, c) if "`\"$".contains(c) => typed.push('`'),
-            (Kind::PowerShell, Quote::Single, '\'') => typed.push('\''),
-            _ => {}
+            (Kind::Sh | Kind::Csh | Kind::Fish, Quote::None, c) if !plain(c) => typed.push('\\'),
+            (_, Quote::None, _) => {}
+            _ => {
+                typed.push_str(&in_quote(c, kind, quote));
+                continue;
+            }
         }
         typed.push(c);
     }
     typed
+}
+
+/// Whether `c` is nothing special in `kind`'s command line, so a word of
+/// only such needs no quotes.
+fn is_plain(c: char, kind: Kind) -> bool {
+    let plain = match kind {
+        Kind::Sh | Kind::Csh | Kind::Fish => "_-./:+,@",
+        Kind::Cmd => r"_-.\/:+@~#",
+        Kind::PowerShell => r"_-.\/:+~",
+    };
+    c.is_alphanumeric() || plain.contains(c)
+}
+
+/// How `c`, a character of a path, is written where `quote` is open (a
+/// `Quote::Single` or `Double`) in `kind`'s command line, to be itself.
+fn in_quote(c: char, kind: Kind, quote: Quote) -> String {
+    let special = match (kind, quote) {
+        (Kind::Sh, Quote::Double) => r#"\"$`"#.contains(c),
+        // Out of them, in single ones, and in again.
+        (Kind::Csh, Quote::Double) if "\"$`".contains(c) => return format!("\"'{c}'\""),
+        (Kind::Csh, _) if "!\n".contains(c) => true,
+        // Out of them, escaped, and in again.
+        (Kind::Sh | Kind::Csh, Quote::Single) if c == '\'' => return r"'\''".to_string(),
+        (Kind::Fish, Quote::Double) => r#"\"$"#.contains(c),
+        (Kind::Fish, Quote::Single) => r"\'".contains(c),
+        (Kind::PowerShell, Quote::Double) => "`$".contains(c) || kind.quote_of(c) == '"',
+        // Twice.
+        (Kind::PowerShell, Quote::Single) if kind.quote_of(c) == '\'' => return format!("{c}{c}"),
+        // cmd's `"`, which a path on Windows can't have.
+        _ => false,
+    };
+    match (special, kind) {
+        (false, _) => c.to_string(),
+        (true, Kind::PowerShell) => format!("`{c}"),
+        (true, _) => format!("\\{c}"),
+    }
 }
 
 /// What Tab completes at the end of `command` (as typed after `:!`, up to
@@ -2653,26 +2708,7 @@ fn inserted(words: &[String], kind: Kind, quote: Quote) -> String {
     let apart = || (words.iter().map(|w| quoted(w, kind)).collect::<Vec<_>>()).join(" ");
     match (quote, words) {
         (Quote::None, _) => apart(),
-        (Quote::Single, [word]) => match kind {
-            Kind::PowerShell => word.replace('\'', "''"),
-            _ => word.replace('\'', r"'\''"),
-        },
-        (Quote::Double, [word]) => {
-            let (escape, special): (char, &[char]) = match kind {
-                Kind::Sh => ('\\', &['\\', '"', '$', '`']),
-                Kind::PowerShell => ('`', &['`', '"', '$']),
-                // which a path on Windows can't have
-                Kind::Cmd => return word.clone(),
-            };
-            let mut escaped = String::new();
-            for c in word.chars() {
-                if special.contains(&c) {
-                    escaped.push(escape);
-                }
-                escaped.push(c);
-            }
-            escaped
-        }
+        (_, [word]) => word.chars().map(|c| in_quote(c, kind, quote)).collect(),
         (Quote::Single, _) => format!("'{}'", apart()),
         (Quote::Double, _) => format!("\"{}\"", apart()),
     }
@@ -2681,23 +2717,15 @@ fn inserted(words: &[String], kind: Kind, quote: Quote) -> String {
 /// `word` as one word of `kind`'s command line: as it is if nothing in it
 /// is special there, else quoted.
 pub fn quoted(word: &str, kind: Kind) -> String {
-    let plain = match kind {
-        Kind::Sh => "_-./:+,@",
-        Kind::Cmd => r"_-.\/:+@~#",
-        Kind::PowerShell => r"_-.\/:+~",
-    };
-    if !word.is_empty()
-        && word
-            .chars()
-            .all(|c| c.is_alphanumeric() || plain.contains(c))
-    {
+    if !word.is_empty() && word.chars().all(|c| is_plain(c, kind)) {
         return word.to_string();
     }
-    match kind {
-        Kind::Sh => format!("'{}'", word.replace('\'', r"'\''")),
-        Kind::Cmd => format!("\"{word}\""),
-        Kind::PowerShell => format!("'{}'", word.replace('\'', "''")),
-    }
+    let (mark, quote) = match kind {
+        Kind::Cmd => ('"', Quote::Double),
+        _ => ('\'', Quote::Single),
+    };
+    let word: String = word.chars().map(|c| in_quote(c, kind, quote)).collect();
+    format!("{mark}{word}{mark}")
 }
 
 /// How `%` writes `file` (an absolute path, or a URL for `<cfile>`) in a
@@ -2724,7 +2752,7 @@ fn word(file: &Path, cwd: &Path, kind: Kind, modifiers: &[char]) -> String {
         word = format!("./{word}");
     }
     // A URL (`<cfile>` on one) keeps its `/`s.
-    match cfg!(windows) && kind != Kind::Sh && !full.contains("://") {
+    match cfg!(windows) && !kind.is_unix() && !full.contains("://") {
         true => word.replace('/', "\\"),
         false => word,
     }
