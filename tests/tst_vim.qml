@@ -11590,6 +11590,47 @@ TestCase {
         verify(shown.length >= 10 && shown.length <= 13, shown.length + " rows");
     }
 
+    // Of a long line, only the matches in view are highlighted, wherever in
+    // it that is, and those that reach into it.
+    function test_longLineHighlights() {
+        const view = createTemporaryObject(spelledComponent, tc.Window.contentItem, { theme: theme, findBar: findBar });
+        const v = view.vim, spans = () => v.searchHighlights();
+        const type = keys => keys.match(/<\w+>|./g).forEach(key => v.runKey(key, null));
+        view.setText("ab ".repeat(10000) + "\nab ab\n");
+        v.reset([]);
+        type("/ab<CR>");
+        let shown = spans();
+        verify(shown.length > 10 && shown.length < 300, shown.length + " highlights");
+        compare([shown[0].start, shown[1].start, shown[1].current], [0, 3, true]);
+        compare(shown.slice(-2).map(s => s.start), [30001, 30004]);
+        // Every one across the view, and the one the cursor is on.
+        type("$N");
+        view.flickable.contentX = view.textArea.rectAt(v.cursor).x - 100;
+        shown = spans();
+        verify(shown.length < 300, shown.length + " highlights");
+        compare(shown.filter(s => s.current).map(s => s.start), [v.cursor]);
+        verify(v.cursor > 29900);
+        const left = view.textArea.posAt(view.flickable.contentX, view.textTop + 1);
+        verify(shown[0].start >= left - 3 && shown[0].start <= left + 3);
+        // The find bar's, which are all there.
+        const all = [];
+        for (let i = 0; i < 10000; i++)
+            all.push({ start: 3 * i, end: 3 * i + 2 });
+        compare(v.highlightsIn(all, v.cursor / 3).map(s => s.start), shown.filter(s => s.start < 30000).map(s => s.start));
+        // One that starts before what's in view.
+        type("/b.{400}<CR>");
+        view.flickable.contentX = view.textArea.rectAt(15000).x;
+        verify(spans().some(s => s.start < 15000 && s.end > 15000));
+        // While lines wrap, those in the rows in view.
+        v.wrap = true;
+        type("gg/ab<CR>");
+        view.flickable.contentX = 0;
+        view.flickable.contentY = view.textArea.rectAt(15000).y;
+        shown = spans();
+        verify(shown.length > 10 && shown.length < 2000, shown.length + " highlights");
+        verify(shown[0].start > 14000 && shown[0].start <= 15000, shown[0].start);
+    }
+
     // The words underlined: those in view, but not the one being typed.
     function test_misspelledWaves() {
         const view = createTemporaryObject(spelledComponent, tc.Window.contentItem, { theme: theme, findBar: findBar });

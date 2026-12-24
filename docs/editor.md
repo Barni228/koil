@@ -189,7 +189,12 @@
   change of it). With Qt's layout, the line after hidden ones had a top
   margin as tall as their rows, and the text's end a bottom margin, which
   Qt resizing the TextArea left untold. The matching bracket is looked for
-  at most `reach` characters away. A `QTextCursor` lays out the line it's
+  at most `reach` characters away, and a search's matches are only those in
+  view of it (`Vim.visibleParts`): all of a line's counted as in view, the
+  first 5,000 of them, each a `Rectangle` and a look for the line's end, so
+  with a word that's in a megabyte 43,000 times, each key took half a
+  second, and the match the cursor was on often had no highlight. A
+  `QTextCursor` lays out the line it's
   put in to find its x, so native.cpp reads text with `characterAt` and
   blocks' text (`textBetween`). `big` shows in half a second, and an edit
   takes 0.1 to 0.3 s, mostly V4 copying all 54 MB.

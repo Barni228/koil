@@ -1665,7 +1665,8 @@ Item {
             Layer {
                 id: highlights
 
-                inputs: [view.active, view.vim.commandLine, view.vim.substitution, view.vim.confirming, view.vim.highlightPattern, view.vim.highlightScope, view.vim.highlightTarget, view.findBar.active, view.findBar.matches, view.findBar.current, view.layout, view.viewport]
+                // Sideways too, only with a long line (see Vim.visibleParts).
+                inputs: [view.active, view.vim.commandLine, view.vim.substitution, view.vim.confirming, view.vim.highlightPattern, view.vim.highlightScope, view.vim.highlightTarget, view.findBar.active, view.findBar.matches, view.findBar.current, view.layout, view.viewport, view.longest ? view.flickable.contentX : 0, view.longest ? view.flickable.width : 0]
                 compute: () => {
                     if (!view.active)
                         return [];

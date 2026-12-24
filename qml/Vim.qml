@@ -10560,14 +10560,18 @@ QtObject {
         if (!pattern)
             return [];
         const t = bufferText(), u = withoutPrefixes(t);
-        const v = visibleRange(t), to = unprefixedAt(u, v.to);
         const re = patternRegExp(pattern);
         const spans = [];
-        for (const m of re.all(u.text, unprefixedAt(u, v.from), to, 5000)) {
-            if (m.end === m.index)
-                continue;
-            const r = prefixedSpan(u, m.index, m.end);
-            addHighlight(t, spans, r.start, r.end, r.start === highlightTarget);
+        let last = -1; // where the last one starts, which can reach the next part
+        for (const v of visibleParts(t)) {
+            for (const m of re.all(u.text, unprefixedAt(u, v.from - v.margin), unprefixedAt(u, v.to), 5000 - spans.length)) {
+                if (m.end === m.index || m.index <= last)
+                    continue;
+                last = m.index;
+                const r = prefixedSpan(u, m.index, m.end);
+                if (r.end >= v.from)
+                    addHighlight(t, spans, r.start, r.end, r.start === highlightTarget);
+            }
         }
         return spans;
     }
@@ -10578,12 +10582,14 @@ QtObject {
     // `from`, only those from that one on, `shift` characters on from
     // where they say.
     function highlightsIn(list, current, thin, from, shift) {
-        const t = bufferText(), v = visibleRange(t), d = shift || 0;
-        // the first one that ends in view
-        const first = Txt.partition(from || 0, list.length, i => list[i].end + d < v.from);
-        const spans = [];
-        for (let i = first; i < list.length && list[i].start + d <= v.to && spans.length < 5000; i++)
-            addHighlight(t, spans, list[i].start + d, list[i].end + d, i === current, thin);
+        const t = bufferText(), d = shift || 0, spans = [];
+        let i = from || 0;
+        for (const v of visibleParts(t)) {
+            // the first one that ends in view
+            i = Txt.partition(i, list.length, i => list[i].end + d < v.from);
+            for (; i < list.length && list[i].start + d <= v.to && spans.length < 5000; i++)
+                addHighlight(t, spans, list[i].start + d, list[i].end + d, i === current, thin);
+        }
         return spans;
     }
 
@@ -10636,6 +10642,37 @@ QtObject {
     function visibleRange(t) {
         const v = visibleLines();
         return { from: Txt.lineToPos(t, v.top + 1), to: Txt.lineEnd(t, Txt.lineToPos(t, v.bottom + 1)) };
+    }
+
+    // The parts of the text in the visible lines, in order, as { from, to,
+    // margin }: all of them, but for one over `longLine` characters (a
+    // megabyte of JSON on one line can have thousands of a search's
+    // matches), of which only what's in view sideways too, or in the rows in
+    // view while lines wrap. `margin` is how many characters before it a
+    // match is looked for that reaches into it (`longMargin` at most).
+    readonly property int longLine: 10000 // Editor.longLength
+    readonly property int longMargin: 500
+    function visibleParts(t) {
+        const v = visibleRange(t), f = flickable;
+        if (!f || v.to - v.from <= longLine)
+            return [{ from: v.from, to: v.to, margin: 0 }];
+        const parts = [];
+        for (let ls = v.from; ls <= v.to;) {
+            const le = Txt.lineEnd(t, ls), part = parts[parts.length - 1];
+            if (le - ls > longLine) {
+                const row = rowRect(ls).y, y = lineHeight / 2;
+                const at = posAt(f.contentX, wrapping ? Math.max(row, f.contentY) + y : row + y);
+                const from = Math.min(le, Math.max(ls, at));
+                const to = posAt(f.contentX + f.width, wrapping ? f.contentY + f.height + y : row + y);
+                parts.push({ from: from, to: Math.min(le, Math.max(from, to + 1)), margin: Math.min(from - ls, longMargin) });
+            } else if (part && part.to === ls - 1) {
+                part.to = le;
+            } else {
+                parts.push({ from: ls, to: le, margin: 0 });
+            }
+            ls = le + 1;
+        }
+        return parts;
     }
 
     // How far down the view scrolls at most: into the room the editor
