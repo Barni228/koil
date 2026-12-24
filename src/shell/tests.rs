@@ -1327,6 +1327,24 @@ fn test_typed() {
     assert_eq!(typed("my dir/", Kind::Cmd, Quote::Double), "my dir/");
     assert_eq!(typed("my dir/", Kind::PowerShell, Quote::None), "my` dir/");
     assert_eq!(typed("it's", Kind::PowerShell, Quote::Single), "it''s");
+    // a line break, which an escape would take away, and what `expand`
+    // would take for the path under the cursor
+    assert_eq!(sh("a\nb c"), "a'\n'b\\ c");
+    assert_eq!(typed("a\nb", Kind::Sh, Quote::Double), "a\nb");
+    assert_eq!(typed("<cfile>", Kind::Sh, Quote::Double), r"\<cfile>");
+    // each read back as the name, and given to the command so
+    for name in ["a\nb", "\n", "<cfile>", "x<cfile>%", "a\\<cfile>", "it's"] {
+        for (open, quote) in [
+            ("", Quote::None),
+            ("\"", Quote::Double),
+            ("'", Quote::Single),
+        ] {
+            let command = format!("ls {open}{}", typed(name, Kind::Sh, quote));
+            let (word, left, _) = word_before(&command, Kind::Sh);
+            let read: String = word.iter().map(|&(c, _, _)| c).collect();
+            assert_eq!((read.as_str(), left), (name, quote), "{command}");
+        }
+    }
 }
 
 /// What `complete` gives at the end of `command` for `kind`, where the

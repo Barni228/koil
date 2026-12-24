@@ -2293,6 +2293,11 @@ enum Quote {
 /// as in vim (see `expand`).
 const CFILE: &str = "<cfile>";
 
+/// Whether `chars` start with it.
+fn is_cfile(chars: &[char]) -> bool {
+    (chars.get(..CFILE.len())).is_some_and(|s| s.iter().copied().eq(CFILE.chars()))
+}
+
 /// The command line `command` (as typed after `:!`) is in `kind`'s shell,
 /// run in `cwd`: each `%` is `file`, and each `<cfile>` is `cfile` (as
 /// `written` has them, see `word`), with vim's modifiers after it (`%:p`),
@@ -2312,9 +2317,7 @@ pub fn expand(
         Err(why) => Err(why.clone()),
     };
     let chars: Vec<char> = command.chars().collect();
-    let cfile_at = |i: usize| {
-        (chars.get(i..i + CFILE.len())).is_some_and(|s| s.iter().copied().eq(CFILE.chars()))
-    };
+    let cfile_at = |i: usize| chars.get(i..).is_some_and(is_cfile);
     let mut line = String::new();
     let mut quote = Quote::None;
     let mut i = 0;
@@ -2404,7 +2407,7 @@ type Typed = (char, usize, Quote);
 /// its end, and whether it's a command's name, the first word of the
 /// command line or after a `|`, `&`, `;` or `(`. A blank or an operator
 /// (those, `<`, `>` and `)`) out of quotes starts a new one, and `\%` is a
-/// `%`, as `expand` reads it.
+/// `%`, and `\<cfile>` a `<cfile>`, as `expand` reads them.
 fn word_before(command: &str, kind: Kind) -> (Vec<Typed>, Quote, bool) {
     let chars: Vec<char> = command.chars().collect();
     let mut word = Vec::new();
@@ -2416,7 +2419,9 @@ fn word_before(command: &str, kind: Kind) -> (Vec<Typed>, Quote, bool) {
     while i < chars.len() {
         let c = chars[i];
         let next = chars.get(i + 1).copied();
-        if c == '\\' && next == Some('%') || escapes(c, next, kind, quote) {
+        if c == '\\' && (next == Some('%') || is_cfile(&chars[i + 1..]))
+            || escapes(c, next, kind, quote)
+        {
             // a lone escape at the end escapes what's typed next
             if let Some(next) = next {
                 word.push((next, at, quote));
@@ -2449,9 +2454,10 @@ fn word_before(command: &str, kind: Kind) -> (Vec<Typed>, Quote, bool) {
 /// `name` (one Tab completes to) written where `quote` is open in `kind`'s
 /// command line, so the shell reads it as it is: escaped as it must be
 /// there, or for cmd.exe, which can't escape a blank, in a double quote it
-/// opens (and leaves open, as what's typed next goes in it too); and each
-/// `%` as `\%`, which `expand` reads as a `%`. The home dir's `~/` stays,
-/// for the shell to expand.
+/// opens (and leaves open, as what's typed next goes in it too); a line
+/// break in quotes of its own, as after an escape it's left out; and each
+/// `%` as `\%`, and a `<cfile>` as `\<cfile>`, which `expand` reads as
+/// themselves. The home dir's `~/` stays, for the shell to expand.
 fn typed(name: &str, kind: Kind, quote: Quote) -> String {
     let plain = |c: char| {
         let plain = match kind {
@@ -2470,9 +2476,15 @@ fn typed(name: &str, kind: Kind, quote: Quote) -> String {
         typed.push('"');
         quote = Quote::Double;
     }
-    for c in name.chars() {
+    let chars: Vec<char> = name.chars().collect();
+    for (i, &c) in chars.iter().enumerate() {
         match (kind, quote, c) {
             (_, _, '%') => typed.push('\\'),
+            (_, Quote::Single | Quote::Double, '<') if is_cfile(&chars[i..]) => typed.push('\\'),
+            (_, Quote::None, '\n') => {
+                typed.push_str("'\n'");
+                continue;
+            }
             (Kind::Sh, Quote::None, c) if !plain(c) => typed.push('\\'),
             (Kind::Sh, Quote::Double, c) if r#"\"$`"#.contains(c) => typed.push('\\'),
             (Kind::Sh, Quote::Single, '\'') => {
