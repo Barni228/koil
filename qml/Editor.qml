@@ -1759,12 +1759,17 @@ Item {
                 readonly property var inputs: [view.infos, view.links, view.hidden, view.problems, view.layout, room, view.wrapping]
 
                 function refresh() {
-                    const t = editor.latest.text, lines = new Map();
+                    // By where they start, in an object: a Map goes through
+                    // all it has for each (sorted by date, 40,000 files froze
+                    // the window for six seconds).
+                    const t = editor.latest.text, lines = {}, all = [];
                     // The line starting at ls, as { end, note, message, error }.
                     const line = ls => {
-                        if (!lines.has(ls))
-                            lines.set(ls, { end: endColumn(t, ls, Txt.lineEnd(t, ls)), note: "", message: "", error: false });
-                        return lines.get(ls);
+                        if (!lines[ls]) {
+                            lines[ls] = { end: endColumn(t, ls, Txt.lineEnd(t, ls)), note: "", message: "", error: false };
+                            all.push(lines[ls]);
+                        }
+                        return lines[ls];
                     };
                     const any = map => {
                         for (const key in map)
@@ -1783,7 +1788,6 @@ Item {
                         if (!l.message || error && !l.error)
                             Object.assign(l, { message: p.message, error: error });
                     }
-                    const all = Array.from(lines.values());
                     noteColumn = Txt.inLine(all.filter(l => l.note).map(l => ({ own: l.end + gap, width: l.note.length })), room);
                     messageColumn = Txt.inLine(all.filter(l => l.message).map(l => ({ own: messageFrom(l.end, l.note), width: l.message.length })), room);
                     let end = 0;
