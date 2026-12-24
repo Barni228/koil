@@ -251,7 +251,7 @@ Item {
         // The file's colors go before the listing's come, as two
         // highlighters would each take the other's away.
         if (listingColors)
-            system.setTextColors(editor.textDocument, [], [], "", "");
+            system.setTextColors(editor.textDocument, [], [], "", "", "");
         const colors = [];
         for (const icon in iconColors)
             colors.push(icon, iconColors[icon][theme.dark ? 0 : 1]);
@@ -261,7 +261,7 @@ Item {
         // colored as the listing's.
         if (!listingColors)
             system.setTextColors(editor.textDocument, vim.syntax ? theme.syntaxColors() : [],
-                filePath ? [] : colors, String(theme.directory), String(theme.infoColor("execute")));
+                filePath ? [] : colors, String(theme.directory), String(theme.infoColor("execute")), filePath);
         applyPendingLines();
     }
 

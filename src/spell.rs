@@ -386,11 +386,12 @@ pub fn misspelled(
 
 /// The first misspelled word of `text` that starts after `at`, or with
 /// `back` the last that starts before it: going on from the text's start
-/// (or its end), as a search does.
+/// (or its end), as a search does. `state` is what the text starts in.
 pub fn next_misspelled(
     text: &[u16],
     at: usize,
     back: bool,
+    state: State,
     how: How,
     words: &Words,
     matches: Matches,
@@ -398,7 +399,7 @@ pub fn next_misspelled(
     // Each line with the state it starts in, which the lines before it
     // say.
     let mut lines = Vec::new();
-    let mut walk = Walk::new(text, 0, State::Code, how);
+    let mut walk = Walk::new(text, 0, state, how);
     loop {
         let (state, fenced) = (walk.state, walk.fenced);
         let Some((start, line)) = walk.next() else {

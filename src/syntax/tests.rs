@@ -170,7 +170,31 @@ fn test_block_comments() {
     assert_eq!(state, State::Markup);
     assert_eq!(parts_in("b */ -->", State::Markup).1, State::Code);
 
-    for number in [-1, 0, 1, 2] {
+    // One that's a glob's or a regex's, not closed on its line.
+    for line in ["/*.lib", "ls /*;", "/[/*]/g"] {
+        assert_eq!(parts_in(line, State::Code).1, State::Code, "{line}");
+    }
+    assert_eq!(of("/*.x*/ y", Kind::Comment), ["/*.x*/"]);
+    // Files that have none.
+    for name in [
+        ".gitignore",
+        "a/b/run.sh",
+        "Makefile",
+        r"C:\x\Setup.PY",
+        "nginx.conf",
+        ".env",
+    ] {
+        assert_eq!(State::first(name), State::NoBlocks, "{name}");
+    }
+    for name in ["", "main.rs", "a.sh.js", "README.md", "sh", "x.py/notes"] {
+        assert_eq!(State::first(name), State::Code, "{name}");
+    }
+    let (parts, state) = parts_in("for f in /* # x", State::NoBlocks);
+    assert_eq!(parts, [("# x".to_string(), Kind::Comment)]);
+    assert_eq!(state, State::NoBlocks);
+    assert_eq!(parts_in("<!--", State::NoBlocks), (vec![], State::NoBlocks));
+
+    for number in [-1, 0, 1, 2, 3] {
         assert_eq!(State::from_number(number).number(), number.max(0));
     }
 }

@@ -384,13 +384,15 @@ pub mod qobject {
 
         /// Where the first misspelled word after `at` starts, or with
         /// `back` the last before it, going on from the text's other end,
-        /// or -1 for none.
+        /// or -1 for none. `state` is what the text's first line starts
+        /// in (see `line_state`).
         #[qinvokable]
         fn next_misspelled(
             self: &System,
             text: &QString,
             at: i32,
             back: bool,
+            state: i32,
             how: &QString,
             names: bool,
         ) -> i32;
@@ -564,7 +566,8 @@ pub mod qobject {
         /// `executable_color`
         /// are the listing's, as `set_listing_colors` takes them, for the
         /// lines that start with an icon. Neither colors nor icons take
-        /// them away.
+        /// them away. `file` is its path, which says whether it can have
+        /// block comments (see `syntax::State::first`).
         #[qinvokable]
         unsafe fn set_text_colors(
             self: &System,
@@ -573,6 +576,7 @@ pub mod qobject {
             icon_colors: &QStringList,
             directory_color: &QString,
             executable_color: &QString,
+            file: &QString,
         );
 
         /// Tells `set_text_colors` which lines (numbers, from 0) have an
@@ -989,14 +993,24 @@ impl qobject::System {
         text: &QString,
         at: i32,
         back: bool,
+        state: i32,
         how: &QString,
         names: bool,
     ) -> i32 {
         let at = usize::try_from(at).unwrap_or(0);
+        let state = State::from_number(state);
         spelled(how, names)
             .and_then(|how| {
                 let words = spell_words();
-                spell::next_misspelled(text.as_slice(), at, back, how, &words, &pattern_matches)
+                spell::next_misspelled(
+                    text.as_slice(),
+                    at,
+                    back,
+                    state,
+                    how,
+                    &words,
+                    &pattern_matches,
+                )
             })
             .map_or(-1, |word| word.start as i32)
     }
@@ -1113,7 +1127,7 @@ impl qobject::System {
         );
         set_text_colors(
             text_document, colors: &QStringList, icon_colors: &QStringList,
-            directory_color: &QString, executable_color: &QString
+            directory_color: &QString, executable_color: &QString, file: &QString
         );
         set_text_entry_lines(
             text_document, entry_lines: &QStringList, executable_lines: &QStringList

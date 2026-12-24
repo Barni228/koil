@@ -220,9 +220,15 @@ fn test_entries_in_the_scratchpad() {
 fn test_next() {
     let text = utf16("teh one\nfine\nwrod teh");
     let next = |at, back| {
-        next_misspelled(&text, at, back, how(Text::Prose), &none(), &|_, _| {
-            Vec::new()
-        })
+        next_misspelled(
+            &text,
+            at,
+            back,
+            State::Code,
+            how(Text::Prose),
+            &none(),
+            &|_, _| Vec::new(),
+        )
         .map(|r| r.start)
     };
     assert_eq!(Some(13), next(0, false));
@@ -237,9 +243,15 @@ fn test_next() {
     // Alone, it's found from itself; and there may be none.
     let one = utf16("a teh");
     let all = |text: &[u16]| {
-        next_misspelled(text, 2, false, how(Text::Prose), &none(), &|_, _| {
-            Vec::new()
-        })
+        next_misspelled(
+            text,
+            2,
+            false,
+            State::Code,
+            how(Text::Prose),
+            &none(),
+            &|_, _| Vec::new(),
+        )
     };
     assert_eq!(Some(2..5), all(&one));
     assert_eq!(None, all(&utf16("fine")));
@@ -250,7 +262,16 @@ fn test_next() {
 fn test_next_knows_comments() {
     let text = utf16("/* teh\nteh */\nhte = 1\n```\nteh");
     let next = |at, kind| {
-        next_misspelled(&text, at, false, how(kind), &none(), &|_, _| Vec::new()).map(|r| r.start)
+        next_misspelled(
+            &text,
+            at,
+            false,
+            State::Code,
+            how(kind),
+            &none(),
+            &|_, _| Vec::new(),
+        )
+        .map(|r| r.start)
     };
     assert_eq!(Some(7), next(3, Text::Comments));
     assert_eq!(Some(3), next(7, Text::Comments));

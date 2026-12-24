@@ -2872,7 +2872,8 @@ ApplicationWindow {
         const why = notSpelled();
         if (why)
             return why;
-        const next = system.nextMisspelled(t, at, back, editorView.spelling, vim.spellNames);
+        const next = system.nextMisspelled(t, at, back, system.lineState(editorView.textArea.textDocument, 0),
+            editorView.spelling, vim.spellNames);
         return next < 0 ? "No misspelled words" : next;
     }
 

@@ -36,9 +36,72 @@ pub enum State {
     Slashes,
     /// In a `<!-- -->` comment.
     Markup,
+    /// Code in a file that can have neither (see `State::first`).
+    NoBlocks,
 }
 
 impl State {
+    /// What the first line of the file `name` starts in: `NoBlocks` for the
+    /// kinds that have no `/* */`, but often a glob or a path that starts
+    /// as one (`/*` in a `.gitignore`, `ls /*`), which would make a comment
+    /// of all the rest.
+    pub fn first(name: &str) -> State {
+        const EXTENSIONS: &[&str] = &[
+            "bash",
+            "bat",
+            "bats",
+            "cfg",
+            "cmake",
+            "cmd",
+            "conf",
+            "csv",
+            "env",
+            "fish",
+            "ini",
+            "ksh",
+            "mk",
+            "properties",
+            "ps1",
+            "psm1",
+            "py",
+            "pyi",
+            "pyw",
+            "rb",
+            "sh",
+            "toml",
+            "tsv",
+            "yaml",
+            "yml",
+            "zsh",
+        ];
+        const NAMES: &[&str] = &[
+            ".bash_profile",
+            ".bashrc",
+            ".editorconfig",
+            ".env",
+            ".gitattributes",
+            ".profile",
+            ".zprofile",
+            ".zshenv",
+            ".zshrc",
+            "codeowners",
+            "crontab",
+            "dockerfile",
+            "gemfile",
+            "gnumakefile",
+            "justfile",
+            "makefile",
+            "rakefile",
+        ];
+        let name = name.rsplit(['/', '\\']).next().unwrap_or_default();
+        let name = name.to_lowercase();
+        let extension = name.rsplit_once('.').map_or("", |(_, extension)| extension);
+        let none = extension.ends_with("ignore")
+            || EXTENSIONS.contains(&extension)
+            || NAMES.contains(&name.as_str());
+        if none { State::NoBlocks } else { State::Code }
+    }
+
     /// As a QSyntaxHighlighter's block state, which is -1 (`Code`) for a
     /// line it has none for.
     pub fn number(self) -> i32 {
@@ -46,6 +109,7 @@ impl State {
             State::Code => 0,
             State::Slashes => 1,
             State::Markup => 2,
+            State::NoBlocks => 3,
         }
     }
 
@@ -53,6 +117,7 @@ impl State {
         match number {
             1 => State::Slashes,
             2 => State::Markup,
+            3 => State::NoBlocks,
             _ => State::Code,
         }
     }
@@ -60,7 +125,7 @@ impl State {
     /// What ends the comment it's in.
     fn close(self) -> Option<&'static str> {
         match self {
-            State::Code => None,
+            State::Code | State::NoBlocks => None,
             State::Slashes => Some("*/"),
             State::Markup => Some("-->"),
         }
@@ -188,6 +253,8 @@ fn code(line: &[u16], state: State, spans: &mut Vec<Span>) -> State {
     let mut i = 0;
     // The brackets opened before `i` on the line and still open there.
     let mut open = 0usize;
+    let blocks = state != State::NoBlocks;
+    let none = if blocks { State::Code } else { state };
     if let Some(close) = state.close() {
         match find_end(line, 0, close) {
             Some(end) => {
@@ -209,14 +276,16 @@ fn code(line: &[u16], state: State, spans: &mut Vec<Span>) -> State {
             // `range(n // 2)`, whose line goes on to close a bracket
             // opened before it).
             ((blank_before || is_any(before, b";{}")) && !(open > 0 && closes_before(line, i + 2)))
-                .then_some(State::Code)
+                .then_some(none)
         } else if u == SLASH && at(line, i + 1) == STAR {
-            // Not a glob's (`src/*`).
-            (blank_before || is_any(before, b"({[,;=")).then_some(State::Slashes)
-        } else if starts_with(line, i, "<!--") {
+            // Not a glob's (`src/*`, or `/*.lib`), nor a regex's (`[/*]`).
+            let starts = blank_before || is_any(before, b"({[,;=");
+            let glob = is_any(at(line, i + 2), b".;]") && find_end(line, i + 2, "*/").is_none();
+            (blocks && starts && !glob).then_some(State::Slashes)
+        } else if blocks && starts_with(line, i, "<!--") {
             Some(State::Markup)
         } else if u == HASH && blank_before && starts_hash_comment(line, i) {
-            Some(State::Code)
+            Some(none)
         } else {
             None
         };
@@ -255,7 +324,7 @@ fn code(line: &[u16], state: State, spans: &mut Vec<Span>) -> State {
         }
         i += 1;
     }
-    State::Code
+    none
 }
 
 /// Whether `line` from `i` closes a bracket opened before `i`: counting

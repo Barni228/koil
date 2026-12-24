@@ -50,6 +50,11 @@ mod bridge {
         #[cxx_name = "syntaxSpans"]
         fn syntax_spans(line: &[u16], state: i32, spans: &mut Vec<SyntaxSpan>) -> i32;
 
+        /// What the first line of the file at `path` starts in (see
+        /// `syntax::State::first`).
+        #[cxx_name = "syntaxStart"]
+        fn syntax_start(path: &QString) -> i32;
+
         /// Work on a thread of its own, which `waitForWork` waits for (see
         /// work.rs).
         type Work;
@@ -344,6 +349,7 @@ mod bridge {
             icon_colors: &QStringList,
             directory_color: &QString,
             executable_color: &QString,
+            file: &QString,
         );
 
         /// Which lines of a file's QQuickTextDocument have an entry, and
@@ -468,6 +474,10 @@ mod bridge {
         #[cxx_name = "regexGroupNames"]
         fn regex_group_names(pattern: &QString, flags: &QString) -> QStringList;
     }
+}
+
+fn syntax_start(path: &QString) -> i32 {
+    syntax::State::first(&path.to_string()).number()
 }
 
 fn syntax_spans(line: &[u16], state: i32, spans: &mut Vec<SyntaxSpan>) -> i32 {

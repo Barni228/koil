@@ -98,7 +98,7 @@ Rectangle {
     function colorText() {
         if (system)
             system.setTextColors(textView.textDocument, syntax ? theme.syntaxColors() : [], [],
-                String(theme.directory), String(theme.infoColor("execute")));
+                String(theme.directory), String(theme.infoColor("execute")), path);
     }
     function colorFolder() {
         if (!system)
@@ -110,7 +110,7 @@ Rectangle {
             String(theme.directory));
     }
     // What the colors are made of: when any changes, they're given again.
-    readonly property var textColorInputs: [system, syntax, theme.dark, theme.directory]
+    readonly property var textColorInputs: [system, syntax, theme.dark, theme.directory, path]
     readonly property var folderColorInputs: [system, colors, theme.dark, theme.directory]
     onTextColorInputsChanged: colorText()
     onFolderColorInputsChanged: colorFolder()

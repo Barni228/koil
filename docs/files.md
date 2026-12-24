@@ -358,7 +358,13 @@
   relative one that looks like one (`src/main.rs`, `a/b/c`, `docs/`, but
   not `and/or`, `km/h`, `1/2`). Strings and comments are found as their
   starts come, left to right, so a `#` in a string isn't a comment. A `/*
-  */` or `<!-- -->` goes on to the next line as the block's state. Every
+  */` or `<!-- -->` goes on to the next line as the block's state. But a
+  glob's isn't one (`/*.lib`, a regex's `[/*]`, with no `*/` on the line),
+  and the kinds of files that have no such comments start none
+  (`State::first`, by the name: a `.gitignore`, a shell script, Python,
+  YAML…; their first line starts in `NoBlocks`, which goes on from line to
+  line as a comment does), as a `/*` there is a glob that nothing closes,
+  and all the rest of the file was a comment. Else every
   file has every comment, whatever its name, as it knows no language: a
   Markdown heading (`# Title`) is colored as one, and so is what follows
   a Python division (`a // b`), but for one whose line goes on to close a

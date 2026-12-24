@@ -362,13 +362,15 @@ void setOutputColors(QObject* textDocument,
 // are pasted), a line of an
 // entry pasted with its ID (see setTextEntryLines) is colored as the
 // listing's instead (see setListingColors): its icon, its dirs, and its
-// name if it can be run. It follows edits. Neither colors nor icons take
-// them away.
+// name if it can be run. `file` is its path, whose name says whether it can
+// have block comments. It follows edits. Neither colors nor icons take them
+// away.
 void setTextColors(QObject* textDocument,
                    const QStringList& colors,
                    const QStringList& iconColors,
                    const QString& directoryColor,
-                   const QString& executableColor);
+                   const QString& executableColor,
+                   const QString& file);
 
 // Tells setTextColors which lines (numbers, from 0) start with an icon
 // hiding an entry's ID, and which of those have a file that can be run, as

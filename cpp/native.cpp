@@ -654,6 +654,8 @@ public:
   QTextCharFormat executableName;
   QSet<int> entries;
   QSet<int> executable;
+  // What the first line starts in (syntax.rs's State::first).
+  int first = -1;
 
   // Takes the lines of the entries and of the files that can be run, and
   // colors those that were colored otherwise, as setEntryLines does: by
@@ -741,7 +743,7 @@ private:
       block.setUserState(-1);
     } else {
       block.setUserState(
-        syntaxSpans(line, before.isValid() ? before.userState() : -1, spans));
+        syntaxSpans(line, before.isValid() ? before.userState() : first, spans));
       for (const auto& span : spans)
         colors.append({ span.start, span.length, formats.value(static_cast<int>(span.kind)) });
     }
@@ -2489,7 +2491,10 @@ lineState(QObject* textDocument, int position)
 {
   auto* document = documentOf(textDocument);
   const QTextBlock before = document ? document->findBlock(position).previous() : QTextBlock();
-  return before.isValid() ? before.userState() : -1;
+  if (before.isValid())
+    return before.userState();
+  const auto* colors = childOf<TextColors>(textDocument);
+  return colors ? colors->first : -1;
 }
 
 QString
@@ -2757,12 +2762,14 @@ setTextColors(QObject* textDocument,
               const QStringList& colors,
               const QStringList& iconColors,
               const QString& directoryColor,
-              const QString& executableColor)
+              const QString& executableColor,
+              const QString& file)
 {
   auto* document = documentOf(textDocument);
   if (!document)
     return;
   auto* textColors = childOf<TextColors>(textDocument);
+  const int first = syntaxStart(file);
   const auto icons = colorsByKey(iconColors);
   if (colors.isEmpty() && icons.isEmpty()) {
     if (textColors) {
@@ -2784,16 +2791,19 @@ setTextColors(QObject* textDocument,
     textColors->icons = icons;
     textColors->directory = directory;
     textColors->executableName = executableName;
+    textColors->first = first;
     textColors->recolor();
     return;
   }
   if (formats == textColors->formats && icons == textColors->icons &&
-      directory == textColors->directory && executableName == textColors->executableName)
+      directory == textColors->directory && executableName == textColors->executableName &&
+      first == textColors->first)
     return;
   textColors->formats = formats;
   textColors->icons = icons;
   textColors->directory = directory;
   textColors->executableName = executableName;
+  textColors->first = first;
   // Once the event loop runs, as going to a file from the scratchpad (or
   // back, whose icons differ) sets them right before its text, which
   // setText colors as it puts it in (and then it isn't stale): coloring
