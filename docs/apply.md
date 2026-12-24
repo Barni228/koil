@@ -57,7 +57,8 @@
   and Space a would (from the path field too), as far back as changes
   what applying does: an update can be a step that doesn't (a renamed
   entry's icon), which the next update would do again, so `u` never got
-  past it. Koil reads the listing after each step (`readListing`, the
+  past it, and past a text it can't read, as a copy's between `yyp` and
+  its new name, which was an error that closed the question. Koil reads the listing after each step (`readListing`, the
   update of `tryUpdate` without showing it), and it's shown once, after
   the last, then asked again with the current line at the same index
   (`ask`'s `row`), the lines still there picked as they were, and one

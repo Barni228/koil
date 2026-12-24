@@ -3655,7 +3655,8 @@ ApplicationWindow {
     // Esc, u and Space a would, also from the path field, as far back as
     // changes what applying does: a step that doesn't (a renamed entry's
     // icon, which updating changes) would be done again by the update, so
-    // u would never get past it. Koil reads the listing after each, and
+    // u would never get past it, and past what can't be read (the line `yyp`
+    // copied, not renamed yet). Koil reads the listing after each, and
     // it's shown again only after the last, as showing it is such a step.
     // Then it asks again about the changes there are now, as the question
     // was: the current line at the same place, and the lines still there
@@ -3674,14 +3675,20 @@ ApplicationWindow {
         while (same && vim.undoStack.length) {
             // Also while it's read-only, as Discard does there.
             vim.koilsEdit(() => vim.startCommand(["u"]));
-            r = readListing();
+            r = readListing("", "", true);
+            // Halfway through a change of several, as a line pasted, and
+            // then renamed, to copy a file.
+            if (!r.ok && unreadable(r))
+                continue;
             same = r.ok && !r.moved;
             if (same) {
                 actions = JSON.parse(koil.actions());
                 same = actions.map(a => a.text).join("\n") === shown;
             }
         }
-        if (same && appliedFrom.length) {
+        if (r && !r.ok && unreadable(r))
+            vim.showError(r.message);
+        if (same && (!r || r.ok) && appliedFrom.length) {
             undoApplied(inPath, row);
             return;
         }
