@@ -50,6 +50,13 @@ ApplicationWindow {
     property var pendingIconColor: ["", ""]
     property var pendingLines: []
     property var executableLines: []
+    // From how many entries on a listing's pending lines are found only
+    // once its edits stop, and whether they're to be (see
+    // updatePendingLines).
+    readonly property int longListing: 5000
+    property bool pendingLate: false
+    // See hiddenJson.
+    property var hiddenMade: null
     property var entryLines: []
     // What the listing shows after each entry's line, by its ID: its size,
     // a date or how many items are in it, when it's sorted by one (see
@@ -1536,7 +1543,7 @@ ApplicationWindow {
         const field = reach(t.path), target = open ? reach(open) : "";
         if (field === null || target === null)
             return { ok: false, problems: [], pathProblems: [], moved: false, from: "", message: "" };
-        const r = JSON.parse(koil.update(field, editorView.textArea.text, JSON.stringify(editorView.hidden), target,
+        const r = JSON.parse(koil.update(field, editorView.textArea.text, hiddenJson(editorView.hidden), target,
             open ? words || "" : t.words));
         if (!r.ok) {
             if (r.problems.length)
@@ -1791,7 +1798,7 @@ ApplicationWindow {
         syncRead = false;
         syncing = { text: editorView.textArea.latest.text, hidden: editorView.hidden, started: Date.now() };
         const of = activeView === editorView ? vim : editorView.saved, undo = of?.undoStack ?? [], redo = of?.redoStack ?? [];
-        if (koil.sync(syncing.text, JSON.stringify(syncing.hidden), undo.length || redo.length ? JSON.stringify({ undo: undo, redo: redo }) : ""))
+        if (koil.sync(syncing.text, hiddenJson(syncing.hidden), undo.length || redo.length ? JSON.stringify({ undo: undo, redo: redo }) : ""))
             syncDone();
     }
 
@@ -2012,13 +2019,25 @@ ApplicationWindow {
     // those of files that can be run (see listing::pending_lines), after
     // every edit. Called later after vim's: halfway through one, its hidden
     // text isn't up to date, and coloring counts as a text change, which
-    // would make it shift that text again.
+    // would make it shift that text again. In a listing of `longListing`
+    // entries or more, only once the edits stop (see checkTimer): it goes
+    // through all of them, 0.3 s for each letter typed with 200,000.
     function updatePendingLines() {
+        pendingLate = false;
         koilAtText();
-        const lines = listing ? JSON.parse(koil.pendingLines(editorView.textArea.text, JSON.stringify(editorView.hidden)))
+        const lines = listing ? JSON.parse(koil.pendingLines(editorView.textArea.text, hiddenJson(editorView.hidden)))
             : { pending: [], executable: [] };
         pendingLines = lines.pending;
         executableLines = lines.executable;
+    }
+
+    // The hidden text `list` for Koil, made once for as long as it's the
+    // same list (vim makes another for each edit): a long listing's took as
+    // long as what Koil does with it.
+    function hiddenJson(list) {
+        if (!hiddenMade || hiddenMade.list !== list)
+            hiddenMade = { list: list, json: JSON.stringify(list) };
+        return hiddenMade.json;
     }
 
     // Finds the listing's problems. On a share whose server takes a while to
@@ -2028,7 +2047,7 @@ ApplicationWindow {
     function checkListing(shown) {
         checkTimer.stop();
         koilAtText();
-        const found = listing ? koil.check(editorView.textArea.text, JSON.stringify(editorView.hidden)) : "[]";
+        const found = listing ? koil.check(editorView.textArea.text, hiddenJson(editorView.hidden)) : "[]";
         checking = found === "";
         if (!checking)
             problems = JSON.parse(found);
@@ -2260,7 +2279,7 @@ ApplicationWindow {
         }
         const t = editorView.textArea.text;
         const p = activeView === editorView ? vim.cursor : editorView.saved?.cursor ?? 0;
-        const up = JSON.parse(koil.up(t, JSON.stringify(editorView.hidden), Txt.lineOf(t, p) - 1, count));
+        const up = JSON.parse(koil.up(t, hiddenJson(editorView.hidden), Txt.lineOf(t, p) - 1, count));
         walkTo(up.open, up.from);
     }
 
@@ -2298,7 +2317,7 @@ ApplicationWindow {
     function openEntry() {
         koilAtText();
         const t = editorView.textArea.text, line = Txt.lineOf(t, vim.cursor) - 1;
-        const target = JSON.parse(koil.targetOnLine(t, JSON.stringify(vim.hidden), line));
+        const target = JSON.parse(koil.targetOnLine(t, hiddenJson(vim.hidden), line));
         if (!target) {
             return false;
         } else if (target.error !== undefined) {
@@ -2421,7 +2440,7 @@ ApplicationWindow {
             return { path: filePath, message: filePath ? "" : "Nothing here is on disk" };
         const t = editorView.textArea.text;
         const line = activeView === pathView ? -1 : Txt.lineOf(t, vim.cursor) - 1;
-        return JSON.parse(koil.pathOnLine(t, JSON.stringify(vim.hidden), line));
+        return JSON.parse(koil.pathOnLine(t, hiddenJson(vim.hidden), line));
     }
 
     // Space r: shows the entry on the cursor's line (the file, in one) in
@@ -5177,8 +5196,17 @@ ApplicationWindow {
 
         interval: 200
         // Not while Koil waits (see Koil.waiting): the text may be of a
-        // listing it has left.
-        onTriggered: koil.waiting ? restart() : root.checkListing()
+        // listing it has left. In a long one, with its pending lines, which
+        // weren't found at each edit.
+        onTriggered: {
+            if (koil.waiting) {
+                restart();
+                return;
+            }
+            root.checkListing();
+            if (root.pendingLate)
+                root.updatePendingLines();
+        }
     }
 
     Vim {
@@ -5684,7 +5712,10 @@ ApplicationWindow {
             if (root.listing) {
                 root.stopSync();
                 checkTimer.restart();
-                Qt.callLater(root.updatePendingLines);
+                if (editorView.hidden.length < root.longListing)
+                    Qt.callLater(root.updatePendingLines);
+                else
+                    root.pendingLate = true;
                 Qt.callLater(root.followCursor); // another entry can be on the line
                 // Once vim has the hidden text of the editor's own edits
                 // (typing: see trackEdit), which come after this.

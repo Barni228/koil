@@ -1172,7 +1172,11 @@
   view are now: see Measured lines), then `checkListing` 0.8 s and
   `updatePendingLines` 0.5 s. A `:%s` of every line took 23 s, and the
   `check` after it over a minute, as koil-core asks the disk about each
-  new name.
+  new name. Typing there took 0.4 s a letter, nearly all of it finding the
+  pending lines anew at each (all the text and hidden text, as JSON): from
+  `longListing` (5,000) entries on, that's done with the check, once the
+  edits stop (`checkTimer`), and the hidden text's JSON is kept while it's
+  the same (`hiddenJson`).
 - **Names a line can't have**: Qt's `TextArea` ends a line at a `\r`,
   U+2028 or U+2029 too, takes a `\r` and the line break after it for one,
   and gives a no-break space back as a space, and `parse` trims a name. So
