@@ -430,7 +430,8 @@
   edits are taken back through the step, to where they are in the text
   before it, for the next one. A step an edit touches (overlaps; touching
   is fine) can't be undone any more, and the stack keeps only the newer
-  ones. An insert going on is committed first and goes on as a new change.
+  ones. Each step also has what the text after it is of (`base`), for what
+  Koil had pending in other listings then (see Update). An insert going on is committed first and goes on as a new change.
   The cursors move past the edits (`movedPast`: in a replaced line, as far
   in as they were). With `undoable` (an answer to a question), it's a
   change like any other.

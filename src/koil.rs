@@ -118,6 +118,24 @@ pub mod qobject {
         #[qinvokable]
         fn watch(self: Pin<&mut Koil>);
 
+        /// Keeps what's pending elsewhere than in the listing (in others, or
+        /// under names it doesn't show, as `dir/a`), for `back_elsewhere`,
+        /// and gives its number, that of the same if it was kept (see
+        /// koil-core's `Koil::keep_elsewhere`).
+        #[qinvokable]
+        fn keep_elsewhere(self: Pin<&mut Koil>) -> i32;
+
+        /// Has what `keep_elsewhere` kept as `kept` pending elsewhere again,
+        /// as vim's undo gave the listing the text from then: the next
+        /// `update` reads it so.
+        #[qinvokable]
+        fn back_elsewhere(self: Pin<&mut Koil>, kept: i32);
+
+        /// Forgets what `keep_elsewhere` kept, as a listing is shown whose
+        /// undo history starts over.
+        #[qinvokable]
+        fn forget_elsewhere(self: Pin<&mut Koil>);
+
         /// Reads what's open from disk again, to follow what changed there
         /// in the listing `text` (with `hidden`), as the user has it now,
         /// while they go on (on a thread; `work::run` would drop what they
@@ -1267,6 +1285,20 @@ impl qobject::Koil {
         for dir in unwatched {
             rust.sizes.unwatched(&dir);
         }
+    }
+
+    fn keep_elsewhere(self: Pin<&mut Self>) -> i32 {
+        self.rust_mut().koil.keep_elsewhere() as i32
+    }
+
+    fn back_elsewhere(self: Pin<&mut Self>, kept: i32) {
+        if self.busy().is_none() {
+            self.rust_mut().koil.back_elsewhere(kept as usize);
+        }
+    }
+
+    fn forget_elsewhere(self: Pin<&mut Self>) {
+        self.rust_mut().koil.forget_elsewhere();
     }
 
     fn sync(mut self: Pin<&mut Self>, text: &QString, hidden: &QString, steps: &QString) -> bool {

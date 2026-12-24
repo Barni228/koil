@@ -12,7 +12,9 @@ use crate::sizes::SizeOf;
 /// A step of vim's undo or redo stack, as Vim.qml keeps it: at `start`,
 /// undo puts `removed` in place of `inserted`, and redo the other way
 /// round, with what their icons hide (`at` counts from `start`), and the
-/// cursor goes to `cursor`, where it was before the change.
+/// cursor goes to `cursor`, where it was before the change. `base` is what
+/// Koil had pending elsewhere from after it on (see Vim.qml's `base`), if
+/// it says.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Step {
@@ -22,13 +24,18 @@ pub struct Step {
     pub removed_hidden: Vec<Hidden>,
     pub inserted_hidden: Vec<Hidden>,
     pub cursor: usize,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base: Option<u32>,
 }
 
-/// Vim's undo and redo stacks, each with its newest step last.
+/// Vim's undo and redo stacks, each with its newest step last, and what
+/// Koil had pending elsewhere before the first step, if that changed.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Steps {
     pub undo: Vec<Step>,
     pub redo: Vec<Step>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base: Option<u32>,
 }
 
 /// How much text (in UTF-16) `follow` goes through at most, all the texts
@@ -173,6 +180,7 @@ fn step(older: &State, newer: &State, cursor: usize) -> Option<Step> {
         removed_hidden,
         inserted_hidden,
         cursor: cursor.min(old.len()),
+        base: None,
     })
 }
 
@@ -239,6 +247,9 @@ pub fn follow(
     };
     let last = (now.edited(merged), merged.to_vec());
 
+    // The `base` of a step that changes nothing any more is that of the text
+    // before it then.
+    let mut base = None;
     let mut undo = Vec::new();
     let (mut at, mut after) = (now.clone(), last.clone());
     for s in steps.undo.iter().rev() {
@@ -252,9 +263,16 @@ pub fn follow(
             &s.removed_hidden,
         );
         let older = changed(&at);
-        undo.extend(step(&older.0, &after.0, past(s.cursor, &older.1)));
+        base = base.or(s.base);
+        if let Some(made) = step(&older.0, &after.0, past(s.cursor, &older.1)) {
+            undo.push(Step {
+                base: base.take(),
+                ..made
+            });
+        }
         after = older;
     }
+    let first = base.take();
     let mut redo = Vec::new();
     let (mut at, mut after) = (now, last);
     for s in steps.redo.iter().rev() {
@@ -268,12 +286,22 @@ pub fn follow(
             &s.inserted_hidden,
         );
         let newer = changed(&at);
-        redo.extend(step(&after.0, &newer.0, past(s.cursor, &after.1)));
+        base = s.base.or(base);
+        if let Some(made) = step(&after.0, &newer.0, past(s.cursor, &after.1)) {
+            redo.push(Step {
+                base: base.take(),
+                ..made
+            });
+        }
         after = newer;
     }
     undo.reverse();
     redo.reverse();
-    Some(Steps { undo, redo })
+    Some(Steps {
+        undo,
+        redo,
+        base: first,
+    })
 }
 
 impl Known {

@@ -42,8 +42,8 @@
   went with the picked ones too; "discarded" says it did none, as the
   list's colors are those of changes not made yet), and shows the
   listing again as an edit (`showListing` not `moved`, as the IDs stay),
-  which `u` takes back, but only for what the listing shows (another
-  dir's changes are gone). With none picked, Yes and Discard are off
+  which `u` takes back, also another dir's changes (see Update in
+  docs/listing.md: `koilAtText`). With none picked, Yes and Discard are off
   ("Pick what to apply or discard"). After either, if any are left, the
   question is asked again about those (`askAgain`, from the listing as
   it is now), so what was left out can be applied or discarded next, as

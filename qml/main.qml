@@ -246,6 +246,8 @@ ApplicationWindow {
     // (see syncListing), and whether what goes against the user's edits is
     // being asked about.
     property bool diskChanged: false
+    // What Koil has pending elsewhere than in the listing (see koilAtText).
+    property int koilBase: 0
     property bool askingConflicts: false
     // The listing Koil reads the disk again for (see syncListing), as {
     // text, hidden, started }, until what it read is shown, or null;
@@ -1167,7 +1169,9 @@ ApplicationWindow {
         } else {
             listing = true;
             load(r.text, r.hidden, "");
+            koil.forgetElsewhere();
         }
+        keepBase();
         // The notes' room (sorted by size or a date) before the view is
         // placed: while lines wrap, it changes the rows names go on to.
         editorView.fixLineFormat();
@@ -1526,6 +1530,7 @@ ApplicationWindow {
     function readListing(open, words, toHold) {
         // Not a preview (a :s's, the find bar's): the text as it was.
         vim.endPreview();
+        koilAtText();
         // A share written as a URL is mounted first (see reach).
         const t = fieldTarget();
         const field = reach(t.path), target = open ? reach(open) : "";
@@ -1540,8 +1545,34 @@ ApplicationWindow {
                 pathProblems = r.pathProblems;
             if (!toHold || !unreadable(r))
                 vim.showError(r.message);
+        } else if (!r.moved) {
+            koilBase = koil.keepElsewhere();
         }
         return r;
+    }
+
+    // Has Koil read the listing as it was when it had the text it has now:
+    // what an update moves out of it (a file renamed to `dir/a`) is pending
+    // elsewhere from then on, and the texts undo goes back to, from before
+    // that, don't say so (see Koil.keepElsewhere). Each text of vim's has
+    // the number of what was pending then (Vim.base).
+    function koilAtText() {
+        const s = editorView.saved || {};
+        const base = activeView === editorView ? vim.base() : vim.baseOf(s.undoStack || [], s.base || 0);
+        if (!listing || base === koilBase || koil.waiting)
+            return;
+        koil.backElsewhere(base);
+        koilBase = base;
+    }
+
+    // Has the text the listing has now be the one of what Koil has pending
+    // elsewhere now, for koilAtText.
+    function keepBase() {
+        koilBase = koil.keepElsewhere();
+        if (activeView === editorView)
+            vim.setBase(koilBase);
+        else
+            editorView.saved = vim.withBase(editorView.saved || {}, koilBase);
     }
 
     // [ (`steps` -1, or -3 for 3[) and ] (1): the location the user
@@ -1755,6 +1786,7 @@ ApplicationWindow {
     function syncListing() {
         if (!diskChanged || !canSync)
             return;
+        koilAtText();
         diskChanged = false;
         syncRead = false;
         syncing = { text: editorView.textArea.latest.text, hidden: editorView.hidden, started: Date.now() };
@@ -1924,12 +1956,15 @@ ApplicationWindow {
     // it's shown again. They can change only what undo goes back to
     // (`steps`), as when the user renamed what was renamed on disk.
     function mergeListing(merge, undoable) {
-        if (!merge.edits.length && !merge.steps)
+        if (!merge.edits.length && !merge.steps) {
+            keepBase();
             return;
+        }
         iconColors = Object.assign({}, iconColors, merge.colors);
         const inPath = activeView === pathView, wasEdited = isEdited();
         activate(editorView);
         vim.mergeEdits(merge.edits, undoable, merge.steps);
+        keepBase();
         if (inPath)
             activate(pathView);
         if (!merge.edits.length)
@@ -1979,6 +2014,7 @@ ApplicationWindow {
     // text isn't up to date, and coloring counts as a text change, which
     // would make it shift that text again.
     function updatePendingLines() {
+        koilAtText();
         const lines = listing ? JSON.parse(koil.pendingLines(editorView.textArea.text, JSON.stringify(editorView.hidden)))
             : { pending: [], executable: [] };
         pendingLines = lines.pending;
@@ -1991,6 +2027,7 @@ ApplicationWindow {
     // anew).
     function checkListing(shown) {
         checkTimer.stop();
+        koilAtText();
         const found = listing ? koil.check(editorView.textArea.text, JSON.stringify(editorView.hidden)) : "[]";
         checking = found === "";
         if (!checking)
@@ -2259,6 +2296,7 @@ ApplicationWindow {
     // Opens the dir or file on the cursor's line in the listing (Enter, gf),
     // creating a new file first. False if the line has no entry.
     function openEntry() {
+        koilAtText();
         const t = editorView.textArea.text, line = Txt.lineOf(t, vim.cursor) - 1;
         const target = JSON.parse(koil.targetOnLine(t, JSON.stringify(vim.hidden), line));
         if (!target) {
@@ -3346,6 +3384,7 @@ ApplicationWindow {
     function copyFirst(path, open) {
         const t = listing ? editorView.textArea.text : heldListing ? heldListing.text : "";
         const hidden = listing ? editorView.hidden : heldListing ? heldListing.buffer.hidden : [];
+        koilAtText();
         const r = JSON.parse(koil.copiesOf(path, t, JSON.stringify(hidden)));
         if (r.message) {
             vim.showError(r.message);
@@ -3686,6 +3725,7 @@ ApplicationWindow {
         if (u.ok && !u.moved) {
             vim.replaceText(before.text, before.hidden);
             vim.enterBuffer(Object.assign({}, before.buffer, { hidden: before.hidden }));
+            koilBase = vim.base();
             // As Koil has it, which is the same, unless its sizes, say,
             // sort it another way now: as an edit, which u takes back.
             showListing(false, "", before.spot);

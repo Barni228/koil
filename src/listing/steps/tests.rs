@@ -206,6 +206,43 @@ fn test_undo_written_and_came() {
     assert_eq!(vim.steps.undo, []);
 }
 
+/// What Koil had elsewhere goes with the text it was of, also once the step
+/// after which it had it is gone.
+#[test]
+fn test_undo_keeps_bases() {
+    let mut vim = Vim::open(&["a", "b", "c", "d"]);
+    for (names_, base) in [
+        (&["a", "b", "c", "x<-d"][..], 1),
+        (&["a", "b", "x"], 2),
+        (&["y<-a", "b", "x"], 3),
+    ] {
+        vim.edit(|_| names(names_));
+        vim.steps.undo.last_mut().unwrap().base = Some(base);
+    }
+    fs::remove_file(vim.path("c")).unwrap();
+    vim.sync();
+    let bases = |steps: &[Step]| -> Vec<Option<u32>> { steps.iter().map(|s| s.base).collect() };
+    // Deleting `c` is no step now.
+    assert_eq!(bases(&vim.steps.undo), [Some(2), Some(3)]);
+    assert_eq!(vim.steps.base, None);
+    fs::remove_file(vim.path("d")).unwrap();
+    vim.sync();
+    assert_eq!(bases(&vim.steps.undo), [Some(3)]);
+    assert_eq!(vim.steps.base, Some(2));
+    // Nor is a step to redo.
+    let mut vim = Vim::open(&["a", "b"]);
+    for (names_, base) in [(&["x<-a", "b"][..], 1), (&["x", "y<-b"], 2)] {
+        vim.edit(|_| names(names_));
+        vim.steps.undo.last_mut().unwrap().base = Some(base);
+    }
+    vim.steps.undo[1].base = None;
+    vim.undo();
+    vim.undo();
+    fs::remove_file(vim.path("a")).unwrap();
+    vim.sync();
+    assert_eq!(bases(&vim.steps.redo), [Some(1)]);
+}
+
 /// The names of two units a character are cut between them, and the
 /// cursor stays by what it was.
 #[test]

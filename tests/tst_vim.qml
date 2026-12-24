@@ -7019,6 +7019,59 @@ TestCase {
         compare(editor.text, "\nb\nc");
     }
 
+    // Koil's own steps, made of what changed on disk, take the place of vim's,
+    // also where no line changes.
+    function test_mergeEditsSteps() {
+        load("a\nb");
+        keys("x");
+        const step = { start: 0, removed: "c", inserted: "", removedHidden: [], insertedHidden: [], cursor: 0 };
+        vim.mergeEdits([], false, { undo: [step], redo: [] });
+        compare(editor.text, "\nb");
+        keys("u");
+        compare(editor.text, "c\nb");
+        vim.mergeEdits([{ start: 3, end: 3, text: "\nd", hidden: [] }], false, { undo: [], redo: [step], base: 4 });
+        compare(vim.base(), 4);
+        keys("u");
+        compare(editor.text, "c\nb\nd");
+        keys("<C-r>");
+        compare(editor.text, "\nb\nd");
+    }
+
+    // What setBase says goes with the text, wherever undo and redo have it:
+    // what Koil had pending in other listings then.
+    function test_base() {
+        load("a");
+        compare(vim.base(), 0);
+        keys("A1<Esc>");
+        compare(vim.base(), 0);
+        vim.setBase(1);
+        keys("A2<Esc>A3<Esc>");
+        compare(vim.base(), 1);
+        vim.setBase(2);
+        keys("u");
+        compare(vim.base(), 1);
+        keys("uu");
+        compare([editor.text, vim.base()], ["a", 0]);
+        keys("3<C-r>");
+        compare([editor.text, vim.base()], ["a123", 2]);
+        // Another change in the place of those undone.
+        keys("uuAx<Esc>");
+        compare([editor.text, vim.base()], ["a1x", 1]);
+        // It's the buffer's, also changed while vim edits another.
+        const state = vim.withBase(vim.leaveBuffer(), 5);
+        vim.enterBuffer(null);
+        compare(vim.base(), 0);
+        vim.enterBuffer(state);
+        compare(vim.base(), 5);
+        keys("u");
+        compare(vim.base(), 1);
+        // One that edits touch takes the older ones with it, but not what
+        // the text is of.
+        vim.mergeEdits([{ start: 0, end: 2, text: "Q", hidden: [] }], false);
+        compare(vim.undoStack.length, 0);
+        compare(vim.base(), 1);
+    }
+
     // While typing: what was typed before it is a change, and what after
     // another.
     function test_mergeEditsWhileTyping() {

@@ -527,6 +527,9 @@ QtObject {
     property var freshClipboard: null
     property var undoStack: []
     property var redoStack: []
+    // What the app says the text is of, before the undo stack's first step
+    // (see base).
+    property int firstBase: 0
     property var change: null
     property var wantCol: 0
     // Where gj and gk (and the page keys, while lines wrap) left the
@@ -762,6 +765,7 @@ QtObject {
         message = "";
         undoStack = [];
         redoStack = [];
+        firstBase = 0;
         change = null;
         rowWant = null;
         hidden = entries || [];
@@ -1270,7 +1274,7 @@ QtObject {
     // hidden text and marked lines, which leaveBuffer gives back.
 
     // Leaves the buffer vim edits in normal mode, and returns its state for
-    // enterBuffer: { cursor, wantCol, undoStack, redoStack, hidden,
+    // enterBuffer: { cursor, wantCol, undoStack, redoStack, base, hidden,
     // lastVisual, marked }. Not the find bar's scope, which the next one
     // doesn't have.
     function leaveBuffer() {
@@ -1278,7 +1282,7 @@ QtObject {
         commitChange(true); // even in a macro: the step is this buffer's
         findScope = null;
         settleHidden();
-        return { cursor: cursor, wantCol: wantCol, undoStack: undoStack, redoStack: redoStack,
+        return { cursor: cursor, wantCol: wantCol, undoStack: undoStack, redoStack: redoStack, base: firstBase,
             hidden: hidden, lastVisual: lastVisual, marked: marked };
     }
 
@@ -1328,6 +1332,7 @@ QtObject {
         rowWant = null;
         undoStack = s.undoStack || [];
         redoStack = s.redoStack || [];
+        firstBase = s.base || 0;
         hidden = s.hidden || [];
         lastVisual = s.lastVisual || null;
         marked = s.marked || [];
@@ -6232,15 +6237,58 @@ QtObject {
             return;
         settleHidden();
         const before = change.before, after = bufferText();
-        const c = change.cursor, bh = change.hidden, same = change.same;
+        const c = change.cursor, bh = change.hidden, same = change.same, base = change.base;
         change = null;
         const d = diff(before, after, bh, hidden, same);
-        if (!d)
+        if (!d) {
+            if (base !== undefined)
+                setBase(base);
             return;
+        }
         const s = d.start, e1 = d.end1, e2 = d.end2;
         undoStack.push({ start: s, removed: own(before.slice(s, e1)), inserted: own(after.slice(s, e2)),
-            removedHidden: hiddenIn(bh, s, e1), insertedHidden: hiddenIn(hidden, s, e2), cursor: c });
+            removedHidden: hiddenIn(bh, s, e1), insertedHidden: hiddenIn(hidden, s, e2), cursor: c, base: base });
         redoStack = [];
+    }
+
+    // What setBase said last of the text as it is, wherever undo and redo
+    // have it: each step keeps what it said after it (its `base`). For the
+    // app to go back to something of its own with the text: Koil's listing
+    // was read with other changes pending in other listings (see koilAtText
+    // in main.qml).
+    function base() {
+        return change && change.base !== undefined ? change.base : baseOf(undoStack, firstBase);
+    }
+
+    // The same for an undo stack of a buffer whose firstBase is `first`.
+    function baseOf(stack, first) {
+        for (let k = stack.length - 1; k >= 0; k--) {
+            if (stack[k].base !== undefined)
+                return stack[k].base;
+        }
+        return first;
+    }
+
+    function setBase(n) {
+        if (base() === n)
+            return;
+        // In a run, whose change goes on (see commitChange).
+        if (change)
+            change.base = n;
+        else if (undoStack.length)
+            undoStack[undoStack.length - 1].base = n;
+        else
+            firstBase = n;
+    }
+
+    // `state` (leaveBuffer's) with `n` set so in it.
+    function withBase(state, n) {
+        const stack = state.undoStack || [];
+        if (baseOf(stack, state.base || 0) === n)
+            return state;
+        return Object.assign({}, state, stack.length
+            ? { undoStack: stack.slice(0, -1).concat([Object.assign({}, stack[stack.length - 1], { base: n })]) }
+            : { base: n });
     }
 
     // s as a string of its own. V4 keeps the whole string a slice was cut
@@ -7006,8 +7054,7 @@ QtObject {
             // Only what undo goes back to changed.
             if (steps) {
                 commitChange(true);
-                undoStack = steps.undo;
-                redoStack = steps.redo;
+                takeSteps(steps);
             }
             return;
         }
@@ -7026,10 +7073,11 @@ QtObject {
                 }
             });
             if (steps) {
-                undoStack = steps.undo;
-                redoStack = steps.redo;
+                takeSteps(steps);
             } else if (!undoable) {
-                undoStack = movedSteps(undoStack, edits, true);
+                const kept = movedSteps(undoStack, edits, true);
+                firstBase = baseOf(undoStack.slice(0, undoStack.length - kept.length), firstBase);
+                undoStack = kept;
                 redoStack = movedSteps(redoStack, edits, false);
             }
             if (lastVisual) {
@@ -7049,6 +7097,14 @@ QtObject {
             commitChange(true);
         if (wasInserting)
             beginChange();
+    }
+
+    // The undo and redo steps that Koil gave mergeEdits.
+    function takeSteps(steps) {
+        undoStack = steps.undo;
+        redoStack = steps.redo;
+        if (steps.base !== undefined)
+            firstBase = steps.base;
     }
 
     // Where p is after `edits` (as mergeEdits takes them, or with `length`

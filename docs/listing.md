@@ -1064,7 +1064,15 @@
   false), the new text replaces
   the old as one vim change (`vim.replaceText`, which changes only the span
   that differs), so `u` can take it back: Koil reads the buffer as a whole
-  each time, so undoing to an earlier listing of the same view is safe.
+  each time, so undoing to an earlier listing of the same view is safe. But
+  what an update moved out of the listing (`a` renamed to `dir/a`, a new
+  `dir/x`) isn't in the text after it, and is pending elsewhere, as another
+  listing's changes are, so an older text with `a` in it made that a copy.
+  So each text has what was pending elsewhere with it (`keepBase` and
+  `koilAtText` in main.qml): koil-core keeps that after each update
+  (`Koil.keepElsewhere`, a number), vim has the number with its undo step
+  (`Vim.base`), and Koil goes back to it before it reads the text again.
+  Deleting the line of a new dir takes back what goes in it.
   Otherwise vim starts over (`vim.reset`): undo must never bring back
   another view's entries, which Koil would read as this one's (missing
   hidden entries would be deleted, other dirs' IDs moved here). `from` puts
