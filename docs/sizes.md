@@ -248,7 +248,9 @@
   sync), and is counted again then (`Wanted::changed`), so a build
   writing in it doesn't have it counted over and over. A change during a
   count makes the dirs it's in stale as they're done (`Dir::stale`, or
-  not kept if it's gone: what was read of them may be from before), rather
+  not kept if it's gone: what was read of them may be from before; a dir
+  asked for after the change, as `-` counts the one above, takes that from
+  the dirs in it as they're done), rather
   than dropping them, as they were before: going into a dir the first
   time showed `...` for those that changed while they were counted (and
   in `~/Library` some always do), which nothing was kept of. Its dir is

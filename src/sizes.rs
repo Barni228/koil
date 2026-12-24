@@ -810,12 +810,17 @@ impl State {
                     false => DirSize::Counted(done.bytes),
                 };
                 wanted.count = None;
+                // Counted again once it's asked for again.
+                wanted.changed |= done.stale;
             }
             let Some(p) = done.parent else {
                 return;
             };
             let parent = self.dirs.get_mut(&p).unwrap();
             parent.left -= 1;
+            // Changed before this one was asked for, which `changed` then
+            // didn't tell.
+            parent.stale |= done.stale;
             // A file in both was added twice.
             let (mut links, others) = match parent.links.len() >= done.links.len() {
                 true => (std::mem::take(&mut parent.links), done.links),

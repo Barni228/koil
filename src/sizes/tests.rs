@@ -249,6 +249,32 @@ fn test_changed_while_counting() {
     assert!(state.kept[0].contains_key(&a));
 }
 
+/// A dir asked for once one in it that's being counted changed (`-` from
+/// it) was counted with what that one had before: it's counted again too.
+#[test]
+fn test_changed_before_dir_above_asked_for() {
+    let temp = tree();
+    let root = temp.path();
+    let a = root.join("a");
+    let mut state = State::default();
+    state.want([a.clone()], Measure::Size);
+    count_until(&mut state, &mut Vec::new(), &a);
+    fs::write(a.join("new"), "x".repeat(1000)).unwrap();
+    state.changed(&a.join("new"), Change::Gone);
+    let (none, mut reads) = (|_: &mut State, _: &Path| {}, Vec::new());
+    state.want([root.to_path_buf()], Measure::Size);
+    count_here(&mut state, &mut reads, none);
+    // while it stays listed, and listed again
+    for asked in [&[root.to_path_buf()][..], &[]] {
+        state.want(asked.iter().cloned(), Measure::Size);
+        count_here(&mut state, &mut reads, none);
+    }
+    assert!(!state.kept[0][root].stale);
+    state.want([root.to_path_buf()], Measure::Size);
+    let size = state.size_of(root, Measure::Size);
+    assert_eq!(size, Some(DirSize::Counted(1123)));
+}
+
 #[test]
 fn test_waits_for_counts_in_it() {
     let temp = tree();
