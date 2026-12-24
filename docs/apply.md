@@ -401,6 +401,10 @@
   with it. A question that's open is answered first, and a running command
   stopped (the status line says so). `closedByCommand` is for what was
   asked or forced already.
+  While Koil waits (an apply), neither asks (`stillWaiting`): every update
+  fails then, so the question said that the changes can't be applied, and
+  the listing, shown again under it, took its keys. Only macOS' menu bar
+  gets that far (see Waiting).
   File > Quit asks in each window with unsaved changes, one at a time,
   this one first (`quitKoil`, `askToQuit`; `quitAsked` tells every window
   that one asks), before any closes, so a cancelled quit closes none that

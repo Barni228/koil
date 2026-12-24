@@ -4085,6 +4085,8 @@ ApplicationWindow {
             vim.showMessage("Koil runs until its tab is closed");
             return;
         }
+        if (stillWaiting("quitting"))
+            return;
         setQuitAsked("");
         system.callWindows(root, "setQuitAsked", "");
         askToQuit();
@@ -4124,6 +4126,16 @@ ApplicationWindow {
         Qt.callLater(quitKoil);
     }
 
+    // Whether Koil waits for something (an apply; see Koil.waiting), when
+    // nothing can be asked about its changes, which the status line then
+    // says is why it isn't `closing`: only macOS' menu bar does anything
+    // meanwhile.
+    function stillWaiting(closing) {
+        if (koil.waiting)
+            vim.setMessage("Not " + closing + ": still " + koil.waiting.toLowerCase(), true);
+        return koil.waiting !== "";
+    }
+
     // The window's close button, or quitting, with unsaved changes: asks
     // about them as :confirm q does, and closes it once that's answered.
     // Not over a question that's open, which is answered first, nor while
@@ -4133,7 +4145,7 @@ ApplicationWindow {
             showNormal();
         raise();
         requestActivate();
-        if (confirmDialog.opened)
+        if (confirmDialog.opened || stillWaiting("closing"))
             return;
         if (shellRun !== null) {
             vim.setMessage("Not closing: a command is running (" + Txt.key("Esc")
