@@ -1091,6 +1091,11 @@
   `koilAtText` in main.qml): koil-core keeps that after each update
   (`Koil.keepElsewhere`, a number), vim has the number with its undo step
   (`Vim.base`), and Koil goes back to it before it reads the text again.
+  In a folder that's deleted in the listing above, what was changed in it
+  before stays readable, and so does what `u` brings back of it (koil-core
+  keeps what an update took out: `Koil::keep_taken_out`), where something
+  new is an error: that was one too, and with nothing older to undo to, the
+  folder couldn't be left.
   Deleting the line of a new dir takes back what goes in it.
   Otherwise vim starts over (`vim.reset`): undo must never bring back
   another view's entries, which Koil would read as this one's (missing
