@@ -406,10 +406,8 @@ fn folder(path: &Path, settings: &Settings, stop: &Arc<AtomicBool>) -> Preview {
         ..Preview::default()
     };
     for entry in entries.iter().take(LINES) {
-        preview.push_entry(&listing::slashed(
-            entry.name.to_string_lossy(),
-            entry.is_dir,
-        ));
+        let name = koil_core::shown_name(&entry.name);
+        preview.push_entry(&listing::slashed(name, entry.is_dir));
     }
     preview
 }

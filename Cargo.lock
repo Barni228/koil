@@ -766,7 +766,7 @@ dependencies = [
 [[package]]
 name = "koil-core"
 version = "0.1.0"
-source = "git+https://github.com/Barni228/koil-core#ea15a8d54b00555ae897f2f9fd812fad0e66e6c0"
+source = "git+https://github.com/Barni228/koil-core#61c05b253e0ff4e8c5ef0b163feea8ff6be1e975"
 dependencies = [
  "chrono",
  "dunce",

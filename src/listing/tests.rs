@@ -672,6 +672,53 @@ fn test_update_errors() {
     assert_eq!(check(&koil, &text, &hidden), updated.problems);
 }
 
+/// `text` as the editor gives it back: Qt ends a line at each of these, or
+/// takes them for the end of one, and makes a no-break space a space.
+fn from_editor(text: &str) -> String {
+    let text = text.replace("\r\n", "\n").replace('\u{a0}', " ");
+    text.replace(['\r', '\u{2028}', '\u{2029}'], "\n")
+}
+
+/// Names the editor would change, or `parse` trim, are shown so that they
+/// come back as they are, with the entries after them where they were: a
+/// folder with an icon of its own on macOS has an `Icon\r`, and applying
+/// what was read emptied all the files after it. So is the dir's own.
+#[test]
+fn test_names_the_editor_changes() {
+    let mut names = vec!["a\u{a0}b", "z"];
+    if cfg!(not(windows)) {
+        names.extend(["Icon\r", " c", "c ", "c", "d\ne", " "]);
+    }
+    let dir = if cfg!(windows) { "d\u{a0}" } else { "d\u{a0} " };
+    let files: Vec<String> = names.iter().map(|name| format!("{dir}/{name}")).collect();
+    let files: Vec<&str> = files.iter().map(String::as_str).collect();
+    let (temp, mut koil) = koil_with(&[dir], &files);
+    let rendered = render(&koil);
+    let opened = target_on_line(&koil, &rendered.text, &rendered.hidden, 0);
+    assert_eq!(opened, Some(Target::Dir(dir.into())));
+    // In the dir above, and in it, by its path as the field gives it back.
+    for open in [Some(dir), None] {
+        let rendered = render(&koil);
+        let text = from_editor(&rendered.text);
+        assert_eq!(text, rendered.text);
+        assert_eq!(text.split('\n').count(), rendered.names.len());
+        let path = from_editor(&rendered.path);
+        let settings = Settings::default();
+        let updated = update(&mut koil, &path, &text, &rendered.hidden, &settings, None);
+        assert!(updated.ok && !updated.moved, "{updated:?}");
+        assert!(actions(&koil).is_empty());
+        assert!(open.is_none() || navigate(&mut koil, &path, &settings, open).ok);
+    }
+    // Its path is read anywhere, also before a pattern, and so is a file's.
+    let shown = show_location(&koil);
+    let file = file_at(&koil, &format!("{shown}/a␣b"));
+    koil.open(temp.path()).unwrap();
+    koil.open(from_editor(&format!("{shown}/*"))).unwrap();
+    assert_eq!(koil.current_dir().file_name(), Some(OsStr::new(dir)));
+    assert_eq!(show_location(&koil), format!("{shown}/*"));
+    assert_eq!(file, Some(koil.current_dir().join("a\u{a0}b")));
+}
+
 #[test]
 fn test_check_warnings() {
     let (_temp, koil) = koil();

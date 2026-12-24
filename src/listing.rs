@@ -20,7 +20,7 @@ use koil_core::apply::Undo;
 use koil_core::{
     Action, Applied, Conflict, ConflictKind, Edit, Entry, EntryErrorKind, EntryWarning, FindIndex,
     Id, Koil, KoilError, Location, Metadata, OpenError, Pattern, Settings, SortBy, Undoable,
-    UpdateError, UpdateOpenError, in_drives, with_slashes,
+    UpdateError, UpdateOpenError, in_drives, shown_name, with_slashes,
 };
 use serde::{Deserialize, Serialize};
 
@@ -169,9 +169,11 @@ struct Line {
 }
 
 /// The line of `entry` in the listing, with its icon's colors added to
-/// `colors`.
+/// `colors`. Its name is as `shown_name` gives it: the editor would lose
+/// some characters of it (and so would `parse`), which made what no one
+/// touched a rename, and put the icons after it where they aren't.
 fn entry_line(entry: &Entry, colors: &mut HashMap<String, [String; 2]>) -> Line {
-    let name = entry_name(entry);
+    let name = slashed(shown_name(&entry.name), entry.is_dir);
     let (icon, icon_colors) = icon(&name);
     colors.entry(icon.to_string()).or_insert(icon_colors);
     Line {
@@ -184,7 +186,7 @@ fn entry_line(entry: &Entry, colors: &mut HashMap<String, [String; 2]>) -> Line 
     }
 }
 
-/// An entry's name as the listing shows it, with a `/` after a dir's.
+/// An entry's name, with a `/` after a dir's.
 fn entry_name(entry: &Entry) -> String {
     slashed(entry.name.to_string_lossy(), entry.is_dir)
 }
@@ -796,8 +798,9 @@ pub fn parse(text: &str, hidden: &[Hidden]) -> Parsed {
 }
 
 /// [`parse`], with each entry as `koil` reads it back (`Koil::read_shown`):
-/// a name that isn't Unicode (only on Linux, or a malformed one on Windows)
-/// is shown with `�`, which would otherwise read as a rename to that.
+/// a name with characters a line can't have (a no-break space, a line
+/// break, what isn't Unicode) is shown with others in their place (see
+/// [`entry_line`]), which would otherwise read as a rename to those.
 fn read(koil: &Koil, text: &str, hidden: &[Hidden]) -> Parsed {
     let mut parsed = parse(text, hidden);
     let entries = std::mem::take(&mut parsed.entries);
@@ -851,7 +854,7 @@ fn update_problems(koil: &Koil, parsed: &Parsed, error: &UpdateError) -> Vec<Pro
         let message = match &e.kind {
             EntryErrorKind::Duplicate { path, first } => format!(
                 "`{}` appears more than once, first on line {}",
-                path.display(),
+                shown_name(path),
                 parsed.spots[*first].0 + 1
             ),
             kind => kind.message(|path| relative(koil, path)),
@@ -1710,7 +1713,7 @@ pub fn target_on_line(koil: &Koil, text: &str, hidden: &[Hidden], line: usize) -
     let entry = &parsed.entries[i];
     let name = entry.name.to_string_lossy().into_owned();
     let at = koil.current_dir().join(&entry.name);
-    let by_name = || unicode(&entry.name).map(Target::Dir);
+    let by_name = || dir_named(&entry.name).map(Target::Dir);
     if let Some(zipped) = parsed.zipped.iter().find(|zipped| zipped.entry == i) {
         let copy = unicode(&at).map(|path| Target::Copy {
             path,
@@ -1737,7 +1740,8 @@ pub fn target_on_line(koil: &Koil, text: &str, hidden: &[Hidden], line: usize) -
                 dir: from.is_dir(),
             }),
             None if path.is_dir() && koil.is_pending(entry) => {
-                unicode(path).map(|_| Target::Dir(relative(koil, path)))
+                let name = path.strip_prefix(koil.current_dir()).unwrap_or(path);
+                dir_named(name).map(Target::Dir)
             }
             // a dir with the `/` taken off its name, or a file shown as one
             None if entry.is_dir || path.is_dir() => by_name(),
@@ -1745,6 +1749,11 @@ pub fn target_on_line(koil: &Koil, text: &str, hidden: &[Hidden], line: usize) -
         },
     };
     Some(target.unwrap_or_else(Target::Error))
+}
+
+/// The dir `name` (relative to the open one) as a location to open.
+fn dir_named(name: &Path) -> Result<String, String> {
+    unicode(&with_slashes(name))
 }
 
 /// A copy of `koil` that has read `entries` (a listing as read), as the
@@ -1858,7 +1867,8 @@ pub fn file_at(koil: &Koil, location: &str) -> Option<PathBuf> {
         Location {
             dir, pattern: None, ..
         } if !in_drives(&dir) && dir.is_file() => Some(dir),
-        _ => None,
+        // as the listing shows it, and Tab completes it
+        _ => koil.path_shown(&written).filter(|path| path.is_file()),
     }
 }
 
@@ -2505,9 +2515,7 @@ pub fn undo_lines(dir: &Path, steps: &[Undo]) -> Vec<String> {
 /// where it is in a zip, if it was unpacked to be copied (see pasted.rs).
 pub fn shown_in(dir: &Path, path: &Path) -> String {
     match path.strip_prefix(dir) {
-        Ok(rest) if !rest.as_os_str().is_empty() => {
-            with_slashes(rest).to_string_lossy().into_owned()
-        }
+        Ok(rest) if !rest.as_os_str().is_empty() => shown_name(rest),
         _ => archive::came_from(path).unwrap_or_else(|| show_path(path)),
     }
 }
@@ -2941,17 +2949,23 @@ pub fn unicode(path: &Path) -> Result<String, String> {
 
 /// What `koil` has open, as the path field shows it: `Koil::location` (the
 /// dir, then a `/` and the pattern as written, if there is one), with `~`
-/// for the home dir.
+/// for the home dir. The dir is as `shown_name` gives it, as the field
+/// would lose some of its characters, and then ask for another dir; koil
+/// reads it back.
 pub fn show_location(koil: &Koil) -> String {
-    with_tilde(&koil.location().to_string_lossy())
+    let location = koil.location();
+    let (location, dir) = (location.to_string_lossy(), with_slashes(koil.current_dir()));
+    let pattern = location.strip_prefix(&*dir.to_string_lossy());
+    with_tilde(&(shown_name(&dir) + pattern.unwrap_or_default()))
 }
 
 /// `path` (a dir or a file, not a pattern) as Koil shows it: with `/`
 /// between its parts, also on Windows (`koil_core::with_slashes`: users
 /// write only `/`, as koil reads a `\` in a pattern as an escape, and ends a
-/// pattern's base dir only at a `/`), and `~` for the home dir.
+/// pattern's base dir only at a `/`), its names as the listing has them
+/// (`koil_core::shown_name`), and `~` for the home dir.
 pub fn show_path(path: &Path) -> String {
-    with_tilde(&with_slashes(path).to_string_lossy())
+    with_tilde(&shown_name(path))
 }
 
 /// `path` (as Koil shows it, with `/`) with `~` for the home dir at its

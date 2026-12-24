@@ -230,7 +230,7 @@ pub fn listed(
         .filter(|f| Some(f.path.as_str()) != open && matches(&f.path, words))
         .take(most)
         .map(|f| Shown {
-            path: listing::with_tilde(&f.path),
+            path: listing::show_path(Path::new(&f.path)),
             dir: f.path,
         })
         .collect()

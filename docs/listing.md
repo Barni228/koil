@@ -1,7 +1,8 @@
 # The listing and the path field
 
 - **The listing** (listing.rs): per entry its devicons icon, two spaces and
-  its name (`/` after a dir's), one per line. The location (`~` for the home
+  its name (`/` after a dir's), one per line, as `koil_core::shown_name`
+  gives it (see Names a line can't have). The location (`~` for the home
   dir) is apart, in the path field over it (`Rendered.path`), which `update`
   takes as `path`. Users write only `/`, also on Windows: koil opens a
   plain path with `\` (a pasted one), but in a pattern `\` is an escape, and
@@ -1163,12 +1164,27 @@
   `updatePendingLines` 0.5 s. A `:%s` of every line took 23 s, and the
   `check` after it over a minute, as koil-core asks the disk about each
   new name.
+- **Names a line can't have**: Qt's `TextArea` ends a line at a `\r`,
+  U+2028 or U+2029 too, takes a `\r` and the line break after it for one,
+  and gives a no-break space back as a space, and `parse` trims a name. So
+  a folder with an icon of its own, whose hidden file is `Icon\r`, had
+  every entry after it a character off: no icon of theirs hid an ID, and
+  opening the folder left all of them deleted, and made anew, empty, for
+  the next apply. A no-break space (common in names from the web) or a
+  space at an edge was a rename to the name without it. Now koil-core's
+  `shown_name` puts `␣` in place of such a space, and `�` of a line break
+  or what isn't Unicode, in the text, the messages and the confirmations
+  (`show_path`, `shown_in`), and `Koil::read_shown` reads each line's back
+  by its ID (read its CLAUDE.md, `Entry`), so one that's edited keeps the
+  others. `Rendered.names` has the names as they are. The path field and
+  the location have the open dir so too (`show_location`), which koil reads
+  back (`Koil::path_shown`): as it was, it wasn't the field's any more, so
+  each update looked for another dir. `␣` rather than a space that looks
+  the same, as `/a b` doesn't find it.
 - **Paths that aren't Unicode** (only on Linux, or a malformed name on
   Windows; macOS keeps only UTF-8 names): a name shows with `�`
-  (`to_string_lossy`), and the listing is read back through koil-core's
-  `Koil::read_shown` (`listing::read`), which takes a part shown so for its
-  ID's, so an unchanged line isn't a rename (`MOVE a� -> a�`, which applying
-  made). QML's strings can't hold one, so Koil's JSON gives QML only
+  (see Names a line can't have), so an unchanged line isn't a rename (`MOVE
+  a� -> a�`, which applying made). QML's strings can't hold one, so Koil's JSON gives QML only
   strings, and where it would act on such a path (Enter, gf, Space r,
   Space o, Space O, a shell command's `%` or `<cfile>` on an entry) it
   says it can't
