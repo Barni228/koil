@@ -260,7 +260,13 @@
   lines aren't as wide as the terminal (the box wraps them), so one
   longer than that is one, where a terminal has two rows, and a program
   that counts on that (rare: bars are cut to the width) draws over the
-  wrong rows. `\e[2J` erases the screen's rows as xterm does, but what
+  wrong rows. The cursor stops at the terminal's last column all the same
+  (`columns`), as in a terminal (`\e[999C` goes there): a count too big
+  for any screen (a file's bytes, taken for an escape) had what was
+  written there filled up with blanks before it, more than there's memory
+  for, which ended the thread that reads the output, and vim waited for
+  good, keeping the unsaved changes. If that thread panics now, the
+  command is killed, and said to have failed (`Started::finish`). `\e[2J` erases the screen's rows as xterm does, but what
   went past its top stays, also for `\e[3J`, as Koil keeps what was
   written. An escape this doesn't know does nothing, nor do ESC and
   intermediates (`\e(B`, which `tput sgr0` writes before `\e[m`, and

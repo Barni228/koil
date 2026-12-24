@@ -285,13 +285,32 @@ fn test_cursor() {
     assert_eq!(shown("a\x1b[2 qb\x1b[>4;2mc"), "abc");
     // only the screen's rows can be gone back to: those that went past
     // its top stay as they were, also when it's erased
-    let mut screen = Screen::last(2);
+    let mut screen = Screen::last((80, 2));
     screen.write(b"1\n2\n3\x1b[5Ax");
     assert_eq!(screen.text(), "1\n2x\n3");
     screen.write(b"\x1b[H\x1b[2J");
     assert_eq!(screen.text(), "1");
     screen.write(b"\x1b[9;1HX");
     assert_eq!(screen.text(), "1\n\nX");
+    // the cursor stops at the screen's last column, however far it's told
+    // to go, but what's written goes on past it
+    let mut screen = Screen::last((10, 2));
+    screen.write(b"a\x1b[999Cb\n\x1b[1;999Hcd");
+    assert_eq!(screen.text(), "a        cd");
+    for column in ["999G", "1;1000000000000000000H", "99999999999999999999999C"] {
+        let mut screen = Screen::all(true).sized((10, 2));
+        screen.write(format!("a\x1b[{column}b").as_bytes());
+        assert_eq!(screen.text(), "a        b", "{column}");
+    }
+    let shown_in_10 = |s: &str| shown_on(s.as_bytes().to_vec(), false, (10, 2));
+    assert_eq!(
+        shown_in_10("ab\r\x1b[1000000000000000000@c"),
+        "c         ab"
+    );
+    // from past it, the last one of that row of a terminal's
+    assert_eq!(shown_in_10("123456789012\x1b[2Cx"), "123456789012  x");
+    let row = shown_in_10("123456789012\x1b[999Cx");
+    assert_eq!(row, "123456789012       x");
     // the alternate screen, which only a terminal shows: what's written
     // after it is left out
     let mut screen = Screen::default();
@@ -512,8 +531,8 @@ fn test_live() {
     // the screen's rows, but not those that went up past its top
     live.add(b"\x1b[999Ay");
     let told = due(&mut live, true).unwrap();
-    assert_eq!(told.kept, SHOWN_LINES + 1 - ROWS);
-    assert_eq!(told.lines.len(), ROWS);
+    assert_eq!(told.kept, SHOWN_LINES + 1 - usize::from(ROWS));
+    assert_eq!(told.lines.len(), usize::from(ROWS));
     // with the colors of each line, when one has any
     let mut live = Live::default();
     live.add(b"a\n\x1b[31mb\n\x1b[1mc");
@@ -670,6 +689,24 @@ mod running {
         };
         let why = "No path on this line".to_string();
         assert_eq!(start(&request, &running).err(), Some(why));
+    }
+
+    #[test]
+    fn test_panic() {
+        // Koil hears that the command is done, and can run another
+        let temp = tempfile::tempdir().unwrap();
+        let running = Running::default();
+        let request = Request {
+            shell: "/bin/sh".into(),
+            command: "echo hi; sleep 100".into(),
+            cwd: temp.path().into(),
+            ..Request::default()
+        };
+        let (_, started) = start(&request, &running).unwrap();
+        let at = Instant::now();
+        let ran = started.finish(&running, |_| panic!("on purpose"));
+        assert!(ran.error.contains("a bug in Koil"), "{ran:?}");
+        assert!(!running.is_running() && at.elapsed() < Duration::from_secs(50));
     }
 
     #[test]

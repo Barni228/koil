@@ -11,6 +11,7 @@ use std::collections::{BTreeMap, VecDeque};
 use std::env;
 use std::ffi::{OsStr, OsString};
 use std::io::{self, Read, Write};
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, SyncSender};
@@ -31,9 +32,10 @@ const SHOWN_BYTES: usize = 1 << 20;
 const SHOWN_COLUMNS: usize = 1 << 16;
 /// How many rows and columns a terminal has, as most do, when the room
 /// for a command's output isn't known (the scratchpad's, a test's): what
-/// the cursor can go back up to of what it wrote (see `Screen`).
-const ROWS: usize = 24;
-const COLUMNS: usize = 80;
+/// the cursor can go back up to of what it wrote, and how far to the right
+/// (see `Screen`).
+const ROWS: u16 = 24;
+const COLUMNS: u16 = 80;
 /// How much of a filter's output (or one for the scratchpad) is kept: past
 /// that, it isn't put in, as the lines would be lost (or the rest of it).
 const FILTER_BYTES: usize = 256 << 20;
@@ -259,7 +261,7 @@ pub struct Paths {
 impl Request {
     /// How many columns and rows its output has room for.
     fn size(&self) -> (u16, u16) {
-        let or = |n: u16, usual: usize| if n == 0 { usual as u16 } else { n };
+        let or = |n: u16, usual: u16| if n == 0 { usual } else { n };
         (or(self.columns, COLUMNS), or(self.rows, ROWS))
     }
 
@@ -571,8 +573,9 @@ pub struct Started {
     /// their file's: what it writes then keeps its `\r`s (see stored.rs).
     keep_cr: bool,
     scratchpad: bool,
-    /// How many rows the screen it's shown on has (see `Screen`).
-    rows: usize,
+    /// How many columns and rows the screen it's shown on has (see
+    /// `Screen`).
+    size: (u16, u16),
     /// How fast what it writes is told (see `finish`), for who's told.
     pub pace: Pace,
 }
@@ -599,9 +602,9 @@ pub fn start(request: &Request, running: &Running) -> Result<(String, Started), 
     }
     let cant = |err: io::Error| format!("Can't run {}: {err}", request.shell);
     let filter = request.input.is_some() && !request.scratchpad;
-    let (columns, rows) = request.size();
-    let terminal = (request.terminal && !filter && !request.scratchpad && TERMINALS)
-        .then_some((columns, rows));
+    let size = request.size();
+    let terminal =
+        (request.terminal && !filter && !request.scratchpad && TERMINALS).then_some(size);
     let mut command = command(&request.shell, &line, &cwd, request.environment, terminal);
     let (sender, output) = mpsc::sync_channel(16);
     let mut child;
@@ -640,7 +643,7 @@ pub fn start(request: &Request, running: &Running) -> Result<(String, Started), 
         filter,
         keep_cr: request.input.as_deref().is_some_and(stored::has_cr),
         scratchpad: request.scratchpad,
-        rows: usize::from(rows),
+        size,
         pace: Pace::default(),
     };
     Ok((line, started))
@@ -673,8 +676,23 @@ impl Started {
     /// as fast as it's shown (see `Pace`),
     /// and all of it has been told once this returns; not a filter's, whose
     /// output is the lines it gives back. What isn't text (see `Binary`) is
-    /// left out, but for how much there was of it.
-    pub fn finish(mut self, running: &Running, mut tell: impl FnMut(Output)) -> Ran {
+    /// left out, but for how much there was of it. If this panics, a bug,
+    /// the command is killed, and Koil told so: it would wait for good,
+    /// taking no keys, with the unsaved changes it has.
+    pub fn finish(self, running: &Running, tell: impl FnMut(Output)) -> Ran {
+        let pid = self.child.id();
+        let read = AssertUnwindSafe(|| self.read_to_end(running, tell));
+        catch_unwind(read).unwrap_or_else(|_| {
+            signal(pid, true);
+            running.end();
+            Ran {
+                error: "Koil can't read what it writes (a bug in Koil)".to_string(),
+                ..Ran::default()
+            }
+        })
+    }
+
+    fn read_to_end(mut self, running: &Running, mut tell: impl FnMut(Output)) -> Ran {
         // What it writes is kept as written, for a filter's lines, the
         // scratchpad, or else the "! register (less of it); what's shown,
         // as shown (the scratchpad's too, while it runs).
@@ -682,8 +700,8 @@ impl Started {
             true => FILTER_BYTES,
             false => REGISTER_BYTES,
         });
-        let mut live = Live::new(self.rows);
-        let mut errors = Screen::last(self.rows);
+        let mut live = Live::new(self.size);
+        let mut errors = Screen::last(self.size);
         let mut binary = Binary::default();
         let mut full_screen = false;
         let mut open = if self.filter { 2 } else { 1 };
@@ -785,7 +803,7 @@ impl Started {
             ran.written = Some(match kept.over {
                 _ if binary.found => Written::Binary,
                 true => Written::TooLong,
-                false => Written::Text(shown_on(kept.bytes, true, self.rows)),
+                false => Written::Text(shown_on(kept.bytes, true, self.size)),
             });
         }
         ran
@@ -913,10 +931,10 @@ struct Live {
 }
 
 impl Live {
-    /// What's written on a screen of `rows` rows.
-    fn new(rows: usize) -> Live {
+    /// What's written on a screen of `size`, its columns and rows.
+    fn new(size: (u16, u16)) -> Live {
         Live {
-            screen: Screen::last(rows),
+            screen: Screen::last(size),
             ..Live::default()
         }
     }
@@ -1345,8 +1363,10 @@ struct Screen {
     keep: usize,
     room: usize,
     width: usize,
-    /// How many rows the screen has.
+    /// How many rows the screen has, and columns, of which the cursor stops
+    /// at the last one as it's moved (what's written goes on past it).
     height: usize,
+    columns: usize,
     decoder: Decoder,
     escape: Escape,
     /// The parameters of the CSI being read, unless they're too long (see
@@ -1385,7 +1405,7 @@ const BLANK: (char, Style) = (
 
 impl Default for Screen {
     fn default() -> Screen {
-        Screen::last(ROWS)
+        Screen::last((COLUMNS, ROWS))
     }
 }
 
@@ -1397,7 +1417,8 @@ impl Screen {
             keep: usize::MAX,
             room: usize::MAX,
             width: usize::MAX,
-            height: ROWS,
+            height: ROWS.into(),
+            columns: COLUMNS.into(),
             decoder: Decoder::default(),
             escape: Escape::None,
             csi: None,
@@ -1414,15 +1435,21 @@ impl Screen {
     }
 
     /// As much as Koil shows of a command's output: its last lines, on a
-    /// screen of `height` rows.
-    fn last(height: usize) -> Screen {
+    /// screen of `size`, its columns and rows.
+    fn last(size: (u16, u16)) -> Screen {
         Screen {
             keep: SHOWN_LINES,
             room: SHOWN_BYTES,
             width: SHOWN_COLUMNS,
-            height: height.max(1),
             ..Screen::all(false)
         }
+        .sized(size)
+    }
+
+    fn sized(mut self, (columns, rows): (u16, u16)) -> Screen {
+        self.height = usize::from(rows).max(1);
+        self.columns = usize::from(columns).max(1);
+        self
     }
 
     fn write(&mut self, bytes: &[u8]) {
@@ -1518,7 +1545,10 @@ impl Screen {
     /// (`m`), moves the cursor, erases, or switches to the alternate screen
     /// (`\e[?1049h`). A count that's missing, or 0, is 1, and a row or a
     /// column counts from 1; one this doesn't know does nothing, as one
-    /// with intermediates (`\e[2 q`) or another private one does.
+    /// with intermediates (`\e[2 q`) or another private one does. A count
+    /// can be too big for the screen (`\e[999C` goes to its right), or to
+    /// be a number: what's written there would fill all the memory with
+    /// blanks before it.
     fn csi(&mut self, params: &str, end: char) {
         if end == 'm' {
             self.pen.set(params);
@@ -1532,13 +1562,20 @@ impl Screen {
         if !params.bytes().all(|b| b.is_ascii_digit() || b == b';') {
             return;
         }
-        let mut numbers = params.split(';').map(|p| p.parse::<usize>().unwrap_or(0));
+        let mut numbers = params.split(';').map(|p| match p {
+            "" => 0,
+            p => p.parse::<usize>().unwrap_or(usize::MAX),
+        });
         let first = numbers.next().unwrap_or(0);
         let n = first.max(1);
         match end {
             'A' => self.up(n),
             'B' | 'e' => self.down(n),
-            'C' | 'a' => self.column = self.column.saturating_add(n),
+            // A line longer than the screen has several of a terminal's rows.
+            'C' | 'a' => {
+                let end = (self.column / self.columns + 1) * self.columns - 1;
+                self.column = self.column.saturating_add(n).min(end);
+            }
             'D' => self.column = self.column.saturating_sub(n),
             'E' => {
                 self.down(n);
@@ -1548,11 +1585,11 @@ impl Screen {
                 self.up(n);
                 self.column = 0;
             }
-            'G' | '`' => self.column = n - 1,
+            'G' | '`' => self.column = n.min(self.columns) - 1,
             'd' => self.go_to_row(n - 1),
             'H' | 'f' => {
                 self.go_to_row(n - 1);
-                self.column = numbers.next().unwrap_or(0).max(1) - 1;
+                self.column = numbers.next().unwrap_or(0).clamp(1, self.columns) - 1;
             }
             'J' => self.erase_screen(first),
             'K' => self.erase_line(first),
@@ -1566,7 +1603,8 @@ impl Screen {
                         'X' => row[column..to].fill(BLANK),
                         'P' => drop(row.drain(column..to)),
                         _ => {
-                            row.splice(column..column, std::iter::repeat_n(BLANK, n));
+                            let blanks = std::iter::repeat_n(BLANK, n.min(self.columns));
+                            row.splice(column..column, blanks);
                             row.truncate(self.width);
                         }
                     }
@@ -1713,14 +1751,13 @@ impl Screen {
 /// All of `bytes` as a terminal would show it (see `Screen`), without the
 /// blank lines at the end, nor its colors.
 pub fn as_shown(bytes: Vec<u8>, tabs: bool) -> String {
-    shown_on(bytes, tabs, ROWS)
+    shown_on(bytes, tabs, (COLUMNS, ROWS))
 }
 
-/// `as_shown`, on a screen of `rows` rows, which the cursor could go back
-/// up to: the terminal's it was written to.
-fn shown_on(bytes: Vec<u8>, tabs: bool, rows: usize) -> String {
-    let mut screen = Screen::all(tabs);
-    screen.height = rows.max(1);
+/// `as_shown`, on a screen of `size`, its columns and rows, which the
+/// cursor could go to: the terminal's it was written to.
+fn shown_on(bytes: Vec<u8>, tabs: bool, size: (u16, u16)) -> String {
+    let mut screen = Screen::all(tabs).sized(size);
     screen.write_text(&stored::decode_lossy(bytes));
     screen.text()
 }
