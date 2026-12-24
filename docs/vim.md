@@ -148,7 +148,11 @@
     Outside brackets, `i(` takes the next pair after the cursor, as
     Neovim's, but a surround's target doesn't.
   - A failed command isn't what `.` repeats, a move in insert mode starts
-    another insert for it (`keepKey`), and `"1p` then `.` puts `"2`.
+    another insert for it (`keepKey`), a count for it (`3.`) stays for the
+    next ones, and `"1p` then `.` puts `"2`. `w` fails on the text's last
+    character, and `e`, `b` and `ge` with fewer words than their count (a
+    motion's `failed`), which stops a macro: `9@a` of `xw` had gone on to
+    delete the last word.
   - What `gv` selects and `'<,'>` is (`lastVisual`) stays on its lines, at
     its columns, as edits add or take away lines above (`movedVisual`), and
     `u` brings back the one from before the change: `:'<,'>s` after an `O`

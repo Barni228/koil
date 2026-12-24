@@ -453,7 +453,9 @@ function classAt(t, i, big, blank) {
     let c;
     if (u >= 0x300) {
         const at = charStart(t, i), lead = t.charCodeAt(at);
-        c = big ? charClass(t[at], big) : lead >= 0xD83C && lead <= 0xD83E ? 3 : charClass(t[at]);
+        // U+FE0F makes an emoji of a sign (❤️).
+        const emoji = lead >= 0xD83C && lead <= 0xD83E || t.charCodeAt(at + 1) === 0xFE0F;
+        c = emoji && !big ? 3 : charClass(t[at], big);
     } else {
         c = charClass(t[i], big);
     }

@@ -2532,9 +2532,9 @@ QtObject {
             if (!r.keepCol)
                 wantCol = r.eol ? Infinity : Txt.column(t, p);
             setCursor(p);
-        } else {
-            macroFails();
         }
+        if (!r || r.failed)
+            macroFails();
         if (cursors.length && (mode === "normal" || mode === "visual"))
             moveCursors(t, cmd.motion, count, cmd.count > 0);
     }
@@ -3712,9 +3712,10 @@ QtObject {
         // last three deletes.
         if (/^[1-8]$/.test(dot.cmd.reg || ""))
             dot = Object.assign({}, dot, { cmd: Object.assign({}, dot.cmd, { reg: String(Number(dot.cmd.reg) + 1) }) });
-        const cmd = Object.assign({}, dot.cmd);
+        // A count is the one from then on.
         if (count)
-            cmd.count = count;
+            dot = Object.assign({}, dot, { cmd: Object.assign({}, dot.cmd, { count: count }) });
+        const cmd = Object.assign({}, dot.cmd);
         replaying = true;
         execute(cmd);
         if (inserting && insertSession) {
@@ -10074,7 +10075,8 @@ QtObject {
 
     // ---- Motions -----------------------------------------------------------
     // Each returns { pos, type: "exclusive" | "inclusive" | "linewise" } or
-    // null when the motion fails. `quiet` (for extra cursors) leaves the view
+    // null when the motion fails, or with `failed` if it fails, but goes as
+    // far as it can (which operators take). `quiet` (for extra cursors) leaves the view
     // where it is. None ends in a prefix (see Prefixes): one that would ends
     // after it, but a character found there isn't found. One that goes
     // `count` steps stops at the first that doesn't move, as no later one
@@ -10179,22 +10181,24 @@ QtObject {
                 if (q > le)
                     q = le > prev ? le : Math.min(q, outOfPrefix(t, le + 1));
             }
-            return q === p ? null : { pos: q, type: "exclusive" };
+            // With no word left it goes to the text's end, and from there
+            // it fails, which stops a macro (xw) as in vim.
+            return q === p || !forOp && clampNormal(t, q) === p ? null : { pos: q, type: "exclusive" };
         }
         case "b":
-        case "B": {
-            const q = steps(p, count, q => wordStep(t, q, Txt.prevWordStart, m.name === "B"));
-            return q === p ? null : { pos: q, type: "exclusive" };
-        }
+        case "B":
+        case "ge":
+        case "gE":
         case "e":
         case "E": {
-            const q = steps(p, count, q => wordStep(t, q, Txt.wordEnd, m.name === "E"));
-            return q === p && !forOp ? null : { pos: q, type: "inclusive" };
-        }
-        case "ge":
-        case "gE": {
-            const q = steps(p, count, q => wordStep(t, q, Txt.prevWordEnd, m.name === "gE"));
-            return q === p ? null : { pos: q, type: "inclusive" };
+            const kind = m.name.toLowerCase(), big = m.name !== kind;
+            const move = { b: Txt.prevWordStart, ge: Txt.prevWordEnd, e: Txt.wordEnd }[kind];
+            const step = q => wordStep(t, q, move, big), q = steps(p, count, step);
+            // With fewer words than `count`, it fails where it got to.
+            const short = kind === "e" ? Txt.classAt(t, q, big) === 0 || steps(p, count - 1, step) === q
+                : count > 1 && steps(p, count - 1, step) === q;
+            return q === p && !(forOp && kind === "e") ? null
+                : { pos: q, type: kind === "b" ? "exclusive" : "inclusive", failed: short };
         }
         case "f":
         case "F":

@@ -903,6 +903,7 @@ TestCase {
             ["日本x カナかな", "dw", "|x カナかな"],
             ["日本x カナかな", "$daw", "日本x カ|ナ"],
             ["x👍y", "ldiw", "x|y"],
+            ["a;❤️;b", "2ldiw", "a;|;b"],
             // Blocks
             ["abc def\nghi jkl", "w<C-v>jlcxy<Esc>", "abc x|yf\nghi xyl"],
             ["abc def\nghi jkl", "w<C-v>jAxy<Esc>", "abc |dxyef\nghi jxykl"],
@@ -929,6 +930,12 @@ TestCase {
             ["one\ntwo\nthree\nfour", "jVdugvd", "one\n|three\nfour"],
             ["one\ntwo\nthree\nfour", "jVj<Esc>ggdduxgvd", "ne\n|four"],
             ["one\ntwo", "jve<Esc>0ixy<Esc>gvd", "one\n|wo"],
+            // Macros stop, and counts stay
+            ["one two three", "qaxwq9@a", "ne wo hr|e"],
+            ["one two three", "qaxeq9@a", "n tw thr|e"],
+            ["one two three four", "$qax2bq9@a", "|ne two hree fou"],
+            ["one two", "ihi <Esc>3..", "hihi hi hihi hi hi|   one two"],
+            ["a\nb\nc\nd\ne\nf", "J3..", "a b c d e| f"],
             // The rest
             ["one two\nthree", "jlgUU", "one two\n|THREE"],
             ["  one\n  two", "jgUU", "  one\n|  TWO"],
