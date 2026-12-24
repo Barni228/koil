@@ -64,12 +64,11 @@ pub fn run() {
     cli::read_stdin(&mut args);
     // Opened by the Koil running, or one started apart (see instance.rs).
     #[cfg(not(target_os = "emscripten"))]
-    if instance::hand_over(&args) {
-        return;
-    }
+    let place = match instance::hand_over(&args) {
+        instance::Role::Done => return,
+        instance::Role::Koil(place) => place,
+    };
     let serve = args.serve;
-    #[cfg(not(target_os = "emscripten"))]
-    let listen = !args.foreground || !instance::running();
     // Emscripten starts in `/`, which Koil would take for the dir it started
     // in: the open dir, as the welcome file opens, that `:e name` and
     // `:sav name` read from, in memory alone (see docs/files.md, Web files).
@@ -139,7 +138,9 @@ pub fn run() {
     }
     // Before the window, which would take requests (koil -e) as it opens.
     #[cfg(not(target_os = "emscripten"))]
-    if listen && let Some(engine) = engine.as_mut() {
+    if place.is_some()
+        && let Some(engine) = engine.as_mut()
+    {
         let name = QString::from(instance::name());
         ffi::listen_for_requests(engine, &name, &QString::from(MAIN_QML), serve);
     }
@@ -159,6 +160,9 @@ pub fn run() {
     #[cfg(not(target_os = "emscripten"))]
     if let Some(app) = app.as_mut() {
         app.exec();
+        // It listens no more, so another Koil can, also if this one takes
+        // long to end (a share that doesn't answer).
+        drop(place);
         // An app of its own, which would stay, with none to close it by
         // Koil's keys. Here, as the windows' QML may be gone by aboutToQuit.
         #[cfg(windows)]

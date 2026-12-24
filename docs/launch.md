@@ -94,26 +94,37 @@
   left a window that only opened behind the terminal). With `-e`
   (`--existing`, or `--reuse-window`, VS Code's; not `-r`, which is
   `--reveal`), it opens in the window used last instead (`takeRequests`,
-  from each window's `onActiveChanged` and as it opens; its
-  `takeRequest`): as Open in Koil does (`askToSave` first, then
+  from each window's `onActiveChanged` and as it opens, or if that one
+  closed, another; its `takeRequest`): as Open in Koil does (`askToSave` first, then
   `showRequest`: the path as a dropped one, `-r` as `showFileDir`, the
   text from stdin put after the scratchpad's with `putInScratch`, as
   `:_put` does, rather than over it, `-s` showing the scratchpad, then
   `+N` and `-c`), or in a new window while that one is busy (a question
   or box open, a run, a wait). The command line is answered at once
-  (`{}`), and returns; with `-w` (`--wait`) or `-p`, as the window
+  (`{}`, just before the window opens), and returns; with `-w` (`--wait`) or `-p`, as the window
   closes (`Start.wait`: the server keeps the socket under an ID, the
   window's `request`, which `waitFor` keeps in `requests`, and
   `answerRequests`, from `onClosing`, which Cmd+Q also gets, answers
   each, with the scratchpad's text for `-p`, `{ text }`, which the
   command line prints). An answer is written all out before Koil goes
-  on (`waitForBytesWritten`), as it may be quitting. With none running,
+  on (`waitForBytesWritten`), as it may be quitting. A command line that
+  waits is first told that it was taken (`{"taken":true}`), so one that
+  hears nothing at all before the socket closes knows that nothing came of
+  it, and asks again (`ask`, `Asked::NotTaken`): a Koil whose last window
+  closed took 30 to 65 ms to quit, still connecting who asked, and what
+  they asked for went with it. So `koil -w` run again at once (git's
+  editor, in a rebase that rewords) failed now and then, `koil -p | koil
+  -p` every time, with its text lost. A request that comes before Qt's
+  posted `Quit` instead cancels it (`RequestServer::take`), as Qt does
+  when a window shows, and opens in that Koil; none is taken after it
+  (`quitting`), and Koil stops listening as the app is done
+  (`aboutToQuit`). With none running,
   the command line starts Koil apart and hands it the request
   (`start_apart`: the same exe with a hidden `--serve`, no window until a
   request, in a session of its own (`setsid`) or a detached process on
   Windows, with null stdin, stdout and stderr, which would keep a pipe,
   `koil -p | sort`, or the terminal waiting, and on Windows without
-  inheriting this one's (`keep_handles`, see The koil command); `listening` waits up to
+  inheriting this one's (`keep_handles`, see The koil command); `reach` waits up to
   15 s for it to listen, and a `--serve` Koil asked nothing in 30 s
   quits), so the terminal is free at once, and `-w` waits for one
   window, not for a Koil that more windows keep running; but only when
@@ -129,11 +140,22 @@
   wait for nothing, Koil runs in that process, and listens. A Koil that
   can't start apart runs there too, saying so. `--foreground` (Zed's)
   runs a Koil of its own in the process, as before, which listens only
-  if no other does (`instance::running`): `removeServer`, which takes
-  away what a Koil that crashed left, would take the socket from it.
-  `-e` and `-w` mean nothing there. Tried on macOS: from a pipe, `-w`
+  if no other does. `-e` and `-w` mean nothing there. Which Koil listens
+  is a lock's to say (`Place`: a file beside the socket, `File::try_lock`,
+  which the system frees with the process), held from before it listens
+  until it stops, and only its holder calls `removeServer`, which takes
+  away what a Koil that crashed left. Without it, two started at once
+  both listened, the second taking the socket from the first, and as the
+  first quit, its QLocalServer deleted the second's, which `koil -e` then
+  didn't find. So a command line that can't connect takes a second lock
+  (`starting`), one at a time: the others wait for the Koil it starts,
+  where 40 at once started 40. And while the first lock is held, Koil is
+  starting, quitting, or has more asking than the system keeps waiting
+  (128, `listenBacklogSize`: more are refused, as if no Koil ran), so it
+  tries again rather than starting another. Tried on macOS: from a pipe, `-w`
   and `-p` with `-c q` (the window closes itself), `-e`, from a pty,
-  with none running, `--foreground` beside another, and which app is in
+  with none running, `--foreground` beside another, 3 and 40 at once with
+  none running, 75 with one, 25 one after another, and which app is in
   front (System Events' `frontmost`). Tried on Windows: a new window, `-e`,
   `-w` and `-p` (with stdin from a pipe) on the pipe, paths with spaces
   and accents, `-w` with none running (the `--serve` Koil started apart

@@ -1910,17 +1910,10 @@ loadWindow(QQmlApplicationEngine* engine, const QWindow* from, const QString& ur
                         { QStringLiteral("width"), place.width() },
                         { QStringLiteral("height"), place.height() } });
   }
-  // Once the menu item (or the QML that asked) is done, rather than in
-  // the middle of its JavaScript. A local file loads at once, so the
-  // properties are only this window's.
-  QMetaObject::invokeMethod(
-    engine,
-    [engine, properties, url] {
-      engine->setInitialProperties(properties);
-      engine->load(QUrl(url));
-      engine->setInitialProperties({});
-    },
-    Qt::QueuedConnection);
+  // A local file loads at once, so the properties are only this window's.
+  engine->setInitialProperties(properties);
+  engine->load(QUrl(url));
+  engine->setInitialProperties({});
 }
 
 } // namespace
@@ -1929,15 +1922,22 @@ void
 openWindow(QObject* window, const QString& url, const QString& start)
 {
   auto* engine = qobject_cast<QQmlApplicationEngine*>(qmlEngine(window));
-  auto* from = qobject_cast<QWindow*>(window);
-  if (engine && from)
-    loadWindow(engine, from, url, start);
+  if (!engine)
+    return;
+  // Once the menu item (or the QML that asked) is done, rather than in
+  // the middle of its JavaScript.
+  QMetaObject::invokeMethod(
+    engine,
+    [engine, from = QPointer(qobject_cast<QWindow*>(window)), url, start] { loadWindow(engine, from, url, start); },
+    Qt::QueuedConnection);
 }
 
 #ifndef Q_OS_WASM
 namespace {
 
-// The command line's requests (see listenForRequests).
+// The command line's requests (see listenForRequests). One that Koil quits
+// without having taken gets no answer, and is handed to another Koil (see
+// instance.rs), so none is taken that can't be opened any more.
 class RequestServer : public QObject
 {
 public:
@@ -1947,7 +1947,17 @@ public:
     , url(url)
   {
     server->setSocketOptions(QLocalServer::UserAccessOption);
+    // As many as macOS lets wait to be accepted, while a window opens: it
+    // refuses the others, which then try again (see instance.rs).
+    server->setListenBacklogSize(128);
     connect(server, &QLocalServer::newConnection, this, &RequestServer::accept);
+    qApp->installEventFilter(this);
+    // Before the app is done, as the window's end can take long.
+    connect(qApp, &QCoreApplication::aboutToQuit, this, [this] {
+      quitting = true;
+      server->close();
+      qDeleteAll(server->findChildren<QLocalSocket*>());
+    });
   }
 
   QLocalServer* server = new QLocalServer(this);
@@ -1959,6 +1969,27 @@ public:
   // IDs.
   QHash<int, QPointer<QLocalSocket>> waiting;
   int lastId = 0;
+  // Koil is quitting, unless a window won't close.
+  bool quitting = false;
+
+  bool eventFilter(QObject* object, QEvent* event) override
+  {
+    if (object == qApp && event->type() == QEvent::Quit) {
+      quitting = true;
+      // Runs only if a window kept Koil from quitting (its changes aren't
+      // saved): the requests that came meanwhile are taken then.
+      QMetaObject::invokeMethod(
+        this,
+        [this] {
+          quitting = false;
+          const auto sockets = server->findChildren<QLocalSocket*>();
+          for (QLocalSocket* socket : sockets)
+            read(socket);
+        },
+        Qt::QueuedConnection);
+    }
+    return QObject::eventFilter(object, event);
+  }
 
   void accept()
   {
@@ -1973,7 +2004,7 @@ public:
   // in parts), and only one.
   void read(QLocalSocket* socket)
   {
-    if (!socket->canReadLine())
+    if (quitting || !socket->canReadLine())
       return;
     disconnect(socket, &QLocalSocket::readyRead, this, nullptr);
     take(socket, socket->readLine());
@@ -1992,21 +2023,51 @@ public:
       start.insert(QStringLiteral("request"), lastId);
     }
     const QString json = QString::fromUtf8(QJsonDocument(start).toJson(QJsonDocument::Compact));
-    if (start.value(QStringLiteral("existing")).toBool() && lastWindow)
-      QMetaObject::invokeMethod(lastWindow, "takeRequest", Q_ARG(QVariant, QVariant(json)));
+    // First, as a window takes a moment to open, and nothing keeps it from
+    // that any more: it opens before anything else happens here.
+    if (wait)
+      write(socket, { { QStringLiteral("taken"), true } });
     else
-      loadWindow(&engine, lastWindow, url, json);
-    if (!wait)
       answer(socket, {});
+    QWindow* used = usedWindow();
+    if (start.value(QStringLiteral("existing")).toBool() && used) {
+      QMetaObject::invokeMethod(used, "takeRequest", Q_ARG(QVariant, QVariant(json)));
+    } else {
+      // The last window may have just closed, and Koil be about to quit
+      // for it: not with another one open, as Qt itself has it.
+      QCoreApplication::removePostedEvents(qApp, QEvent::Quit);
+      loadWindow(&engine, used, url, json);
+      if (engine.rootObjects().isEmpty())
+        QCoreApplication::quit();
+    }
+  }
+
+  // The window used last, or if it closed, another one; null for none.
+  QWindow* usedWindow() const
+  {
+    // A window that closed is hidden, until it's deleted.
+    if (lastWindow && lastWindow->isVisible())
+      return lastWindow;
+    const auto objects = engine.rootObjects();
+    for (QObject* object : objects)
+      if (auto* window = qobject_cast<QWindow*>(object); window && window->isVisible())
+        return window;
+    return nullptr;
   }
 
   // Writes `reply` all out, even as Koil quits (a window's answer, as it
-  // closes), then lets the command line go.
-  static void answer(QLocalSocket* socket, const QJsonObject& reply)
+  // closes).
+  static void write(QLocalSocket* socket, const QJsonObject& reply)
   {
     socket->write(QJsonDocument(reply).toJson(QJsonDocument::Compact) + '\n');
     while (socket->bytesToWrite() > 0 && socket->waitForBytesWritten(3000)) {
     }
+  }
+
+  // The last one, which lets the command line go.
+  static void answer(QLocalSocket* socket, const QJsonObject& reply)
+  {
+    write(socket, reply);
     socket->disconnectFromServer();
   }
 };
@@ -2019,7 +2080,8 @@ bool
 listenForRequests(QQmlApplicationEngine& engine, const QString& name, const QString& url, bool serve)
 {
   requests = new RequestServer(engine, url);
-  // What a Koil that crashed left (the command line found no one there).
+  // What a Koil that crashed left: none that listens, as this one has the
+  // place to (see instance.rs).
   QLocalServer::removeServer(name);
   if (!requests->server->listen(name)) {
     qWarning("Koil can't take requests on %s: %s", qPrintable(name), qPrintable(requests->server->errorString()));
