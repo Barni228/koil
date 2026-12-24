@@ -229,7 +229,7 @@ fn may_have_held(text: &str) -> bool {
 
 /// `text` as the editor can have it: with what stands for each of `HELD`,
 /// which `unheld` takes back.
-fn held(text: String) -> String {
+pub fn held(text: String) -> String {
     let held = |c: char| HELD.iter().find(|(real, _)| *real == c);
     if !may_have_held(&text) || !text.contains(|c| held(c).is_some()) {
         return text;

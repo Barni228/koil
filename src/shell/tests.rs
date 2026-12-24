@@ -831,6 +831,18 @@ mod running {
         assert_eq!(ran.written, Some(Written::Text("x\ty".into())));
         let ran = run("tr a-z A-Z", temp.path(), Some("a\n"));
         assert_eq!((ran.output.as_str(), ran.written), ("A", None));
+        // both with what stands for a character the editor would break the
+        // line at, as in a file
+        for scratchpad in [false, true] {
+            let ran = run_request(Request {
+                shell: "/bin/sh".into(),
+                command: r"printf 'a\342\200\250b\n'".into(),
+                cwd: temp.path().into(),
+                scratchpad,
+                ..Request::default()
+            });
+            assert_eq!(ran.written, Some(Written::Text("a\u{fdd3}b".into())));
+        }
     }
 
     #[test]

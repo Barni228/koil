@@ -138,7 +138,8 @@
   UTF-16 after its BOM, as `stored::decode_lossy` reads all of it), and
   what it costs is by what's written, not by all of it each time;
   `as_shown` is one given everything (a filter's stderr is one too, but
-  its stdout and `:_!`'s are kept as written, `Kept`). While the command
+  its stdout and `:_!`'s are kept as written, `Kept`, and go in the text as
+  a file's do, `stored::held`: a U+2028 broke its line in two). While the command
   runs, `Started::finish` tells what's new (`Live::due`, a
   `shell::Output`, at most every `LIVE_EVERY`, 100 ms, and all of it
   before it returns; `System.shellOutput`): how many of the lines told

@@ -298,7 +298,8 @@ impl Paths {
 pub struct Ran {
     /// What it wrote: a filter's stdout as it is (but `\r\n`, and the line
     /// break at its end), or else stdout and stderr together, as shown (see
-    /// `as_shown`; all of it, with its tabs, for the scratchpad).
+    /// `as_shown`; all of it, with its tabs, for the scratchpad, as the
+    /// editor can have it, see `stored::held`).
     pub output: String,
     /// Whether a filter wrote nothing to stdout, so its lines go: `output`
     /// is empty for a blank line too.
@@ -828,7 +829,7 @@ impl Started {
             let shown = errors.shown();
             (ran.errors, ran.colors, ran.cut) = (text_of(&shown), colors_of(&shown), errors.cut());
         } else if self.scratchpad {
-            ran.output = as_shown(kept.bytes, true);
+            ran.output = stored::held(as_shown(kept.bytes, true));
             ran.written = Some(match kept.over || ran.output.len() > REGISTER_BYTES {
                 _ if binary.found => Written::Binary,
                 true => Written::TooLong,
@@ -841,7 +842,7 @@ impl Started {
             ran.written = Some(match kept.over {
                 _ if binary.found => Written::Binary,
                 true => Written::TooLong,
-                false => Written::Text(shown_on(kept.bytes, true, self.size)),
+                false => Written::Text(stored::held(shown_on(kept.bytes, true, self.size))),
             });
         }
         ran
