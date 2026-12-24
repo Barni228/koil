@@ -300,6 +300,9 @@ pub struct Ran {
     /// break at its end), or else stdout and stderr together, as shown (see
     /// `as_shown`; all of it, with its tabs, for the scratchpad).
     pub output: String,
+    /// Whether a filter wrote nothing to stdout, so its lines go: `output`
+    /// is empty for a blank line too.
+    pub nothing: bool,
     /// What a filter wrote to stderr, as shown.
     pub errors: String,
     /// The colors of what's shown, `output` or a filter's `errors`: the
@@ -791,6 +794,7 @@ impl Started {
             ran.error = FULL_SCREEN.to_string();
         }
         if self.filter {
+            ran.nothing = kept.bytes.is_empty();
             let output = stored::decode_for_editor(kept.bytes, self.keep_cr);
             ran.output = match output.strip_suffix('\n') {
                 Some(output) => output.to_string(),

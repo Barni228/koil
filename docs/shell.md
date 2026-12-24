@@ -41,7 +41,8 @@
   must be, and escaped instead where the `%` is in quotes (`"%"` works);
   one starting with `-` gets `./`. With a range (`:.,+2!`, `:'<,'>!`),
   it's vim's filter, the same everywhere: the lines go to its stdin, and
-  its stdout replaces them (`Vim.filterLines`, one undo step; no output
+  its stdout replaces them (`Vim.filterLines`, one undo step; no output,
+  which a blank line isn't (`Ran::nothing`),
   deletes them; a failure, or the text changed meanwhile, leaves them;
   marked lines go to it together, and its output goes where the first
   one was), without the empty line after a file's last line break, which

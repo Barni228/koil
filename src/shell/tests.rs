@@ -810,6 +810,12 @@ mod running {
         let ran = run("tr a-z A-Z; echo note >&2", temp.path(), Some("one\ntwo\n"));
         assert_eq!(ran.output, "ONE\nTWO");
         assert_eq!(ran.errors, "note");
+        assert!(!ran.nothing);
+        // a blank line isn't nothing
+        let ran = run("sed 's/.*//'", temp.path(), Some("one\n"));
+        assert_eq!((ran.output.as_str(), ran.nothing), ("", false));
+        let ran = run("cat > /dev/null", temp.path(), Some("one\n"));
+        assert_eq!((ran.output.as_str(), ran.nothing), ("", true));
         // the colors of what's shown: a filter's stderr, not its stdout
         let ran = run(
             r"printf '\033[31mA\n'; printf 'x\n\033[32mB' >&2",

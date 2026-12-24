@@ -9042,8 +9042,8 @@ QtObject {
 
     // Puts `text` in place of lines first to last (from 1), as a change of
     // its own: a filter's output (see shellRequested), its lines with a
-    // prefix each (see prefixLines). Without text, the lines go, as with
-    // dd. The cursor goes to the first of them. With `lines` (from 1, in
+    // prefix each (see prefixLines). For null (it wrote nothing, not even
+    // a blank line, which is ""), the lines go, as with dd. The cursor goes to the first of them. With `lines` (from 1, in
     // order: marked ones), only those, as if they were together: the text
     // goes where the first one is, and the others go.
     function filterLines(first, last, text, lines) {
@@ -9055,16 +9055,16 @@ QtObject {
             let s = Txt.lineToPos(t, first);
             if (lines) {
                 const starts = lines.map(l => Txt.lineToPos(t, l));
-                const gone = removals(t, markedBlocks(t, text === "" ? starts : starts.slice(1)));
-                const e = Txt.lineEnd(t, s), p = prefixLines(s, e, text, []);
-                replaceRanges(text === "" ? gone : [{ start: s, end: e, text: p.text, entries: p.entries }].concat(gone));
+                const gone = removals(t, markedBlocks(t, text === null ? starts : starts.slice(1)));
+                const e = Txt.lineEnd(t, s), p = prefixLines(s, e, text ?? "", []);
+                replaceRanges(text === null ? gone : [{ start: s, end: e, text: p.text, entries: p.entries }].concat(gone));
             } else {
                 let e = Txt.lineEnd(t, Txt.lineToPos(t, last));
-                if (text === "" && e < t.length)
+                if (text === null && e < t.length)
                     e++;
-                else if (text === "" && s > 0)
+                else if (text === null && s > 0)
                     s--;
-                const p = prefixLines(s, e, text, []);
+                const p = prefixLines(s, e, text ?? "", []);
                 replaceRange(s, e, p.text, p.entries);
             }
             const u = bufferText();

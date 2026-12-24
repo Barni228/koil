@@ -3249,7 +3249,7 @@ ApplicationWindow {
                 || f.view.textArea.latest.text !== f.text) {
             vim.showError("The text changed while the command ran, so its output wasn't put in");
         } else {
-            vim.filterLines(f.first, f.last, ran.output, f.lines);
+            vim.filterLines(f.first, f.last, ran.nothing ? null : ran.output, f.lines);
             if (ran.errors)
                 showOutput(title, ran.errors, ran.cut, "", "", Date.now() - run.started, ran.colors);
         }

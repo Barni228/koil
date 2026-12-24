@@ -4461,13 +4461,18 @@ TestCase {
         compare(cursorLine(), 2);
         keys("u");
         compare(editor.text, "one\ntwo\nthree\nfour");
-        // no output: the lines go, as with dd
+        // a blank line
         vim.filterLines(2, 3, "");
+        compare(editor.text, "one\n\nfour");
+        compare(cursorLine(), 2);
+        keys("u");
+        // no output: the lines go, as with dd
+        vim.filterLines(2, 3, null);
         compare(editor.text, "one\nfour");
         compare(cursorLine(), 2);
-        vim.filterLines(2, 2, "");
+        vim.filterLines(2, 2, null);
         compare(editor.text, "one");
-        vim.filterLines(1, 1, "");
+        vim.filterLines(1, 1, null);
         compare(editor.text, "");
     }
 
@@ -8115,8 +8120,11 @@ TestCase {
         vim.filterLines(1, 5, "a\nb\nc", [1, 3, 5]);
         compare(render(), "a\nb\nc\nx\ny");
         load("c\nx\na\ny\nb");
-        vim.filterLines(1, 5, "", [1, 3, 5]);
+        vim.filterLines(1, 5, null, [1, 3, 5]);
         compare(render(), "x\ny");
+        load("c\nx\na");
+        vim.filterLines(1, 3, "", [1, 3]);
+        compare(render(), "\nx");
     }
 
     // Each buffer has its own, and the listing's entries are found again
