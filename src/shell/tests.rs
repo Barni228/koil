@@ -1417,9 +1417,22 @@ fn test_typed() {
     // would take for the path under the cursor
     assert_eq!(sh("a\nb c"), "a'\n'b\\ c");
     assert_eq!(typed("a\nb", Kind::Sh, Quote::Double), "a\nb");
+    // a space at the end, which the command line would lose, but not one
+    // that more comes after
+    assert_eq!(sh("a b "), r"a\ b' '");
+    assert_eq!(typed_start("a b ", Kind::Sh, Quote::None, false), r"a\ b\ ");
     assert_eq!(typed("<cfile>", Kind::Sh, Quote::Double), r"\<cfile>");
     // each read back as the name, and given to the command so
-    for name in ["a\nb", "\n", "<cfile>", "x<cfile>%", "a\\<cfile>", "it's"] {
+    for name in [
+        "a\nb",
+        "\n",
+        "a ",
+        " ",
+        "<cfile>",
+        "x<cfile>%",
+        "a\\<cfile>",
+        "it's",
+    ] {
         for (open, quote) in [
             ("", Quote::None),
             ("\"", Quote::Double),

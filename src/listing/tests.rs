@@ -2368,6 +2368,50 @@ fn test_complete_files() {
 }
 
 #[test]
+fn test_complete_for_shell() {
+    let (temp, mut koil) = koil();
+    let dir = temp.path().join("odd");
+    // names a line can't have as they are
+    for name in ["shot\u{a0}1.png", "shot\u{a0}2.png", " lead", "end "] {
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join(name), "").unwrap();
+    }
+    // Windows has no names with a line break, nor that end with a space
+    if cfg!(unix) {
+        std::fs::write(dir.join("line\nbreak"), "").unwrap();
+        std::fs::create_dir(dir.join("in\u{a0}dir")).unwrap();
+        std::fs::write(dir.join("in\u{a0}dir/file"), "").unwrap();
+    }
+    koil.open(&dir).unwrap();
+    let completed = |word: &str| {
+        let c = complete_for_shell(&koil, word, &Settings::default());
+        let options = c.options.into_iter().map(|o| (o.name, o.label));
+        (c.start, c.fill, options.collect::<Vec<_>>())
+    };
+    let option = |name: &str, label: &str| (name.to_string(), label.to_string());
+    // with the names as they are, and shown as in the listing
+    let shots = vec![
+        option("shot\u{a0}1.png", "shot␣1.png"),
+        option("shot\u{a0}2.png", "shot␣2.png"),
+    ];
+    assert_eq!(completed("sh"), (0, "shot\u{a0}".into(), shots.clone()));
+    // also from what's completed so far
+    assert_eq!(completed("shot\u{a0}"), (0, String::new(), shots));
+    assert_eq!(completed("shot\u{a0}2").1, "shot\u{a0}2.png");
+    assert_eq!(completed(" l").1, " lead");
+    if cfg!(unix) {
+        assert_eq!(completed("li").1, "line\nbreak");
+        assert_eq!(completed("line\nb").1, "line\nbreak");
+        assert_eq!(completed("en").1, "end ");
+        assert_eq!(completed("in").1, "in\u{a0}dir/");
+        assert_eq!(
+            completed("in\u{a0}dir/f"),
+            (7, "file".into(), vec![option("file", "")])
+        );
+    }
+}
+
+#[test]
 fn test_complete_at_cursor() {
     let (_temp, koil) = koil();
     // only what's before the cursor

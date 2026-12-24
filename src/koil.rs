@@ -1619,8 +1619,12 @@ impl qobject::Koil {
         let kind = shell::Kind::of(&shell.to_string());
         let path = shell::search_path(environment);
         let completion = shell::complete(&command.to_string(), kind, &path, |word| {
-            let cursor = listing::utf16_len(word);
-            self.as_mut().completion(word.to_string(), cursor, true)
+            let (settings, slow) = (self.settings(), self.reads_remote(&[word]));
+            let word = word.to_string();
+            let completion = self.as_mut().ask_koil(slow, move |koil, _| {
+                listing::complete_for_shell(koil, &word, &settings)
+            });
+            completion.unwrap_or_default()
         });
         to_json(&completion)
     }

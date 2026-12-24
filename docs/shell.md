@@ -44,7 +44,11 @@
   which has a `\` escape them, and the rest of it ran as a command. csh
   reads an `!` and a line break in quotes too, and PowerShell takes a curly
   quote for a straight one, as in `John’s notes.txt` (as its docs say: not
-  tried there). `test_shells` tries hard names in each shell there is;
+  tried there). `test_shells` tries hard names in each shell there is.
+  Tab completes to a name as it's on disk, not as the listing and the path
+  field show some (`listing::complete_for_shell`; a screenshot's no-break
+  space, a line break), with a space at its end in quotes, as the command
+  line loses one there;
   one starting with `-` gets `./`. With a range (`:.,+2!`, `:'<,'>!`),
   it's vim's filter, the same everywhere: the lines go to its stdin, and
   its stdout replaces them (`Vim.filterLines`, one undo step; no output,

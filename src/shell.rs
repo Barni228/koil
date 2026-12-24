@@ -2484,10 +2484,17 @@ fn word_before(command: &str, kind: Kind) -> (Vec<Typed>, Quote, bool) {
 /// command line, so the shell reads it as it is: escaped as it must be
 /// there, or for cmd.exe, which can't escape a blank, in a double quote it
 /// opens (and leaves open, as what's typed next goes in it too); a line
-/// break in quotes of its own, as after an escape it's left out; and each
+/// break in quotes of its own, as after an escape it's left out, and so a
+/// space that ends it, which the end of the command line loses; and each
 /// `%` as `\%`, and a `<cfile>` as `\<cfile>`, which `expand` reads as
 /// themselves. The home dir's `~/` stays, for the shell to expand.
 fn typed(name: &str, kind: Kind, quote: Quote) -> String {
+    typed_start(name, kind, quote, true)
+}
+
+/// `typed`, of what may be only the start of a name (not `whole`), which
+/// more is typed after.
+fn typed_start(name: &str, kind: Kind, quote: Quote, whole: bool) -> String {
     let plain = |c: char| c == '%' || is_plain(c, kind);
     if name == "~/" {
         return name.to_string();
@@ -2503,8 +2510,10 @@ fn typed(name: &str, kind: Kind, quote: Quote) -> String {
         match (kind, quote, c) {
             (_, _, '%') => typed.push('\\'),
             (_, Quote::Single | Quote::Double, '<') if is_cfile(&chars[i..]) => typed.push('\\'),
-            (_, Quote::None, '\n') => {
-                typed.push_str(&quoted("\n", kind));
+            (_, Quote::None, c)
+                if c == '\n' || whole && c.is_whitespace() && i + 1 == chars.len() =>
+            {
+                typed.push_str(&quoted(&c.to_string(), kind));
                 continue;
             }
             (Kind::PowerShell, Quote::None, c) if !plain(c) => typed.push('`'),
@@ -2588,16 +2597,24 @@ pub fn complete(
         Some((_, at, quote)) => (at, quote),
         None => (listing::utf16_len(command), open),
     };
+    // the one it can be, if there's only one
+    let name = match path.options.as_slice() {
+        [option] => option.name.clone(),
+        _ => String::new(),
+    };
     let options = (path.options.into_iter())
         .map(|choice| listing::Choice {
             name: typed(&choice.name, kind, quote),
-            label: choice.name,
+            label: match choice.label.is_empty() {
+                true => choice.name,
+                false => choice.label,
+            },
             ..choice
         })
         .collect();
     let fill = match path.fill.is_empty() {
         true => String::new(),
-        false => typed(&path.fill, kind, quote),
+        false => typed_start(&path.fill, kind, quote, path.fill == name),
     };
     listing::Completion {
         start,

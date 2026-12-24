@@ -2593,6 +2593,49 @@ pub fn complete(
     completion_of(&completion.names, &completion.part, start)
 }
 
+/// What Tab completes in `word`, a path in a shell command (see
+/// `shell::complete`), files too: with the names as they are on disk, as
+/// the shell reads them, where the path field has what's shown for some
+/// (`␣` for a no-break space, see `koil_core::shown_name`), which the
+/// options still show. `word` has them as they are too.
+pub fn complete_for_shell(koil: &Koil, word: &str, settings: &Settings) -> Completion {
+    // Koil reads them as shown, each as one character of theirs.
+    let shown = (word.split('/'))
+        .map(|part| {
+            let spaces = part.len() - part.trim_start().len();
+            let rest = shown_name(Path::new(&format!("{}x", &part[spaces..])));
+            let rest = rest.strip_suffix('x').unwrap_or(&rest);
+            format!("{}{rest}", "␣".repeat(part[..spaces].chars().count()))
+        })
+        .collect::<Vec<_>>()
+        .join("/");
+    let completion = koil.complete_with_files(&shown, settings);
+    let before = shown[..completion.start].chars().count();
+    let written: String = word.chars().skip(before).collect();
+    let part = match written.chars().count() == completion.part.chars().count() {
+        true => written,
+        false => completion.part,
+    };
+    let on_disk = |name: &String| {
+        let path = completion.dir.join(name.trim_end_matches('/'));
+        let real = koil.path_shown(&path)?.file_name()?.to_str()?.to_string();
+        Some(match name.ends_with('/') {
+            true => format!("{real}/"),
+            false => real,
+        })
+    };
+    let names: Vec<String> = (completion.names.iter())
+        .map(|name| on_disk(name).unwrap_or_else(|| name.clone()))
+        .collect();
+    let mut completed = completion_of(&names, &part, utf16_len(&shown[..completion.start]));
+    for (option, name) in completed.options.iter_mut().zip(completion.names) {
+        if option.name != name {
+            option.label = name;
+        }
+    }
+    completed
+}
+
 /// Tab's completion of `part`, written from `start`, to `names` (each with
 /// its icon): the only one, or what they all start with, if that's more
 /// than `part` and has its characters in order (see `Completion::fill`).
