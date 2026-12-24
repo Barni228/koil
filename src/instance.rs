@@ -416,11 +416,19 @@ fn finish(answer: io::Result<Answer>, start: &Start) {
 /// Starts Koil apart (`--serve`: with a window only for what it's asked),
 /// in a process that outlives this one, with none of its stdin, stdout and
 /// stderr: it would keep a pipe (`koil -p | sort`) open, or the terminal
-/// waiting.
+/// waiting. Nor in the terminal's dir, whose disk couldn't be ejected (or
+/// on Windows, which couldn't be deleted) until Koil quits, whatever it
+/// shows by then: what it's asked for has absolute paths.
 fn start_apart() -> io::Result<Child> {
-    let mut command = Command::new(std::env::current_exe()?);
+    let dir = match cfg!(windows) {
+        true => std::env::home_dir().unwrap_or_else(std::env::temp_dir),
+        false => PathBuf::from("/"),
+    };
+    // Absolute, as it's looked for from there.
+    let mut command = Command::new(std::path::absolute(std::env::current_exe()?)?);
     command
         .arg("--serve")
+        .current_dir(dir)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());

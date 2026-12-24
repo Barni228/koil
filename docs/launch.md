@@ -122,7 +122,8 @@
   the command line starts Koil apart and hands it the request
   (`start_apart`: the same exe with a hidden `--serve`, no window until a
   request, in a session of its own (`setsid`) or a detached process on
-  Windows, with null stdin, stdout and stderr, which would keep a pipe,
+  Windows, in `/` (the home dir on Windows) rather than the terminal's
+  dir, whose disk couldn't be ejected until Koil quit, with null stdin, stdout and stderr, which would keep a pipe,
   `koil -p | sort`, or the terminal waiting, and on Windows without
   inheriting this one's (`keep_handles`, see The koil command); `reach` waits up to
   15 s for it to listen, and a `--serve` Koil asked nothing in 30 s
