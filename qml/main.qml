@@ -4476,7 +4476,10 @@ ApplicationWindow {
         reloading = message ?? "“" + fileName + "” read again";
         const error = doc.openFile(filePath);
         reloading = null;
-        if (error)
+        if (error) {
+            // Its text isn't there any more, as a file's that's gone.
+            unedited = null;
+            checkModified();
             vim.showError(error);
     }
 

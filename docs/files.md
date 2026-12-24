@@ -165,7 +165,8 @@
   isn't the disk's), and the status line says it changed on disk; with
   unsaved changes, `ConfirmDialog` asks first (Yes reads it, and `u`
   brings them back, as Koil never drops them unasked). A file gone from
-  disk is modified (`unedited` null), as its text is nowhere else. It
+  disk is modified (`unedited` null), as its text is nowhere else, and so is
+  one that can't be read any more (a dir or a program is in its place). It
   waits while the user is halfway through something (insert or visual
   mode, the command line, a box, a run: `fileTimer` polls), and while
   the command-line window is open (whose text vim would replace), but
