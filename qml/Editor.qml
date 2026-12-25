@@ -598,6 +598,30 @@ Item {
         return spans;
     }
 
+    // `span`, a part of a row (see rowSpans), as { start, end, rect, text },
+    // to draw its text again over the text: in parts, each run of tabs (with
+    // no text) apart from what's between them, as a Text has tab stops of
+    // its own, counted from where it starts.
+    function textParts(span) {
+        const text = editor.latest.text.slice(span.start, span.end);
+        if (!text.includes("\t"))
+            return [{ start: span.start, end: span.end, rect: span.rect, text: text }];
+        const parts = [], right = span.rect.x + span.rect.width;
+        let start = span.start, x = span.rect.x;
+        for (const part of text.match(/\t+|[^\t]+/g)) {
+            const end = start + part.length, next = end === span.end ? right : cellAt(end).x;
+            parts.push({
+                start: start,
+                end: end,
+                rect: Qt.rect(x, span.rect.y, next - x, span.rect.height),
+                text: part[0] === "\t" ? "" : part
+            });
+            start = end;
+            x = next;
+        }
+        return parts;
+    }
+
     // Where to draw a cursor at pos: { cell, character, main, line, wide },
     // where character is the whole character there (an emoji, say), or ""
     // for none (at a line's end or on a tab), and `line` its line's rows.
@@ -1702,7 +1726,7 @@ Item {
                     marks.forEach((spans, i) => {
                         for (const [start, end] of spans) {
                             for (const r of view.rowSpans(starts[i] + start, starts[i] + end))
-                                list.push(r);
+                                list.push(...view.textParts(r));
                         }
                     });
                     return list;
@@ -1717,7 +1741,7 @@ Item {
 
                         x: modelData.rect.x
                         y: modelData.rect.y + view.textBaseline - baselineOffset
-                        text: editor.getText(modelData.start, modelData.end)
+                        text: modelData.text
                         font: foundMarks.underlined
                         color: view.theme.matchMark
                         textFormat: Text.PlainText
@@ -1732,6 +1756,8 @@ Item {
             Layer {
                 id: highlights
 
+                objectName: "highlights"
+
                 // Sideways too, only with a long line (see Vim.visibleParts).
                 inputs: [view.active, view.vim.commandLine, view.vim.substitution, view.vim.confirming, view.vim.highlightPattern, view.vim.highlightScope, view.vim.highlightTarget, view.findBar.active, view.findBar.matches, view.findBar.current, view.layout, view.viewport, view.longest ? view.flickable.contentX : 0, view.longest ? view.flickable.width : 0]
                 compute: () => {
@@ -1739,11 +1765,14 @@ Item {
                         return [];
                     const spans = view.vim.typedSearch() === null && !view.vim.substitution && view.findBar.active
                         ? view.findBar.highlightSpans() : view.vim.searchHighlights();
-                    // A match that goes on to the next row, in a part a row.
+                    // A match that goes on to the next row, in a part a row,
+                    // and one with tabs, apart at those (see textParts).
                     const list = [];
                     for (const s of spans) {
-                        for (const r of view.rowSpans(s.start, s.end))
-                            list.push({ start: r.start, end: r.end, rect: r.rect, current: s.current });
+                        for (const r of view.rowSpans(s.start, s.end)) {
+                            for (const part of view.textParts(r))
+                                list.push(Object.assign(part, { current: s.current }));
+                        }
                     }
                     return list;
                 }
@@ -1768,7 +1797,7 @@ Item {
                         // Redraw the matched text on top, dark on the highlight.
                         Text {
                             y: view.textBaseline - baselineOffset
-                            text: editor.getText(match.modelData.start, match.modelData.end)
+                            text: match.modelData.text
                             font: editor.font
                             color: "black"
                             textFormat: Text.PlainText
@@ -1815,12 +1844,12 @@ Item {
             Rectangle {
                 id: insertBar
 
-                readonly property bool inLongLine: editor.revision >= 0 && view.longSpot(editor.cursorPosition) !== null
+                readonly property bool inserting: view.vim.mode === "insert" && editor.activeFocus
 
                 objectName: "insertBar"
-                visible: view.vim.mode === "insert" && editor.activeFocus && !inLongLine
+                visible: inserting && editor.revision >= 0 && !view.longSpot(editor.cursorPosition)
                 x: editor.cursorRectangle.x
-                y: editor.revision >= 0 ? view.cellAt(editor.cursorPosition).y : 0
+                y: inserting && editor.revision >= 0 ? view.cellAt(editor.cursorPosition).y : 0
                 width: 2
                 height: view.lineHeight
                 color: editor.color

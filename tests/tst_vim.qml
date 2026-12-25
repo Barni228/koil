@@ -665,7 +665,7 @@ TestCase {
                     return spelled.rowLength;
                 }
                 function longLineSpot(document, pos) {
-                    if (pos < spelled.longFrom)
+                    if (pos >= 0 && pos < spelled.longFrom)
                         return "";
                     const n = spelled.rowLength, length = spelled.textArea.length;
                     const row = Math.floor((pos === length ? Math.max(0, pos - 1) : pos) / n);
@@ -11912,6 +11912,19 @@ last"), area = view.textArea;
         shown = spans();
         verify(shown.length > 10 && shown.length < 2000, shown.length + " highlights");
         verify(shown[0].start > 14000 && shown[0].start <= 15000, shown[0].start);
+    }
+
+    // A match's text is drawn again where the text has it, also after a tab
+    // in it, whose tab stops a Text of its own doesn't have.
+    function test_tabHighlights() {
+        const view = clickable("\tone\t\ttwo x"), shown = findChild(view, "highlights");
+        "/^.*o x".split("").concat("<CR>").forEach(key => view.vim.runKey(key, null));
+        tryVerify(() => shown.model.length > 0);
+        compare(shown.model.map(m => [m.start, m.end, m.text]), [[0, 1, ""], [1, 4, "one"], [4, 6, ""], [6, 11, "two x"]]);
+        for (const m of shown.model) {
+            compare(m.rect.x, view.cellAt(m.start).x);
+            compare(m.rect.x + m.rect.width, view.cellAt(m.end).x);
+        }
     }
 
     // The words underlined: those in view, but not the one being typed.

@@ -9,7 +9,11 @@
   `Layer` empties its model first, because a Repeater keeps delegates whose
   model data didn't change, and their rectangles must be recomputed after a
   relayout. Nothing drawn may depend on `editor.text` directly, or it
-  recomputes in the middle of an edit. The carets are declared after the
+  recomputes in the middle of an edit. A match's text is drawn again over
+  it, black on its shade, and what words found, underlined, both apart at
+  the tabs in them (`textParts`): one `Text` has tab stops of its own (80
+  pixels each from where it starts), which put what's after a tab in a
+  match elsewhere. The carets are declared after the
   search highlights, so they're drawn over them. What's under the text (a
   negative `z`) is never hidden with `visible`, only with its opacity or by
   having nothing in it: as Qt first draws an item, it puts what the item
