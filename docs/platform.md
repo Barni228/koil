@@ -240,7 +240,10 @@
     file names them in an `emitted_by_web_cpp` (cxx-qt takes no
     `allow` on a signal).
   - `web-smoke.mjs` checks the trash (an undone create, a delete and
-    its undo, `:emptytrash`), a drop, `"+p`, and a second tab.
+    its undo, `:emptytrash`), a drop, `"+p`, what the browser's storage has
+    (a file in another's place, the recent folders), Settings opened twice,
+    its graphics lost and back, unsaved text as the page is left, and a
+    second tab.
   - stdin isn't read (`cli::read_stdin`): Emscripten would ask for it
     with a prompt.
   - The web has no time zone files, which chrono's `Local` reads, so it

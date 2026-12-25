@@ -5,11 +5,16 @@
 // deletes the welcome file (`dd`, applied) and undoes that, which brings
 // it back from the trash. Then empties the trash (`:emptytrash`, `y`),
 // drops a file on the page (imported into the open dir), pastes what the
-// browser's clipboard has (`"+p`, applied), and opens a second tab, which
-// says Koil is open in the first, until its Use Koil Here moves it there,
-// with the files. It fails if a file isn't where that leaves it on Koil's
-// disk, if a tab doesn't say what it should, or if Koil stopped (a panic
-// or a crash aborts it, see docs/platform.md, Web).
+// browser's clipboard has (`"+p`, applied), puts one file in another's
+// place, whose time it has, goes to a folder, opens Settings twice, has the
+// browser take its graphics away and give them back, and opens a second
+// tab, which says Koil is open in the first, with unsaved text, until its
+// Use Koil Here, pressed again, moves it there, with the files. It fails if
+// a file isn't where that leaves it on Koil's disk, or in the browser's
+// storage, if Settings, or Koil after its graphics came back, doesn't look
+// as before, if a tab doesn't say what it should, or doesn't ask before
+// it's left with unsaved text, or if Koil stopped (a panic or a crash
+// aborts it, see docs/platform.md, Web).
 //
 //   node scripts/web-smoke.mjs [--shots <dir>] [--dark]
 //
@@ -123,7 +128,7 @@ async function connect(webSocketUrl, name) {
   sockets.push(socket);
   await new Promise(done => socket.addEventListener("open", done));
   let id = 0;
-  const pending = new Map();
+  const pending = new Map(), tab = {};
   socket.addEventListener("message", event => {
     const message = JSON.parse(event.data);
     if (pending.has(message.id)) {
@@ -133,12 +138,16 @@ async function connect(webSocketUrl, name) {
       const text = message.params.args.map(arg => arg.value ?? arg.description).join(" ");
       if (/abort|panic|RuntimeError|unreachable/i.test(text)) problems.push(`${name}: ${text}`);
       if (process.env.VERBOSE) console.log(`${name} console: ${text}`);
+    } else if (message.method === "Page.javascriptDialogOpening") {
+      tab.asked = message.params.type;
+      tab.send("Page.handleJavaScriptDialog", { accept: false });
     } else if (message.method === "Runtime.exceptionThrown") {
       const details = message.params.exceptionDetails;
-      problems.push(`${name}: ${details.exception?.description ?? details.text}`);
+      const text = details.exception?.description ?? details.text;
+      // Qt's, while its graphics are gone (see web/index.html).
+      if (!/_emscripten_webgl_get_context_attributes/.test(text)) problems.push(`${name}: ${text}`);
     }
   });
-  const tab = {};
   tab.send = (method, params = {}) => new Promise(done => {
     pending.set(++id, done);
     socket.send(JSON.stringify({ id, method, params }));
@@ -163,6 +172,19 @@ async function connect(webSocketUrl, name) {
   };
   tab.type = async text => { for (const c of text) await tab.key(c); };
   tab.exists = path => tab.evaluate(`window.koil?.FS?.analyzePath("/home/web_user/${path}").exists`);
+  // The text of a file on Koil's disk, and what the browser's storage has
+  // at a path ("" for a dir, undefined for nothing).
+  tab.read = path => tab.evaluate(`koil.FS.readFile("/home/web_user/${path}", { encoding: "utf8" })`);
+  tab.stored = path => tab.evaluate(`new Promise(done => {
+    const open = indexedDB.open("/home/web_user");
+    open.onsuccess = () => {
+      const get = open.result.transaction("FILE_DATA").objectStore("FILE_DATA").get("/home/web_user/${path}");
+      get.onsuccess = () => {
+        open.result.close();
+        done(get.result && new TextDecoder().decode(get.result.contents));
+      };
+    };
+  })`);
   tab.status = () => tab.evaluate(
     "document.getElementById('status').hidden ? '' : document.getElementById('message').textContent");
   // The page hides its status once Koil is loaded; then QML takes a moment.
@@ -180,6 +202,16 @@ async function connect(webSocketUrl, name) {
   };
   await tab.send("Runtime.enable");
   await tab.send("Page.enable");
+  // How many canvases drew with WebGL: a browser gives a page some 16.
+  await tab.send("Page.addScriptToEvaluateOnNewDocument", { source: `window.drawn = new Set();
+    for (const kind of [HTMLCanvasElement, OffscreenCanvas]) {
+      const get = kind.prototype.getContext;
+      kind.prototype.getContext = function (...args) {
+        const context = get.apply(this, args);
+        if (context && /webgl/.test(args[0])) drawn.add(this);
+        return context;
+      };
+    }` });
   if (dark) {
     await tab.send("Emulation.setEmulatedMedia",
       { features: [{ name: "prefers-color-scheme", value: "dark" }] });
@@ -272,7 +304,93 @@ try {
   await apply(tab, "paste");
   if (await tab.exists("pasted.txt") !== true) problems.push("\"+p didn't paste the browser's clipboard");
 
-  // A second tab: Koil is open in the first, until Use Koil Here.
+  // A file renamed to where another was, both modified in the same
+  // millisecond, which is all Emscripten's own save looks at.
+  await tab.evaluate(`for (const name of ["one", "two"]) {
+    koil.FS.writeFile("/home/web_user/" + name, name);
+    koil.FS.utime("/home/web_user/" + name, 1e12, 1e12);
+  }
+  koil.koilSaveNow().then(() => 0)`);
+  await tab.type(":e ~");
+  await tab.key("Enter");
+  await tab.type("/one");
+  await tab.key("Enter");
+  await tab.type("dd/two");
+  await tab.key("Enter");
+  await tab.type("0Cone");
+  await tab.key("Escape");
+  await apply(tab, "replace");
+  if (await tab.read("one") !== "two") problems.push("two wasn't renamed to one");
+  await sleep(500);
+  if (await tab.stored("one") !== "two") problems.push(`the browser's storage has “${await tab.stored("one")}” at one, not two's text`);
+
+  // A visit of a folder is kept too.
+  await tab.evaluate(`koil.FS.mkdir("/home/web_user/folder"), 0`);
+  await tab.type(":e ~/folder");
+  await tab.key("Enter");
+  await sleep(1500);
+  if (!/folder/.test(await tab.stored(".local/share/koil/recent.json") ?? ""))
+    problems.push("the recent folders aren't in the browser's storage");
+
+  // Settings, the same each time, on the same canvas.
+  const picture = async () => (await tab.send("Page.captureScreenshot", { format: "png" })).data;
+  // How many pixels of two pictures aren't the same to the eye: shades are
+  // a little off now and then.
+  const differ = (one, other) => tab.evaluate(`(async () => {
+    const pixels = async png => {
+      const image = await createImageBitmap(await (await fetch("data:image/png;base64," + png)).blob());
+      const context = new OffscreenCanvas(image.width, image.height).getContext("2d");
+      context.drawImage(image, 0, 0);
+      return context.getImageData(0, 0, image.width, image.height).data;
+    };
+    const [a, b] = [await pixels("${one}"), await pixels("${other}")];
+    let count = 0;
+    for (let i = 0; i < a.length; i += 4)
+      count += Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2]) > 24;
+    return count;
+  })()`);
+  const pictures = [];
+  for (const time of ["first", "second"]) {
+    await tab.type(":settings");
+    await tab.key("Enter");
+    await sleep(1200);
+    await tab.shot(`settings-${time}`);
+    pictures.push(await picture());
+    await tab.key("Escape");
+    await sleep(500);
+  }
+  const settingsDiffer = await differ(...pictures);
+  if (settingsDiffer !== 0) problems.push(`Settings looks otherwise the second time (${settingsDiffer} pixels)`);
+  const canvases = await tab.evaluate("drawn.size");
+  if (canvases > 3) problems.push(`Koil drew on ${canvases} canvases, with Settings opened twice`);
+
+  // Its graphics taken away, as a driver that starts anew does, and given
+  // back: all is drawn as it was, the icons too.
+  await tab.shot("graphics-before");
+  const drawnBefore = await picture();
+  await tab.evaluate(`window.taken = [...drawn].map(canvas => canvas.getContext("webgl2"))
+    .filter(context => !context.isContextLost()).map(context => context.getExtension("WEBGL_lose_context"));
+  taken.forEach(one => one.loseContext());`);
+  await sleep(500);
+  await tab.evaluate("taken.forEach(one => one.restoreContext())");
+  await sleep(1500);
+  await tab.shot("graphics-back");
+  const graphicsDiffer = await differ(drawnBefore, await picture());
+  if (graphicsDiffer !== 0)
+    problems.push(`Koil looks otherwise once its graphics were lost and came back (${graphicsDiffer} pixels)`);
+
+  // Unsaved text, which the browser asks about before it goes.
+  await tab.type(":e ~/one");
+  await tab.key("Enter");
+  await tab.type("iunsaved");
+  await tab.key("Escape");
+  await sleep(300);
+  await tab.send("Page.reload");
+  await sleep(500);
+  if (tab.asked !== "beforeunload") problems.push("the page was left with unsaved text without asking");
+
+  // A second tab: Koil is open in the first, until Use Koil Here, pressed
+  // again, as that has unsaved text.
   const second = await connect((await (await fetch(devtools(`new?${url}`), { method: "PUT" })).json())
     .webSocketDebuggerUrl, "second tab");
   await sleep(3000);
@@ -281,6 +399,11 @@ try {
     problems.push(`the second tab says “${await second.status()}”`);
   if (await second.evaluate("window.koil === undefined") !== true)
     problems.push("Koil started in the second tab too");
+  await second.evaluate("document.getElementById('use-here').click()");
+  await sleep(500);
+  await second.shot("second-tab-asks");
+  if (!/unsaved changes/.test(await second.status()))
+    problems.push(`the second tab says “${await second.status()}” of the first's unsaved text`);
   await second.evaluate("document.getElementById('use-here').click()");
   await second.loaded();
   await second.shot("second-tab-took");
