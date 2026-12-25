@@ -15,6 +15,7 @@ use spellbook::Dictionary;
 use crate::history::data_dir;
 use crate::save;
 use crate::syntax::{self, Kind, State};
+use crate::web;
 
 #[cfg(test)]
 mod tests;
@@ -344,6 +345,7 @@ impl Words {
                 fs::create_dir_all(dir)?;
             }
             save::write(path, text.as_bytes())?;
+            web::disk_changed();
             self.read = fs::metadata(path).ok().and_then(|m| stamp(&m));
         }
         self.take(text);

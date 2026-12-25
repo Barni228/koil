@@ -657,8 +657,9 @@
   starts, and reads in first (a run dependency holds back `main` until
   it's read). It's saved to IndexedDB a moment (300 ms) after Koil writes
   it (`web::disk_changed`, after an apply, undo or create, `Koil.history`'s
-  merge, a file saved and an import), one save at a time, and as the page
-  is hidden or closed. What's outside the home dir is in memory alone:
+  merge, a file saved, a word learned, a folder visited and an import),
+  one save at a time, and as the page is hidden or closed. What's outside
+  the home dir is in memory alone:
   `/tmp` (the scratchpad's file, which desktop never keeps either, what an
   import picked before it's in place, a folder's `.zip` before it
   downloads) and Qt's caches (`XDG_CACHE_HOME` is `/tmp/cache`, set in

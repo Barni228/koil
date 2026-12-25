@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::history::data_dir;
 use crate::listing;
+use crate::web;
 
 /// What the ranks may add up to: past it, each is cut by the same part,
 /// to 90% of it all, and those under 1 go, so the old ones fade (zoxide's
@@ -254,7 +255,9 @@ fn write(path: &Path, folders: &[Folder]) -> io::Result<()> {
     }
     let temp = path.with_extension(format!("json.{}.new", std::process::id()));
     fs::write(&temp, serde_json::to_string(folders)?)?;
-    fs::rename(&temp, path)
+    fs::rename(&temp, path)?;
+    web::disk_changed();
+    Ok(())
 }
 
 #[cfg(test)]
