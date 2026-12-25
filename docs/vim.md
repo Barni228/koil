@@ -12,9 +12,8 @@
   (`Editor.hidden`) and its relative line numbers count; vim's own overlays
   (cursors, the current line, selection, highlights) are drawn only in the
   active one, and its diagnostics and line numbers use its own
-  `visibleLines`. A press on the other editor switches before the
-  `TextArea` handles it (the `MouseArea`), since the `TextArea` moves its
-  cursor before it takes focus; taking focus any other way switches too
+  `visibleLines`. A press on the other editor switches to it before it moves
+  its cursor (the `MouseArea`); taking focus any other way switches too
   (`activated`). `singleLine` (the path field) makes `replaceRange` turn line
   breaks into spaces (the same length, so positions stay right), and Enter
   while typing leave insert mode and then run normal mode's Enter. The

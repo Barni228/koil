@@ -111,9 +111,14 @@ Item {
     // The link a press with Cmd was on, which its release opens if it's
     // still on it.
     property var pressedLink: null
-    // Where a press on a long line was, while its drag selects from there
-    // (see longLength), else -1.
-    property int dragFrom: -1
+    // While the mouse is pressed on the text, what a drag selects from (see
+    // press), as { start, end, by }: a character's place, or with `by`
+    // "words" or "lines", the word or line that was clicked twice or three
+    // times. Null else.
+    property var dragFrom: null
+    // The double click that a third press in time and at its place makes a
+    // triple one, as { time, x, y }, or null.
+    property var clickedTwice: null
 
     // Whether vim edits this editor. The other one keeps its cursor where
     // vim left it (`cursorPos`), its hidden text and its marked lines.
@@ -307,6 +312,71 @@ Item {
             vim.clearCursors();
             editor.cursorPosition = p;
         }
+    }
+
+    // A press on the text at x, y (in the editor), which puts the cursor
+    // there, or with Shift (`extend`), selects as far as there; a drag then
+    // goes on (dragTo). A third one takes the line, with its line break.
+    // Not left to the TextArea, which keeps a press to itself for a long
+    // press's sake (see docs/editor.md, Mouse), and doesn't know where a
+    // long line is (see longLength).
+    function press(x, y, extend) {
+        editor.forceActiveFocus(Qt.MouseFocusReason);
+        // What an input method is typing goes in, as with Qt's.
+        if (editor.inputMethodComposing)
+            InputMethod.commit();
+        const t = editor.latest.text, p = editor.posAt(x, y), twice = clickedTwice, hints = Application.styleHints;
+        clickedTwice = null;
+        if (extend) {
+            const from = editor.cursorPosition === editor.selectionStart ? editor.selectionEnd : editor.selectionStart;
+            dragFrom = { start: from, end: from, by: "" };
+            editor.select(from, p);
+        } else if (twice && Date.now() - twice.time < hints.mouseDoubleClickInterval
+                && Math.abs(x - twice.x) + Math.abs(y - twice.y) < hints.startDragDistance) {
+            dragFrom = { start: Txt.lineStart(t, p), end: Math.min(t.length, Txt.lineEnd(t, p) + 1), by: "lines" };
+            editor.select(dragFrom.start, dragFrom.end);
+        } else {
+            dragFrom = { start: p, end: p, by: "" };
+            editor.cursorPosition = p;
+        }
+    }
+
+    // A second press at once, at x, y: the word there.
+    function pressWord(x, y) {
+        const word = wordUnder(x, y);
+        clickedTwice = { time: Date.now(), x: x, y: y };
+        if (!word)
+            return;
+        dragFrom = { start: word.start, end: word.end, by: "words" };
+        editor.select(word.start, word.end);
+    }
+
+    // The word at x, y (see Txt.clickedWord): the one the point is on, or on a
+    // blank, the one it's closest to if that's right beside it.
+    function wordUnder(x, y) {
+        const t = editor.latest.text, c = charUnder(Qt.point(x, y)), p = editor.posAt(x, y);
+        return c >= 0 && Txt.clickedWord(t, c) || Txt.clickedWord(t, p) || (p > 0 ? Txt.clickedWord(t, p - 1) : null);
+    }
+
+    // The pointer moved to x, y with the press on (see dragFrom): selects
+    // from there as far as here, by whole words or lines if it does.
+    function dragTo(x, y) {
+        const t = editor.latest.text, from = dragFrom, p = editor.posAt(x, y);
+        let start = p, end = p;
+        if (from.by === "words") {
+            const word = wordUnder(x, y);
+            if (word && word.start < p)
+                start = word.start;
+            if (word && word.end > p)
+                end = word.end;
+        } else if (from.by === "lines") {
+            start = Txt.lineStart(t, p);
+            end = Math.min(t.length, Txt.lineEnd(t, p) + 1);
+        }
+        if (p < from.start)
+            editor.select(from.end, start);
+        else
+            editor.select(from.start, Math.max(from.end, end));
     }
 
     // The character under point p in the editor (rather than the gap
@@ -1327,19 +1397,32 @@ Item {
 
             // Alt+click adds a cursor (or removes one). Cmd+click on a link
             // (see `link`) opens it, once it's let go on it. A plain click
-            // goes back to one cursor and then does what it always does.
-            // Any one on the editor vim doesn't edit switches to it first,
-            // so the click moves its cursor, and one while the find bar's
-            // replace field has the keys puts back the text its preview
-            // replaced (see Vim.previewReplacements), as the TextArea moves
-            // its cursor before it takes the keys.
+            // goes back to one cursor, and puts it there (see press). Any
+            // one on the editor vim doesn't edit switches to it first, so
+            // the click moves its cursor, and one while the find bar's
+            // replace field has the keys first puts back the text its
+            // preview replaced (see Vim.previewReplacements).
             MouseArea {
+                id: clicks
+
+                // Whether a finger presses, which scrolls the view as it
+                // moves, rather than select.
+                property bool touched: false
+
+                function ended() {
+                    view.pressedLink = null;
+                    view.dragFrom = null;
+                }
+
                 anchors.fill: parent
                 cursorShape: view.link ? Qt.PointingHandCursor : Qt.IBeamCursor
+                // Else the view takes a drag to scroll by it.
+                preventStealing: !touched
                 onPressed: mouse => {
                     view.vim.endReplacements();
                     if (!view.active)
                         view.activated();
+                    touched = mouse.source !== Qt.MouseEventNotSynthesized;
                     view.pressedLink = mouse.modifiers & Qt.ControlModifier ? view.linkUnder(Qt.point(mouse.x, mouse.y)) : null;
                     if (view.pressedLink) {
                         editor.forceActiveFocus();
@@ -1348,31 +1431,30 @@ Item {
                         view.vim.toggleCursor(editor.posAt(mouse.x, mouse.y));
                     } else {
                         view.vim.clearCursors();
-                        // Qt doesn't know where a long line is (see
-                        // longLength): a press on one goes there here, and
-                        // a drag from it selects.
-                        const p = view.longPositionAt(mouse.x, mouse.y);
-                        if (p < 0) {
+                        // A finger's is Qt's, but in a long line, which Qt
+                        // doesn't know the place of (see longLength).
+                        if (touched && view.longPositionAt(mouse.x, mouse.y) < 0)
                             mouse.accepted = false;
-                            return;
-                        }
-                        editor.forceActiveFocus();
-                        editor.cursorPosition = p;
-                        view.dragFrom = p;
+                        else
+                            view.press(mouse.x, mouse.y, (mouse.modifiers & Qt.ShiftModifier) !== 0);
                     }
                 }
+                onDoubleClicked: mouse => {
+                    if (view.dragFrom)
+                        view.pressWord(mouse.x, mouse.y);
+                }
                 onPositionChanged: mouse => {
-                    if (view.dragFrom >= 0)
-                        editor.select(view.dragFrom, editor.posAt(mouse.x, mouse.y));
+                    if (view.dragFrom)
+                        view.dragTo(mouse.x, mouse.y);
                 }
                 onReleased: mouse => {
                     const pressed = view.pressedLink, p = Qt.point(mouse.x, mouse.y);
-                    view.pressedLink = null;
-                    view.dragFrom = -1;
+                    ended();
                     const l = pressed && view.linkUnder(p);
                     if (l && l.start === pressed.start && l.end === pressed.end)
                         view.linkClicked(view.charUnder(p));
                 }
+                onCanceled: ended()
             }
 
             // The room below the text (see `scrollRoom`) isn't the

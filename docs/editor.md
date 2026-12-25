@@ -180,9 +180,9 @@
   and Editor.qml's does the same (QML handlers run before C++ slots
   anyway), with Koil's rectangle in a hidden line; Qt hides its cursor
   delegate when that rectangle is out of view, so there `carets` draws the
-  insert bar, and a press on one (and its drag) is Koil's (the
-  `MouseArea`). The layout gives a hidden line's place
-  (`blockBoundingRect`) too, where Qt's gave an empty rectangle: Qt Quick
+  insert bar, and a press on one is placed by Koil (see Mouse). The layout
+  gives a hidden line's place (`blockBoundingRect`) too, where Qt's gave an
+  empty rectangle: Qt Quick
   moves the lines it drew after a change by as much as the first of them
   moved, which put those after a hidden line too far down whenever the
   selection changed (and all the lines in view were drawn again after each
@@ -198,6 +198,23 @@
   put in to find its x, so native.cpp reads text with `characterAt` and
   blocks' text (`textBetween`). `big` shows in half a second, and an edit
   takes 0.1 to 0.3 s, mostly V4 copying all 54 MB.
+- **Mouse** (the `MouseArea` over the text, `press`, `pressWord` and
+  `dragTo` in Editor.qml): a press, its drag, and double, triple and
+  Shift+clicks are Koil's, not the TextArea's. Qt's `QQuickPressHandler`
+  keeps a press from a TextArea in case it's a long one, until the pointer
+  has gone 10 pixels sideways (it looks only at x) or it's let go, and
+  forgets it after 0.8 s, whether or not anything uses `pressAndHold`: so
+  a drag straight down selected nothing, nor did one after a press held a
+  moment, and a click held that long didn't move the cursor. Nor does Qt
+  know the place of a long line (see Long lines). `dragFrom` is what a
+  drag selects from: the place pressed, the selection's other end with
+  Shift, or the word or line (with its line break) clicked twice or three
+  times, by which the drag then goes on. A word is vim's
+  (`Txt.clickedWord`), as good as the same as Qt's; on a blank, the one
+  right beside it. The `MouseArea` keeps its drag (`preventStealing`), or
+  the view's `Flickable` took it 10 pixels in, to scroll by it, which it
+  does with a finger's: those presses are passed on (but in a long line),
+  as a finger's drag scrolls.
 - **Measured lines** (`TextLayout` in native.cpp): Qt laying out each line
   (shaping it through HarfBuzz, which asks CoreText for each glyph's index
   and advance apart) took 6 s of opening a dir of 260,000 files, 23 µs a

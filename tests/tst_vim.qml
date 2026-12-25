@@ -11657,6 +11657,136 @@ TestCase {
         verify(shown.length >= 10 && shown.length <= 13, shown.length + " rows");
     }
 
+    // An Editor with `text`, and where the mouse is on the character at p of
+    // it, its left third.
+    function clickable(text, properties) {
+        const view = createTemporaryObject(spelledComponent, tc.Window.contentItem,
+            Object.assign({ theme: theme, findBar: findBar }, properties));
+        view.vim.spell = false;
+        view.setText(text);
+        view.vim.reset([]);
+        waitForRendering(view);
+        return view;
+    }
+    function spotOf(view, p) {
+        const cell = view.cellAt(p), next = view.cellAt(p + 1);
+        return Qt.point(cell.x + (next.y === cell.y ? (next.x - cell.x) / 3 : 1), cell.y + cell.height / 2);
+    }
+    // Presses on the character at `from` and drags to the one at `to`, in
+    // steps as small as a mouse's, and lets go.
+    function drag(view, from, to) {
+        const a = spotOf(view, from), b = spotOf(view, to);
+        const steps = Math.ceil(Math.max(Math.abs(b.x - a.x), Math.abs(b.y - a.y)) / 3);
+        mousePress(view.textArea, a.x, a.y);
+        for (let i = 1; i <= steps; i++)
+            mouseMove(view.textArea, a.x + (b.x - a.x) * i / steps, a.y + (b.y - a.y) * i / steps, -1, Qt.LeftButton);
+        mouseRelease(view.textArea, b.x, b.y);
+        return selected(view);
+    }
+    function selected(view) {
+        return [view.textArea.selectionStart, view.textArea.selectionEnd];
+    }
+
+    // A drag selects from where it was pressed, also straight down (Qt's
+    // TextArea waits for one to go sideways), after a press that was held
+    // (which it forgets), and in a long line, which Qt doesn't lay out (the
+    // view took the drag there, to scroll by it).
+    function test_mouseDrags() {
+        const text = "one two
+".repeat(8), view = clickable(text), area = view.textArea;
+        compare(drag(view, 9, 13), [9, 13]);
+        compare(view.vim.mode, "visual");
+        compare(drag(view, 1, 41), [1, 41]);
+        compare(drag(view, 41, 1), [1, 41]);
+        // Held, then let go, or dragged.
+        const held = Qt.styleHints.mousePressAndHoldInterval + 50, a = spotOf(view, 10), b = spotOf(view, 13);
+        mousePress(area, a.x, a.y);
+        compare(view.vim.cursor, 10);
+        compare(view.vim.mode, "normal");
+        wait(held);
+        mouseRelease(area, a.x, a.y);
+        compare([view.vim.cursor, view.vim.mode], [10, "normal"]);
+        mousePress(area, a.x, a.y);
+        wait(held);
+        mouseMove(area, b.x, b.y, -1, Qt.LeftButton);
+        mouseRelease(area, b.x, b.y);
+        compare(selected(view), [10, 13]);
+        const long = clickable("x".repeat(200), { rowLength: 100 });
+        compare(drag(long, 3, 30), [3, 30]);
+        compare(drag(long, 30, 3), [3, 30]);
+        compare(long.dragFrom, null);
+    }
+
+    // Two clicks take a word, three a line with its line break, and a drag
+    // from them goes on by those; Shift+click selects from the cursor, or
+    // as far as there from the selection's other end.
+    function test_mouseClicks() {
+        const view = clickable("one two.six  end
+next_one line
+last"), area = view.textArea;
+        const click = (p, modifiers) => {
+            const at = spotOf(view, p);
+            mouseClick(area, at.x, at.y, Qt.LeftButton, modifiers || Qt.NoModifier);
+            return selected(view);
+        };
+        // Apart from the clicks before.
+        const twice = p => {
+            wait(Qt.styleHints.mouseDoubleClickInterval + 50);
+            const at = spotOf(view, p);
+            mouseDoubleClickSequence(area, at.x, at.y);
+            return selected(view);
+        };
+        compare(click(5), [5, 5]);
+        compare(view.vim.cursor, 5);
+        compare(click(9, Qt.ShiftModifier), [5, 9]);
+        compare(view.vim.mode, "visual");
+        compare(click(2, Qt.ShiftModifier), [2, 5]);
+        compare(click(7), [7, 7]);
+        compare(view.vim.mode, "normal");
+        compare(twice(5), [4, 7]);
+        compare(twice(7), [7, 8]);
+        compare(twice(20), [17, 25]);
+        compare(click(20), [17, 31]);
+        compare(view.vim.mode, "visual");
+        // By words and by lines.
+        const words = (from, p) => {
+            wait(Qt.styleHints.mouseDoubleClickInterval + 50);
+            const a = spotOf(view, from);
+            view.press(a.x, a.y, false);
+            view.pressWord(a.x, a.y);
+            const b = spotOf(view, p);
+            view.dragTo(b.x, b.y);
+            return selected(view);
+        };
+        compare(words(5, 9), [4, 11]);
+        compare(words(9, 1), [0, 11]);
+        compare(words(9, 9), [8, 11]);
+        compare(words(9, 27), [8, 30]);
+        const a = spotOf(view, 9);
+        view.press(a.x, a.y, false);
+        const b = spotOf(view, 20);
+        view.dragTo(b.x, b.y);
+        compare(selected(view), [0, 31]);
+        const c = spotOf(view, 33);
+        view.dragTo(c.x, c.y);
+        compare(selected(view), [0, 35]);
+    }
+
+    // What a double click takes.
+    function test_clickedWord() {
+        const at = (t, p) => {
+            const w = Txt.clickedWord(t, p);
+            return w && t.slice(w.start, w.end);
+        };
+        const t = "foo_bar.baz --> é日本 🍄🪑
+";
+        compare([0, 6, 7, 8, 11, 12, 14, 16, 17].map(p => at(t, p)),
+            ["foo_bar", "foo_bar", ".", "baz", null, "-->", "-->", "é", "日本"]);
+        compare(at(t, 21), "🍄🪑");
+        compare(at(t, t.length - 1), null);
+        compare(at(t, t.length), null);
+    }
+
     // Of a long line, only the matches in view are highlighted, wherever in
     // it that is, and those that reach into it.
     function test_longLineHighlights() {

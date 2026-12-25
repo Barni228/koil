@@ -588,15 +588,22 @@ function wordAt(t, p) {
     let s = p;
     while (s < le && classAt(t, s) < 2)
         s++;
-    if (s >= le)
+    const word = s < le ? clickedWord(t, s) : null;
+    return word && { start: word.start, text: t.slice(word.start, word.end) };
+}
+
+// What a double click on the character at p of t takes, as { start, end }:
+// the word it's in, or the run of signs, on its line, or null on a blank.
+function clickedWord(t, p) {
+    const c = p < t.length ? classAt(t, p) : 0;
+    if (!c)
         return null;
-    const c = classAt(t, s);
-    while (s > 0 && classAt(t, s - 1) === c)
-        s--;
-    let e = s;
-    while (e < t.length && classAt(t, e) === c)
-        e++;
-    return { start: s, text: t.slice(s, e) };
+    let start = p, end = p + 1;
+    while (start > 0 && classAt(t, start - 1) === c)
+        start--;
+    while (end < t.length && classAt(t, end) === c)
+        end++;
+    return { start: start, end: end };
 }
 
 // What * and # search for from p: the word there or after it on the line,

@@ -12,7 +12,7 @@
   insert mode it pastes on every OS. Likewise Ctrl+Y (Redo on Windows, Paste in
   Qt's macOS bindings) scrolls outside insert mode.
 - **Multiple cursors**: `vim.cursors` holds the extra ones (Alt+click via a
-  `MouseArea` over the editor, which passes plain clicks through). The editor
+  `MouseArea` over the editor, see Mouse in docs/editor.md). The editor
   knows one cursor, so with extras vim handles insert-mode typing and arrows
   itself: `editAll` runs an edit at every cursor from last to first, and
   `replaceRange` (or `trackEdit`, for the editor's own edits) moves the cursors
