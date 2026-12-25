@@ -170,6 +170,37 @@ Module.koilSaveNow = () => new Promise(done => {
   koilSave();
 });
 
+// The names of what an import brings in, as they can be here: Emscripten
+// cuts one at 255 bytes as it's read from its dir, which nothing is at then,
+// so it couldn't be copied, nor deleted, and every import after it failed.
+// Browsers give longer ones, as macOS and Windows count characters (a
+// Japanese one has 3 bytes each). Cut before its extension, on a character;
+// one that's then taken in `dir` gets a number. The same name in the same
+// dir is always cut the same, as a folder's is given with each of its files.
+Module.koilShortNames = () => {
+  const cut = new Map(), taken = new Set(), bytes = text => new TextEncoder().encode(text).length;
+  return (dir, name) => {
+    const path = `${dir}/${name}`;
+    if (bytes(name) <= 255)
+      return name;
+    if (cut.has(path))
+      return cut.get(path);
+    const dot = name.lastIndexOf("."), extension = dot > 0 && bytes(name.slice(dot)) <= 32 ? name.slice(dot) : "";
+    const stem = Array.from(extension ? name.slice(0, dot) : name);
+    for (let n = 1; ; n++) {
+      const end = (n > 1 ? ` (${n})` : "") + extension;
+      while (bytes(stem.join("") + end) > 255)
+        stem.pop();
+      const short = stem.join("") + end;
+      if (!taken.has(`${dir}/${short}`) && !FS.analyzePath(`${dir}/${short}`).exists) {
+        taken.add(`${dir}/${short}`);
+        cut.set(path, short);
+        return short;
+      }
+    }
+  };
+};
+
 // The tab is put away or closed: now, as it may not run again.
 addEventListener("visibilitychange", () => {
   if (document.visibilityState === "hidden")

@@ -157,6 +157,8 @@ EM_JS(void, koilJsSetUnsaved, (bool unsaved), {
 
 // Each file goes in `staging` at its path in what's picked (a folder's
 // files under its name); a part that could climb out (`..`) is left out.
+// Its names are as long as they can be here (see koilShortNames in
+// web/pre.js).
 EM_JS(void, koilJsOpenPicker, (std::uintptr_t document, const char* staging, bool folder), {
   const dir = UTF8ToString(staging);
   const input = window.document.createElement("input");
@@ -165,14 +167,17 @@ EM_JS(void, koilJsOpenPicker, (std::uintptr_t document, const char* staging, boo
   input.webkitdirectory = folder;
   input.addEventListener("change", async () => {
     let error = "";
+    const shortName = Module.koilShortNames();
     try {
       for (const file of input.files) {
         const parts = (folder && file.webkitRelativePath || file.name).split("/")
           .filter(part => part && part !== "." && part !== "..");
         if (!parts.length)
           continue;
-        FS.mkdirTree([dir].concat(parts.slice(0, -1)).join("/"));
-        FS.writeFile([dir].concat(parts).join("/"), new Uint8Array(await file.arrayBuffer()));
+        const at = parts.slice(0, -1).reduce((at, part) => at + "/" + shortName(at, part), dir);
+        FS.mkdirTree(at);
+        const data = new Uint8Array(await file.arrayBuffer());
+        FS.writeFile(at + "/" + shortName(at, parts[parts.length - 1]), data);
       }
     } catch (e) {
       error = String(e?.message ?? e);
@@ -250,11 +255,11 @@ EM_JS(void, koilJsWatchDrops, (std::uintptr_t document, const char* staging), {
   };
   // A folder with what's in it, also its empty folders (which a picker
   // doesn't give).
-  const put = async (entry, at) => {
+  const put = async (entry, at, shortName) => {
     if (entry.isDirectory) {
       FS.mkdirTree(at);
       for (const inside of await entriesIn(entry))
-        await put(inside, at + "/" + inside.name);
+        await put(inside, at + "/" + shortName(at, inside.name), shortName);
     } else {
       FS.writeFile(at, new Uint8Array(await (await file(entry)).arrayBuffer()));
     }
@@ -270,12 +275,13 @@ EM_JS(void, koilJsWatchDrops, (std::uintptr_t document, const char* staging), {
     const files = entries.length ? [] : Array.from(event.dataTransfer.files).filter(f => usable(f.name));
     queue = queue.then(async () => {
       let error = "";
+      const shortName = Module.koilShortNames();
       try {
         FS.mkdirTree(dir);
         for (const entry of entries)
-          await put(entry, dir + "/" + entry.name);
+          await put(entry, dir + "/" + shortName(dir, entry.name), shortName);
         for (const f of files)
-          FS.writeFile(dir + "/" + f.name, new Uint8Array(await f.arrayBuffer()));
+          FS.writeFile(dir + "/" + shortName(dir, f.name), new Uint8Array(await f.arrayBuffer()));
       } catch (e) {
         error = String(e?.message ?? e);
       }

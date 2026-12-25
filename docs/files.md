@@ -685,7 +685,11 @@
   folder's files alone, so its empty dirs don't come. Then `imported`
   shows them in the listing, keeping its edits (`syncListing`, as a change
   on disk does), opens a file alone and lists a folder alone. A browser
-  opens its list only right after a key or click, which these are. `Space
+  opens its list only right after a key or click, which these are. A name
+  over 255 bytes (macOS and Windows count characters, and a Japanese one
+  has 3 bytes) is cut to that before it's written (`koilShortNames` in
+  `pre.js`): Emscripten cuts it as it's read, so it could be neither copied
+  nor deleted, and failed every import after it too. `Space
   e` (`:export`, `:export path`, File > Export…) downloads the entry on
   the line (the file, in one) or a path from the open dir: a file as it
   is, a dir as a `.zip` that `web::zip_dir` makes in `/tmp` (deflated by
