@@ -11754,10 +11754,10 @@ TestCase {
         mouseMove(area, b.x, b.y, -1, Qt.LeftButton);
         mouseRelease(area, b.x, b.y);
         compare(selected(view), [10, 13]);
-        const long = clickable("x".repeat(200), { rowLength: 100 });
-        compare(drag(long, 3, 30), [3, 30]);
-        compare(drag(long, 30, 3), [3, 30]);
-        compare(long.dragFrom, null);
+        const lengthy = clickable("x".repeat(200), { rowLength: 100 });
+        compare(drag(lengthy, 3, 30), [3, 30]);
+        compare(drag(lengthy, 30, 3), [3, 30]);
+        compare(lengthy.dragFrom, null);
     }
 
     // The insert bar shows on a line that isn't long, though it was as the
