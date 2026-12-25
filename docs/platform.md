@@ -190,7 +190,12 @@
     the page again, which asks (sessionStorage's `koil-take`). A tab with
     unsaved changes (`koilUnsaved`, see below) doesn't let go at once: it
     answers "unsaved", which the other tab says, and its button then posts
-    "take anyway". A browser without locks starts Koil as it is.
+    "take anyway". A browser without locks starts Koil as it is, and so
+    does one that refuses it one (Chrome with the site's cookies blocked,
+    which blocks its storage, locks and sessionStorage too: the request's
+    promise fails, and Koil stayed at "Loading Koil…"). Its settings are
+    then in memory (`index.html` stands in for localStorage), as its files
+    are, which it says.
   - Closing the tab, or loading the page again, asks first while a file has
     unsaved text or the listing has changes that aren't applied
     (`System.setUnsaved`, web.cpp's `setWebUnsaved`), or a save is still

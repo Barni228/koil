@@ -76,6 +76,23 @@
       if (window.koil)
         window.koil.koilUnsaved = false;
     }
+    // Koil keeps its settings in localStorage (Qt's QSettings does), which a
+    // browser that blocks the site's storage throws at, in the middle of
+    // Qt's code, and Koil stopped as it started. Then in memory alone.
+    try {
+      window.localStorage.length;
+    } catch {
+      const kept = new Map();
+      Object.defineProperty(window, "localStorage", { value: {
+        get length() { return kept.size; },
+        key: index => [...kept.keys()][index] ?? null,
+        getItem: key => kept.get(String(key)) ?? null,
+        setItem: (key, value) => { kept.set(String(key), String(value)); },
+        removeItem: key => { kept.delete(String(key)); },
+        clear: () => kept.clear(),
+      } });
+    }
+
     }
 
     // Qt draws the frames of Koil's other windows (Settings, Shortcuts,
@@ -129,7 +146,8 @@
     // ("unsaved"), and lets go only once it's asked again ("take anyway").
     // A tab that let go can't start Koil again where it is, so its button
     // loads the page again, which then asks ("koil-take"). Without locks (a
-    // browser from before 2022), Koil starts as it is.
+    // browser from before 2022, or one that blocks the site's storage),
+    // Koil starts as it is.
     const useHere = document.getElementById("use-here");
     const channel = typeof BroadcastChannel === "function" ? new BroadcastChannel("koil") : null;
     // Lets go of the lock, while Koil runs in this tab.
@@ -137,6 +155,19 @@
     let ranHere = false;
     // What Use Koil Here asks for (see "unsaved"), and whether it did.
     let asks = "take", asked = false;
+    // The browser may block it, as the rest of the site's storage.
+    function takeNext(on) {
+      try {
+        const was = sessionStorage.getItem("koil-take");
+        if (on)
+          sessionStorage.setItem("koil-take", "1");
+        else
+          sessionStorage.removeItem("koil-take");
+        return !!was;
+      } catch {
+        return false;
+      }
+    }
 
     function runHere() {
       useHere.hidden = true;
@@ -158,7 +189,7 @@
 
     useHere.addEventListener("click", () => {
       if (ranHere) {
-        sessionStorage.setItem("koil-take", "1");
+        takeNext(true);
         location.reload();
         return;
       }
@@ -192,20 +223,24 @@
     });
 
     if (!navigator.locks) {
-      start();
+      runHere();
     } else {
       navigator.locks.request("koil", { ifAvailable: true }, lock => {
         if (lock)
           return runHere();
         openElsewhere(false);
-        if (sessionStorage.getItem("koil-take")) {
-          sessionStorage.removeItem("koil-take");
+        if (takeNext(false))
           useHere.click();
-        }
         navigator.locks.request("koil", () => {
           screen.hidden = false;
           return runHere();
         });
+      }).catch(error => {
+        // Not one of Koil's own, which come once it runs here.
+        if (ranHere)
+          throw error;
+        console.warn("Koil runs without a lock, so another tab could run it too:", error);
+        runHere();
       });
     }
   </script>
