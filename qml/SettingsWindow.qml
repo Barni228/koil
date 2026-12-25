@@ -315,6 +315,18 @@ Window {
         }
     }
 
+    // On the web, only hidden: closing takes its canvas from the page, but
+    // not the WebGL context it had, of which a browser keeps 16 and then
+    // takes the oldest, the main window's; and shown again, it had no icons
+    // (see Web, windows in docs/platform.md).
+    onClosing: close => {
+        if (app.web) {
+            close.accepted = false;
+            hide();
+            app.requestActivate();
+        }
+    }
+
     onSceneGraphInvalidated: theme.redrawShapes()
 
     title: qsTr("Settings")

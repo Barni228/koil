@@ -54,6 +54,15 @@ Window {
         y = app.y;
     }
 
+    // On the web, only hidden (see SettingsWindow's).
+    onClosing: close => {
+        if (app.web) {
+            close.accepted = false;
+            hide();
+            app.requestActivate();
+        }
+    }
+
     onSceneGraphInvalidated: theme.redrawShapes()
 
     title: qsTr("Koil Help")

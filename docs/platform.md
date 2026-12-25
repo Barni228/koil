@@ -284,4 +284,10 @@
   variables and `data-theme` on the page's root, from web.cpp's
   `useWebPage`, at each change of the palette, as Qt's
   `colorSchemeChanged` doesn't come on the web), which the page's own
-  colors follow too, the browser's mode until then.
+  colors follow too, the browser's mode until then. Closed, they're only
+  hidden there (each one's `onClosing`): Qt takes a closed window's canvas
+  from the page and gives it another once it's shown again, but the WebGL
+  context of the old one stays, of which a browser keeps 16 for a page
+  before it takes the oldest away, the main window's: after Settings had
+  been opened 16 times, all of Koil was blank. And from the second time on
+  their icons were gone (see WebGL, above).
