@@ -70,15 +70,29 @@ Window {
     // `heading` on the first of Koil's own, which shows one over it.
     readonly property var rows: shown.map(i => ({ at: i, shortcut: shortcuts[i], own: false, heading: false }))
         .concat(shownOwn.map((i, n) => ({ at: -1, shortcut: app.ownShortcuts[i], own: true, heading: n === 0 })))
-    // Whether the form shows, and the shortcut it edits (-1 for a new one).
+    // Whether the form shows, and the shortcut it edits (-1 for a new one),
+    // by its index, which another window's change of the list moves (see
+    // onShortcutsChanged), as it was (`edited`, as JSON).
     property bool editing: false
     property int editIndex: -1
+    property string edited: ""
+    // The list changed under the form (a shortcut deleted, moved or saved in
+    // another window): the shortcut it edits is where it is now. If it's
+    // gone, or was changed there, the form is a new one's, so that saving it
+    // takes no other's place.
+    onShortcutsChanged: {
+        if (!editing || editIndex < 0 || JSON.stringify(shortcuts[editIndex]) === edited)
+            return;
+        editIndex = shortcuts.findIndex(s => JSON.stringify(s) === edited);
+    }
     // Whether the page that asks which shortcuts to export shows, and its
     // list to pick from (see startExport), a line a shortcut, by its
     // index: which are picked, the cursor's row, the rows v selected and
     // the search, with a list's keys. The view's current row is the
-    // cursor's (see showExportRow).
+    // cursor's (see showExportRow). Its lines are the shortcuts as they were
+    // when it opened (`exported`).
     property bool exporting: false
+    property var exported: []
     readonly property PickList exportPicks: PickList {
         isMac: win.isMac
         regexEngine: win.regexEngine
@@ -327,6 +341,7 @@ Window {
         const s = index < 0 ? { name: "", keys: "", macro: "", normal: true, visual: false, enabled: true }
             : shortcuts[index];
         editIndex = index;
+        edited = index < 0 ? "" : JSON.stringify(s);
         nameField.input.text = s.name;
         keyBox.keys = s.keys;
         macroField.input.text = s.macro;
@@ -341,19 +356,17 @@ Window {
     function save() {
         if (!canSave)
             return;
-        const list = shortcuts.slice();
-        if (editIndex < 0)
-            list.push(draft);
-        else
-            list[editIndex] = draft;
+        const list = shortcuts.slice(), at = editIndex < 0 ? list.length : editIndex;
+        list[at] = draft;
+        editing = false;
         app.saveShortcuts(list);
-        showList(editIndex < 0 ? list.length - 1 : editIndex);
+        showList(at);
     }
     function remove(index) {
         const row = shortcutList.currentIndex, gone = shortcuts[index];
+        editing = false;
         app.saveShortcuts(shortcuts.filter((s, i) => i !== index));
         removed = removed.concat([{ at: index, shortcut: gone }]);
-        editing = false;
         // On the user's shortcuts, rather than on Koil's own after them.
         shortcutList.currentIndex = rows.length ? Math.min(row, Math.max(shown.length - 1, 0)) : -1;
         focusSearch();
@@ -414,7 +427,8 @@ Window {
     function startExport() {
         if (!shortcuts.length)
             return;
-        exportPicks.load(shortcuts.map(s => ({
+        exported = shortcuts;
+        exportPicks.load(exported.map(s => ({
             text: [s.name, s.keys ? app.keysName(s.keys) : "", s.macro].filter(part => part).join("\n")
         })), { showRow: true });
         exportOnly = null;
@@ -480,7 +494,7 @@ Window {
     // be edited, or its list put in the settings, by hand. Then back to the
     // list, or if it can't, the export page says why.
     function writeExport(path) {
-        const list = shortcuts.filter((s, i) => exportOnly ? exportOnly.includes(i) : exportPicks.picked[i]);
+        const list = exported.filter((s, i) => exportOnly ? exportOnly.includes(i) : exportPicks.picked[i]);
         const error = document.writeText(path, JSON.stringify(list, null, 2) + "\n")
             || (path === webExport ? document.exportPath("", path) : "");
         if (error) {
@@ -931,7 +945,7 @@ Window {
         required property var modelData
         required property int index
         // None, once the page is left (the rows go after it).
-        readonly property var shortcut: win.shortcuts[modelData.item]
+        readonly property var shortcut: win.exported[modelData.item]
             ?? ({ name: "", keys: "", macro: "", normal: false, visual: false, enabled: false })
         readonly property bool picked: win.exportPicks.picked[modelData.item] === true
         readonly property bool current: win.exportPicks.rowShown && index === win.exportPicks.row
@@ -1681,7 +1695,7 @@ Window {
                 Hint {
                     Layout.fillWidth: true
                     Layout.preferredWidth: 0
-                    text: qsTr("%1 of %2").arg(win.pickedCount).arg(win.shortcuts.length)
+                    text: qsTr("%1 of %2").arg(win.pickedCount).arg(win.exported.length)
                     wrapMode: Text.NoWrap
                     elide: Text.ElideRight
                 }

@@ -45,7 +45,9 @@
   has the keys or a shell command runs.
   Its pencil shows it in a form, as + (or Cmd+N, which File > New Window
   leaves to it, see New windows) does a new one, which Save
-  saves (Esc and Cancel go back to the list), and its trash deletes it at
+  saves (Esc and Cancel go back to the list; another window can change
+  the list meanwhile, so the form finds its shortcut in it again, and if
+  it's gone, or was changed there, Save adds it), and its trash deletes it at
   once, as the form's Delete does. The list's hint then says so, with an
   Undo button beside it (`aboutRemoved`), which brings it back where it
   was, then the one deleted before it (`undoRemove`), as the keys it ran

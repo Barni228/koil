@@ -388,6 +388,36 @@ TestCase {
     }
 
     // Enter saves from anything in the form, not only a field.
+    // Another window changes the list while a shortcut's form shows (each
+    // has its own Shortcuts window): Save and Delete are still for that
+    // shortcut, wherever it is now, and once it's gone, Save adds it.
+    function test_changedElsewhere() {
+        const s = name => ({ name: name, keys: "", macro: name, normal: true, visual: false, enabled: true });
+        const names = () => app.shortcuts.map(s => s.name).join(" ");
+        app.shortcuts = ["one", "two", "three", "four"].map(s);
+        win.edit(1);
+        app.shortcuts = ["two", "three", "four"].map(s);
+        compare(win.editIndex, 0);
+        win.activeFocusItem.text = "TWO";
+        win.save();
+        compare(names(), "TWO three four");
+        verify(!win.editing);
+        win.edit(2);
+        app.shortcuts = ["four", "TWO", "three"].map(s);
+        win.remove(win.editIndex);
+        compare(names(), "TWO three");
+        win.edit(0);
+        app.shortcuts = ["three"].map(s);
+        compare(win.editIndex, -1);
+        win.save();
+        compare(names(), "three TWO");
+        // The export's list is as it was when it opened.
+        win.startExport();
+        app.shortcuts = ["TWO"].map(s);
+        win.writeExport("/shared.json");
+        compare(JSON.parse(doc.files["/shared.json"]).map(s => s.name), ["three", "TWO"]);
+    }
+
     function test_enterSaves() {
         tab();
         press(Qt.Key_Return);
