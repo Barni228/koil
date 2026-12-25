@@ -25,7 +25,12 @@
   `build.rs` takes the old types away first (`forget_types`), so every
   build is as one in a new dir, as CI's: qmlcachegen then leaves those
   calls (some 40 functions of main.qml's 237) to Qt, which finds them by
-  name.
+  name. It also has cargo watch the crate's whole folder for headers
+  unless it's told where they are (`crate_include_root`, `cpp` here):
+  that's `target/` too, which each build writes in, so every `cargo
+  build`, `run` and `test` compiled Koil again (52 s), with nothing
+  changed. So what else the build reads has a `rerun-if-changed` of its
+  own (the icon's `koil.rc`).
 - **macOS**: `MACOSX_DEPLOYMENT_TARGET` is set to 13.0 in `bundle-macos.sh`.
   Without it, cc and rustc target the build machine's macOS version.
   `macdeployqt` breaks signatures, so the bundle is re-signed ad hoc. The

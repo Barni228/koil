@@ -39,7 +39,10 @@ fn main() {
             "src/system.rs",
         ])
         .cpp_file("cpp/native.cpp")
-        .include_dir("cpp");
+        // Where the headers are. Unless it's told, cxx-qt-build has cargo
+        // watch the whole repo for them, `target/` too, which each build
+        // writes in, so every build compiled Koil again.
+        .crate_include_root(Some("cpp".into()));
     // The command line's requests, on a local socket (see instance.rs),
     // which the web has none of. Qt Qml links it anyway, so the bundles
     // have it already.
@@ -94,6 +97,7 @@ fn main() {
     // The exe's icon on Windows (nothing elsewhere), Koil's and the `koil`
     // command's (`rustc-link-arg-bins` links it into both).
     println!("cargo::rerun-if-changed=packaging/windows/koil.ico");
+    println!("cargo::rerun-if-changed=packaging/windows/koil.rc");
     embed_resource::compile("packaging/windows/koil.rc", embed_resource::NONE)
         .manifest_optional()
         .expect("koil.rc should compile");
