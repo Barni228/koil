@@ -53,6 +53,90 @@ fn test_write_fails() {
     }
 }
 
+/// The file has its old text until all of the new one is written, so there's
+/// always a whole one, even if Koil is killed halfway.
+#[cfg(any(target_os = "macos", windows))]
+#[test]
+fn test_write_keeps_the_old_text_until_done() {
+    let temp = tempfile::tempdir().unwrap();
+    let file = temp.path().join("notes.txt");
+    fs::write(&file, "old").unwrap();
+    write_with(&file, |new| {
+        new.write_all(b"ne")?;
+        assert_eq!("old", fs::read_to_string(&file).unwrap());
+        new.write_all(b"w")
+    })
+    .unwrap();
+    assert_eq!("new", fs::read_to_string(&file).unwrap());
+    assert_eq!(vec!["notes.txt"], names(temp.path()));
+}
+
+/// What's saved is the same file to anything else on Windows too: it keeps its
+/// permissions, when it was made, whether it's hidden, and its other streams
+/// (where it was downloaded from); a hard link has the new text, and one
+/// that can't be written fails.
+#[cfg(windows)]
+#[test]
+fn test_write_keeps_the_file() {
+    use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
+    use std::process::Command;
+    let temp = tempfile::tempdir().unwrap();
+    let path = |name: &str| temp.path().join(name);
+    let read = |name: &str| fs::read_to_string(path(name)).unwrap();
+    let attrib = |how: &str, name: &str| {
+        let done = Command::new("attrib").arg(how).arg(path(name)).status();
+        assert!(done.unwrap().success());
+    };
+    let icacls = |name: &str, args: &[&str]| {
+        let done = (Command::new("icacls").arg(path(name)).args(args))
+            .output()
+            .unwrap();
+        assert!(done.status.success(), "{done:?}");
+        String::from_utf8_lossy(&done.stdout).into_owned()
+    };
+    fs::write(path("notes.txt"), "old").unwrap();
+    fs::write(path("notes.txt:from"), "the web").unwrap();
+    // Everyone may read it, by its number, as its name is in the system's language.
+    icacls("notes.txt", &["/inheritance:d", "/grant", "*S-1-1-0:R"]);
+    attrib("+h", "notes.txt");
+    let was = fs::metadata(path("notes.txt")).unwrap();
+    let permissions = icacls("notes.txt", &[]);
+
+    write(&path("notes.txt"), b"new").unwrap();
+    assert_eq!("new", read("notes.txt"));
+    assert_eq!("the web", read("notes.txt:from"));
+    assert_eq!(permissions, icacls("notes.txt", &[]));
+    let now = fs::metadata(path("notes.txt")).unwrap();
+    assert_eq!(was.creation_time(), now.creation_time());
+    assert_eq!(was.file_attributes(), now.file_attributes());
+
+    fs::write(path("linked"), "old").unwrap();
+    fs::hard_link(path("linked"), path("other")).unwrap();
+    write(&path("linked"), b"new").unwrap();
+    assert_eq!("new", read("other"));
+
+    // Open in a program that lets it be written, but not replaced
+    // (FILE_SHARE_READ and FILE_SHARE_WRITE).
+    fs::write(path("open"), "old").unwrap();
+    let held = fs::OpenOptions::new()
+        .read(true)
+        .share_mode(1 | 2)
+        .open(path("open"))
+        .unwrap();
+    write(&path("open"), b"new").unwrap();
+    assert_eq!("new", read("open"));
+    drop(held);
+
+    attrib("+r", "open");
+    assert!(write(&path("open"), b"newer").is_err());
+    assert_eq!("new", read("open"));
+    attrib("-r", "open");
+    assert_eq!(
+        vec!["linked", "notes.txt", "open", "other"],
+        names(temp.path())
+    );
+}
+
 /// What's saved is the same file to anything else: a link stays one, a hard
 /// link has the new text, and its permissions stay.
 #[cfg(unix)]
@@ -146,11 +230,11 @@ fn test_write_keeps_what_macos_does() {
 
 /// What a Koil that was killed while it saved left is taken away by the next
 /// save there, but only what can't be a save that's still going on.
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", windows))]
 #[test]
 fn test_leftovers() {
     let (day, now) = (24 * 60 * 60, 5);
-    let none = |_: i32| false;
+    let none = |_: u32| false;
     assert!(is_leftover(".koil-123-456789", day, none));
     assert!(!is_leftover(".koil-123-456789", now, none));
     assert!(!is_leftover(".koil-123-456789", day, |pid| pid == 123));
@@ -171,6 +255,24 @@ fn test_leftovers() {
     write(&file, b"old").unwrap();
     write(&file, b"new").unwrap();
     assert_eq!(vec![".koil-999999999-1", "notes.txt"], names(temp.path()));
+
+    // This one's Koil runs, and that one's doesn't.
+    assert!(runs(std::process::id()));
+    assert!(!runs(999_999_999));
+    let day_ago = std::time::SystemTime::now() - std::time::Duration::from_secs(day as u64);
+    for name in [
+        ".koil-999999999-1",
+        &format!(".koil-{}-1", std::process::id()),
+    ] {
+        let left = File::create(temp.path().join(name)).unwrap();
+        left.set_modified(day_ago).unwrap();
+    }
+    take_leftovers(temp.path());
+    let left = names(temp.path());
+    if cfg!(windows) {
+        assert_eq!(2, left.len(), "{left:?}");
+        assert!(!left.contains(&".koil-999999999-1".to_string()), "{left:?}");
+    }
 }
 
 /// Writing to a pipe would wait for a reader for good.

@@ -137,8 +137,19 @@
   new file; and a file that can't be written fails, though its dir would
   let it be replaced. A link stays one: what it links to is replaced.
   Another window listing the dir syncs after a save, as a file came and
-  went. Elsewhere it's always in place, as Rust's `fs::copy` leaves a
-  file's ACLs on Linux and Windows. In place, a write that fails puts
+  went. On Windows it's a new file too, put in place by `ReplaceFileW`,
+  which gives it all the old one has (permissions, attributes, creation
+  date, other streams), and gets the old one's permissions before any text
+  (`copy_permissions`), as those of its dir can let others read it: in
+  place, a Koil ended while it saved 42 MB left nothing of the file in 6
+  of 100 tries, and now a whole one in 200 of 200 (NTFS; exFAT, FAT32 and
+  a share were tried for saving alone). It takes some 3 ms more for a small
+  file, as it waits until it's on disk. In place there still: a file with
+  hard links, one that OneDrive keeps elsewhere, one another program has
+  open without letting it be replaced (it can let it be written), and any
+  that fails otherwise, also for want of room, as in place there's the old
+  text's. Elsewhere (Linux) it's always in place, as Rust's `fs::copy`
+  leaves a file's ACLs. In place, a write that fails puts
   back what the file had, read before: on APFS that can fail too, as even
   writing over a file takes new room there. Tried on full APFS and HFS+
   images, and exFAT for what it keeps. The file of shortcuts exported is
