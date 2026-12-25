@@ -232,7 +232,8 @@
   then does
   its own with the rest (Enter, the answers' keys, and `Y` with
   `cursorLines`, the cursor's lines or those `v` selected). The search is
-  typed on a `ListSearch` put at the list's bottom (a `ColoredInput`,
+  typed on a `ListSearch` put at the list's bottom (its count is cut off
+  where the search has ten columns left; a `ColoredInput`,
   colored after `\v` or `\V` as the command line's patterns are, but
   without `\%V`, and not at all as words: `filterParts`, see Command
   line colors; and so is the search it keeps, `prefix`, as styled

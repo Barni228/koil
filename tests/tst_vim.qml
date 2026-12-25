@@ -548,6 +548,26 @@ TestCase {
         theme: theme
     }
 
+    // Another, in a box too narrow for all the keys it says (see
+    // test_narrowBoxes), and a list's search.
+    Component {
+        id: narrowHelpComponent
+
+        HelpPanel {
+            width: 300
+        }
+    }
+    Component {
+        id: listSearchComponent
+
+        ListSearch {
+            id: search
+
+            owner: search
+            picks: PickList {}
+        }
+    }
+
     ConfirmDialog {
         id: confirm
 
@@ -11947,6 +11967,41 @@ last"), area = view.textArea;
         verify(view.rowSpans(9, 12)[0].rect.width > 0);
         compare(["abc", "é日本 🍄", "x\u05d0", "\u0639"].map(Txt.goesLeft), [false, false, true, true]);
         compare(["abc", "\u05d0 -> b"].map(Txt.fromLeft), ["abc", "\u200e\u05d0 -> b"]);
+    }
+
+    // Which parts fit side by side: the least needed is left out first.
+    function test_fittingParts() {
+        compare(Txt.fittingParts([50, 60, 70], [2, 1, 3], 10, 200), [0, 1, 2]);
+        compare(Txt.fittingParts([50, 60, 70], [2, 1, 3], 10, 199), [0, 2]);
+        compare(Txt.fittingParts([50, 60, 70], [2, 1, 3], 10, 129), [2]);
+        compare(Txt.fittingParts([50, 60, 70], [2, 1, 3], 10, 69), []);
+    }
+
+    // What the keys do is said as far as there's room for it beside the
+    // title, and a list's search has room to type, whatever its count says.
+    function test_narrowBoxes() {
+        needFonts();
+        const box = createTemporaryObject(narrowHelpComponent, tc, { theme: theme });
+        box.show("");
+        tryVerify(() => box.opened);
+        const hint = findChild(box.contentItem, "keysHint");
+        tryVerify(() => hint.parsed.text !== "" && hint.x >= 0);
+        verify(hint.parsed.text.endsWith("q to close"), hint.parsed.text);
+        verify(!hint.parsed.text.includes("to move"), hint.parsed.text);
+        compare(box.shownHeading, "Koil Help");
+        box.showText(":!ls", "a", "");
+        const footer = findChild(box.contentItem, "footerHint");
+        tryVerify(() => footer.parsed.text.endsWith("to close") && footer.width <= box.contentItem.width);
+        verify(!footer.parsed.text.includes("to scroll"), footer.parsed.text);
+        box.close();
+        tryVerify(() => !box.visible);
+        const line = createTemporaryObject(listSearchComponent, tc, { theme: theme, width: 200 });
+        line.picks.load(["ab", "b", "c", "d"].map(t => ({ text: t, needs: [], picked: true })), {});
+        line.picks.startFilter();
+        line.picks.setFilter("a");
+        compare(line.picks.hiddenPicked, 3);
+        const field = line.children.find(c => c.parts !== undefined);
+        verify(field.width >= 50, field.width);
     }
 
     // The help's texts are there only while it's open: closed, they'd all be

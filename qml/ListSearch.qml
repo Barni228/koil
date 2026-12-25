@@ -133,9 +133,15 @@ Item {
     Text {
         id: note
 
+        // Cut off so that the search has ten columns at least: in a small
+        // window, or zoomed, it was typed over this, left of the list.
+        readonly property real room: line.width - 2 * line.inset - 12 * line.zoom - 11 * metrics.averageCharacterWidth
+
         anchors.right: parent.right
         anchors.rightMargin: line.inset
         anchors.baseline: prefix.baseline
+        width: Math.min(implicitWidth, Math.max(0, room))
+        elide: Text.ElideRight
         text: qsTr("%1 of %2").arg(line.picks.shownCount).arg(line.picks.items.length)
             + (line.picks.hiddenPicked ? qsTr(" · %1 picked not shown").arg(line.picks.hiddenPicked) : "")
         font: line.font

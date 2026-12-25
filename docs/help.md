@@ -48,6 +48,10 @@
   lists every name a key can have where keys are written (a shortcut's,
   `:norm`), which are those `Vim.keysIn` reads: a new one goes in both,
   as `test_helpKeyNames` checks each name listed is one key to a macro.
+  What the keys do, by its title and under an output, is as much as fits
+  there (`KeysHint`, `Txt.fittingParts`: each part says how much it's
+  needed, `q to close` the most): on a row that never got shorter, it went
+  past the box's edge in a small window, or zoomed, over the title.
 - **Help window** (HelpWindow.qml, main.qml's `helpWindow`): the help
   asked for while a box has the keys is in a window of its own, as `:h`'s
   box would take the box's place: a list to pick from's ? button, or `?`

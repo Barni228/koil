@@ -2532,6 +2532,19 @@ function parseCode(text, plain) {
     return { text: shown, codes: codes };
 }
 
+// Which of the parts, `widths` wide, fit side by side in `room`, `gap` apart:
+// their indexes, in order. While they don't all fit, the one least needed
+// goes (the lowest of `needs`).
+function fittingParts(widths, needs, gap, room) {
+    let parts = widths.map((w, i) => i);
+    const width = () => parts.reduce((sum, i) => sum + widths[i], (parts.length - 1) * gap);
+    while (parts.length && width() > room) {
+        const least = Math.min(...parts.map(i => needs[i]));
+        parts = parts.filter(i => needs[i] !== least);
+    }
+    return parts;
+}
+
 // The help topic a code is a link to, if it's what's typed to show one
 // (`:h pick`, `:help set`; "" for `:h` alone, the help as it opens), or
 // null: what shows the code as a link opens it on a click (see HelpLink).

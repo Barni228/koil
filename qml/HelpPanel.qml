@@ -1119,6 +1119,35 @@ ModalBox {
         }
     }
 
+    // What keys do, on one row: as many of `hints` as fit in `room`, each
+    // [how much it's needed, its text] (see Txt.fittingParts). All of them
+    // went past the box's edge in a small window, or zoomed.
+    component KeysHint: CodeText {
+        property var hints: []
+        property real room: 0
+
+        function widthOf(markup) {
+            const parsed = Txt.parseCode(markup, false);
+            let codes = 0, rest = parsed.text;
+            for (const code of parsed.codes) {
+                codes += codeMetrics.advanceWidth(code.text) + 2 * help.codePadding;
+                rest = rest.replace(code.text, "");
+            }
+            return codes + textMetrics.advanceWidth(rest);
+        }
+        function fit() {
+            markup = Txt.fittingParts(hints.map(h => widthOf(h[1])), hints.map(h => h[0]), textMetrics.advanceWidth(" · "),
+                room - 2 * help.codePadding).map(i => hints[i][1]).join(" · ");
+        }
+
+        font.pixelSize: Math.round(12 * help.zoom)
+        color: help.theme.dim
+        onHintsChanged: Qt.callLater(fit)
+        onRoomChanged: Qt.callLater(fit)
+        onFontChanged: Qt.callLater(fit)
+        Component.onCompleted: fit()
+    }
+
     contentItem: Item {
         Item {
             id: header
@@ -1158,17 +1187,18 @@ ModalBox {
                 elideWidth: help.headingRows
                     * (title.room - title.leftPadding - title.rightPadding - title.font.pixelSize)
             }
-            CodeText {
+            KeysHint {
                 id: keysHint
 
+                objectName: "keysHint"
                 anchors.right: parent.right
                 anchors.baseline: title.baseline
                 visible: !help.output
-                markup: help.folds ? (help.jumps.length ? "`Ctrl-O` to go back · " : "")
-                    + "`j` `k` to move · `Enter` to open · `/` to search · `q` to close"
-                    : "`/` to search · `j` `k` to scroll · `Esc` or `q` to close"
-                font.pixelSize: Math.round(12 * help.zoom)
-                color: help.theme.dim
+                // Beside all of the title, on one line.
+                room: header.width - 12 * help.zoom - Math.ceil(headingMetrics.advanceWidth) - title.leftPadding
+                hints: help.folds ? [[4, "`Ctrl-O` to go back"], [1, "`j` `k` to move"], [2, "`Enter` to open"],
+                    [3, "`/` to search"], [5, "`q` to close"]].slice(help.jumps.length ? 0 : 1)
+                    : [[2, "`/` to search"], [1, "`j` `k` to scroll"], [3, "`Esc` or `q` to close"]]
             }
 
             // How the command ended, or that it runs still, after a dot in
@@ -1578,15 +1608,16 @@ ModalBox {
             height: visible ? footerHint.height + 10 * help.zoom : 0
             visible: help.output
 
-            CodeText {
+            KeysHint {
                 id: footerHint
 
+                objectName: "footerHint"
                 anchors.bottom: parent.bottom
                 anchors.bottomMargin: 2 * help.zoom
-                markup: help.running ? "`Esc` to stop · `/` to search · `j` `k` to scroll"
-                    : "`/` to search · `j` `k` to scroll · `_` to the scratchpad · `Esc` or `q` to close"
-                font.pixelSize: Math.round(12 * help.zoom)
-                color: help.theme.dim
+                room: parent.width
+                hints: help.running ? [[3, "`Esc` to stop"], [2, "`/` to search"], [1, "`j` `k` to scroll"]]
+                    : [[2, "`/` to search"], [1, "`j` `k` to scroll"], [3, "`_` to the scratchpad"],
+                        [4, "`Esc` or `q` to close"]]
             }
         }
 
