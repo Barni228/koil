@@ -38,7 +38,10 @@
   a topic no section has goes to the first row with that key (`:h J`),
   again as typed first. So the keys of the list of changes (`:h pick`,
   "Picking changes") are the last section: before, `:h d` would go to
-  its `d` rather than vim's. `<C-a>`, `^A` and `CTRL-A` are `Ctrl-A`. The keys
+  its `d` rather than vim's. A topic with a `:` (`:h :g`) is looked for as
+  it is first, as a tag can have one, then without: only without, `:h :g`
+  went to the keys that start with `g`, and `:h :~` nowhere. `<C-a>`,
+  `^A` and `CTRL-A` are `Ctrl-A`. The keys
   starting with `g`, `z` and Space, and the Ctrl keys, have sections of
   their own (`:h g`, `:h z`, `:h space`, `:h ctrl`), as an index of them,
   pointing to the sections that say more. Key names (`:h keynames`)

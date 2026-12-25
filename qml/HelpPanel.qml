@@ -62,10 +62,15 @@ ModalBox {
     // has one (`:h gs`), or else the first row of that key (`:h zs`; -1
     // for a section's top), and whether there's a topic at all. Tags and
     // keys match as typed first, so `gI` isn't `gi`, then in any case.
+    // `:g` is that command's, not the key's, unless only that has help.
     // `<C-a>`, `^A` and `CTRL-A` are `Ctrl-A`. Null if there's no help for
     // it.
     function topicPlace(topic) {
-        const t = topic.trim().replace(/^:/, "").replace(/^'(.*)'$/, "$1")
+        const command = topic.trim();
+        const own = command[0] === ":" ? sections.findIndex(s => s.tags.includes(command)) : -1;
+        if (own >= 0)
+            return { section: own, row: keyRow(sections[own], command, true), named: true };
+        const t = command.replace(/^:/, "").replace(/^'(.*)'$/, "$1")
             .replace(/^(?:<c-(.)>|\^(.)|ctrl[-+](.))$/i, (m, a, b, c) => "Ctrl-" + (a || b || c).toUpperCase());
         const lower = t.toLowerCase();
         let i = t === "" ? 0 : sections.findIndex(s => s.tags.includes(t));

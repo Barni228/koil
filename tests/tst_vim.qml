@@ -9042,7 +9042,17 @@ TestCase {
         // The help's own fold keys, with the help's other keys.
         shows("zR", "Commands", "`zR`  `zM`");
         shows("za", "Keys starting with z", "`za`  `zo`  `zc`");
+        // A command, rather than the key it's named as.
+        shows(":g", "Lines with a match (:g)");
+        shows(":v", "Lines with a match (:g)");
+        shows(":d", "Lines with a match (:g)", "`:d`  `:3,5d`  `:d a`");
+        shows(":!!", "Shell commands", "`:!!`");
+        shows(":~", "Substitute", "`:~`  `:&r`  `:sr`");
+        // One no section is named for.
+        shows(":gs", "The listing", "`gs`");
         verify(!help.show("nothing"));
+        // All that Tab offers (see topics).
+        compare(help.topics.filter(t => !help.topicPlace(t)), []);
         help.close();
         tryCompare(help, "opened", false);
     }
