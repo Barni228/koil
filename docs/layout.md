@@ -44,6 +44,8 @@
 - `src/history.rs`: `History`, the undo history kept in a file across
   sessions (see Undo history), and where Koil keeps its data
   (`data_dir`). Its tests (`src/history/tests.rs`) use a temp dir.
+- `src/qml_words.rs`: a test alone, that no name in the QML is a word
+  Windows' Qt takes for a keyword (see QML's JavaScript in CLAUDE.md).
 - `src/recent.rs`: `Recent`, the recent folders kept in a file across
   sessions, how they rank (`visit`, `score`, `ranked`) and which `:z`
   goes to (`matches`, `listed`; see Recent folders). Its tests

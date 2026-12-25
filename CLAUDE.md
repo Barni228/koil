@@ -223,10 +223,10 @@ A line a file; `docs/layout.md` says what each has, by function.
   time, which can drop it, though `qmltestrunner` keeps it. Use the value. The
   engine has no `Array.prototype.flatMap` nor `String.prototype.trimEnd`;
   `?.` and `??` work. Qt 6.10 (Windows') takes the words ES3 reserved
-  as keywords, so they can't be names (`long`, `int`, `char`, `byte`,
-  `float`, `double`, `boolean`, `enum`, `goto`, `native`, `final`,
-  `public`, `private`…): a `const long` kept all of tst_vim.qml from
-  compiling there, though 6.11 has it. A `Set` takes time in proportion to its size for
+  as keywords, so they can't be names (`long`, `short`, `int`, `char`,
+  `final`…: all of them are in `src/qml_words.rs`, whose test looks for
+  them): a `const long` kept all of tst_vim.qml from compiling there,
+  and a `const short` Koil from starting, though 6.11 has them. A `Set` takes time in proportion to its size for
   each add and lookup (40,000 adds took 2 s, 340,000 lookups 31 s), so
   use a sorted array or an object of keys. A `var`
   property bound to objects of constants (`dark ? { create: "#73c991" } :

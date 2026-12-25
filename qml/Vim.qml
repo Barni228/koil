@@ -10292,10 +10292,10 @@ QtObject {
             const move = { b: Txt.prevWordStart, ge: Txt.prevWordEnd, e: Txt.wordEnd }[kind];
             const step = q => wordStep(t, q, move, big), q = steps(p, count, step);
             // With fewer words than `count`, it fails where it got to.
-            const short = kind === "e" ? Txt.classAt(t, q, big) === 0 || steps(p, count - 1, step) === q
+            const tooFew = kind === "e" ? Txt.classAt(t, q, big) === 0 || steps(p, count - 1, step) === q
                 : count > 1 && steps(p, count - 1, step) === q;
             return q === p && !(forOp && kind === "e") ? null
-                : { pos: q, type: kind === "b" ? "exclusive" : "inclusive", failed: short };
+                : { pos: q, type: kind === "b" ? "exclusive" : "inclusive", failed: tooFew };
         }
         case "f":
         case "F":

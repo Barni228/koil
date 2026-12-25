@@ -20,6 +20,8 @@ mod link;
 mod listing;
 mod pasted;
 mod preview;
+#[cfg(test)]
+mod qml_words;
 mod recent;
 mod remote;
 mod save;
