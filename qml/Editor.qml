@@ -1437,43 +1437,51 @@ Item {
             MouseArea {
                 id: clicks
 
-                // Whether a finger presses, which scrolls the view as it
-                // moves, rather than select.
-                property bool touched: false
+                // Whether the mouse presses, rather than a finger, which
+                // scrolls the view as it moves, and doesn't select; and
+                // whether that's a tap so far: the view takes one that
+                // moves (then it's canceled here).
+                property bool byMouse: false
+                property bool tapped: false
 
                 function ended() {
                     view.pressedLink = null;
                     view.dragFrom = null;
+                    tapped = false;
+                    byMouse = false;
                 }
 
                 anchors.fill: parent
                 cursorShape: view.link ? Qt.PointingHandCursor : Qt.IBeamCursor
-                // Else the view takes a drag to scroll by it.
-                preventStealing: !touched
+                // Else the view takes a drag to scroll by it. Only once the
+                // mouse pressed: a finger's press that began with it kept
+                // the view from its drag.
+                preventStealing: byMouse
                 onPressed: mouse => {
                     view.vim.endReplacements();
                     if (!view.active)
                         view.activated();
-                    touched = mouse.source !== Qt.MouseEventNotSynthesized;
+                    byMouse = mouse.source === Qt.MouseEventNotSynthesized;
                     view.pressedLink = mouse.modifiers & Qt.ControlModifier ? view.linkUnder(Qt.point(mouse.x, mouse.y)) : null;
                     if (view.pressedLink) {
                         editor.forceActiveFocus();
                     } else if (mouse.modifiers & Qt.AltModifier) {
                         editor.forceActiveFocus();
                         view.vim.toggleCursor(editor.posAt(mouse.x, mouse.y));
+                    } else if (!byMouse) {
+                        // Once it's let go.
+                        tapped = true;
                     } else {
                         view.vim.clearCursors();
-                        // A finger's is Qt's, but in a long line, which Qt
-                        // doesn't know the place of (see longLength).
-                        if (touched && view.longPositionAt(mouse.x, mouse.y) < 0)
-                            mouse.accepted = false;
-                        else
-                            view.press(mouse.x, mouse.y, (mouse.modifiers & Qt.ShiftModifier) !== 0);
+                        view.press(mouse.x, mouse.y, (mouse.modifiers & Qt.ShiftModifier) !== 0);
                     }
                 }
                 onDoubleClicked: mouse => {
-                    if (view.dragFrom)
+                    if (tapped)
+                        editor.forceActiveFocus();
+                    if (view.dragFrom || tapped)
                         view.pressWord(mouse.x, mouse.y);
+                    tapped = false;
                 }
                 onPositionChanged: mouse => {
                     if (view.dragFrom)
@@ -1481,6 +1489,10 @@ Item {
                 }
                 onReleased: mouse => {
                     const pressed = view.pressedLink, p = Qt.point(mouse.x, mouse.y);
+                    if (tapped) {
+                        view.vim.clearCursors();
+                        view.press(mouse.x, mouse.y, false);
+                    }
                     ended();
                     const l = pressed && view.linkUnder(p);
                     if (l && l.start === pressed.start && l.end === pressed.end)

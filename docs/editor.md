@@ -237,8 +237,10 @@
   (`Txt.clickedWord`), as good as the same as Qt's; on a blank, the one
   right beside it. The `MouseArea` keeps its drag (`preventStealing`), or
   the view's `Flickable` took it 10 pixels in, to scroll by it, which it
-  does with a finger's: those presses are passed on (but in a long line),
-  as a finger's drag scrolls.
+  does with a finger's. A finger's press is a tap until then (`tapped`),
+  which puts the cursor there as it's let go, and one tapped twice selects
+  the word. They were left to the TextArea, which did nothing with a tap,
+  and in the browser kept most drags from the view.
 - **Measured lines** (`TextLayout` in native.cpp): Qt laying out each line
   (shaping it through HarfBuzz, which asks CoreText for each glyph's index
   and advance apart) took 6 s of opening a dir of 260,000 files, 23 µs a

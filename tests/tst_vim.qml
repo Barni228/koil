@@ -7600,6 +7600,41 @@ TestCase {
         compare(render(), "<M:h1>  ontwo");
     }
 
+    // A finger's drag scrolls the view and moves nothing in it, its tap puts
+    // the cursor there, and two select the word.
+    function test_touch() {
+        const view = clickable("one two three\n".repeat(200)), area = view.textArea;
+        view.height = 300;
+        waitForRendering(view);
+        view.vim.toggleCursor(3);
+        const cursors = view.vim.cursors.length, cursor = view.vim.cursor, item = tc.Window.contentItem;
+        verify(cursors > 0);
+        const from = view.mapToItem(item, 60, 250), touch = touchEvent(area);
+        touch.press(1, item, from.x, from.y).commit();
+        for (let i = 1; i <= 20; i++) {
+            wait(5);
+            touch.move(1, item, from.x, from.y - 10 * i).commit();
+        }
+        touch.release(1, item, from.x, from.y - 200).commit();
+        verify(view.flickable.contentY > 100, view.flickable.contentY);
+        compare([view.vim.cursors.length, view.vim.cursor, view.vim.mode], [cursors, cursor, "normal"]);
+        tryCompare(view.flickable, "moving", false);
+        view.flickable.contentY = 0;
+        const tap = p => {
+            const at = spotOf(view, p);
+            touch.press(1, area, at.x, at.y).commit();
+            touch.release(1, area, at.x, at.y).commit();
+        };
+        tap(14 * 3 + 5);
+        compare([view.vim.cursors.length, view.vim.cursor, view.vim.mode], [0, 14 * 3 + 5, "normal"]);
+        tap(14 * 3 + 5);
+        compare(selected(view), [14 * 3 + 4, 14 * 3 + 7]);
+        // The mouse selects after a finger, too.
+        view.vim.toNormal();
+        wait(Application.styleHints.mouseDoubleClickInterval + 50);
+        compare(drag(view, 1, 41), [1, 41]);
+    }
+
     // In a browser, Ctrl and a letter that nothing here has a use for while
     // typing isn't left to it: Ctrl+R would load the page again. What the
     // editor does with one is still the editor's (a key that isn't taken
