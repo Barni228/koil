@@ -189,7 +189,20 @@
     start Koil again where it is (its wasm runs on), so its button loads
     the page again, which asks (sessionStorage's `koil-take`). A browser
     without locks starts Koil as it is.
-  - Saving: if the files can't be read as Koil starts, nothing is saved
+  - Saving goes by which file is at each path (`koilStore` in `pre.js`), as
+    Emscripten's `FS.syncfs` (IDBFS) goes by when each was modified alone,
+    in milliseconds: an import writes several files in one, and of two of
+    those, one renamed to the other's name wasn't saved, so after a reload
+    it was the other again. Its number (the inode's, which a rename keeps)
+    tells it: what another file was at in the last save is stored too. The
+    home dir is gone through right before it's stored, not as the save
+    began, so what Koil deletes meanwhile doesn't fail it. Links aren't
+    kept, which IDBFS can't store (one that led nowhere stopped all
+    saving); nothing in Koil makes one there. And nothing is saved if the
+    home dir isn't where it was mounted: koil-core doesn't move it, or a
+    dir it's in (`apply::leave_home`), after which the new, empty one at
+    its path was saved, and the files were gone.
+  - If the files can't be read as Koil starts, nothing is saved
     (`koilReadFailed` in `pre.js`): saving the empty home dir would
     delete them all. That, and a save that fails, show on the status
     line (`System.watchWebStorage`, `storageFailed`, once startup's

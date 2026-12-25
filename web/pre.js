@@ -16,6 +16,11 @@ const koilHome = "/home/web_user";
 
 let koilReadFailed = false;
 
+// What `error` says, whose message a file system error (Emscripten's
+// ErrnoError) hasn't.
+Module.koilWhy = error => String(error?.message
+  || (error?.errno ? `file system error ${error.errno}` : error?.name || error));
+
 // Koil's files can't be kept: says so in the console, and to Koil, which
 // shows it (koilOnStorageProblem, set by web.cpp's watchWebStorage), or
 // will once it watches (koilStorageProblem).
@@ -28,17 +33,77 @@ function koilCantKeep(why) {
 Module.preRun = [].concat(Module.preRun || []);
 Module.preRun.push(() => {
   FS.mkdirTree(koilHome);
-  FS.mount(IDBFS, {}, koilHome);
+  koilRoot = FS.mount(IDBFS, {}, koilHome);
   addRunDependency("koil-home");
   FS.syncfs(true, error => {
     if (error) {
       koilReadFailed = true;
-      koilCantKeep(`Koil couldn't read its files from the browser's storage (${error}), so it `
+      koilCantKeep(`Koil couldn't read its files from the browser's storage (${Module.koilWhy(error)}), so it `
         + "saves nothing now, which would replace them: reload the page to try again");
+    } else {
+      koilStoredFiles = koilFiles().files;
     }
     removeRunDependency("koil-home");
   });
 });
+
+// The home dir, as IDBFS has it mounted, and which file (its number, which
+// it keeps as it's renamed) the browser's storage has at each path.
+let koilRoot = null, koilStoredFiles = new Map();
+
+// What's in the home dir, by path: IDBFS's `entries` (when each was
+// modified), and which file each is (`files`). Not links, which it can't
+// store, and which would stop it (one that leads nowhere), or never end
+// (one to a dir it's in): nothing in Koil makes one there.
+function koilFiles() {
+  const entries = {}, files = new Map(), dirs = [koilHome];
+  while (dirs.length) {
+    const dir = dirs.pop();
+    for (const name of FS.readdir(dir)) {
+      if (name === "." || name === "..")
+        continue;
+      const path = `${dir}/${name}`, stat = FS.lstat(path);
+      if (FS.isLink(stat.mode))
+        continue;
+      if (FS.isDir(stat.mode))
+        dirs.push(path);
+      entries[path] = { timestamp: stat.mtime };
+      files.set(path, stat.ino);
+    }
+  }
+  return { entries, files };
+}
+
+// Makes the browser's storage what the home dir has, as FS.syncfs does,
+// which goes by the paths and when each was modified alone: a file renamed
+// to where another was that was modified in the same millisecond, as an
+// import's many files are, stayed the other there, and was that after a
+// reload. So what another file was at before is stored too.
+function koilStore(done) {
+  IDBFS.getRemoteSet(koilRoot.mount, (error, stored) => {
+    if (error) {
+      done(error);
+      return;
+    }
+    try {
+      if (FS.lookupPath(koilHome).node !== koilRoot)
+        throw new Error("Koil's home folder isn't where it was");
+      // Only now, as Koil may have written since the save began.
+      const { entries, files } = koilFiles();
+      for (const path in entries) {
+        if (stored.entries[path] && koilStoredFiles.get(path) !== files.get(path))
+          stored.entries[path].timestamp = new Date(0);
+      }
+      IDBFS.reconcile({ type: "local", entries }, stored, error => {
+        if (!error)
+          koilStoredFiles = files;
+        done(error);
+      });
+    } catch (error) {
+      done(error);
+    }
+  });
+}
 
 // One save at a time (IndexedDB's), and another after it if Koil wrote
 // meanwhile. `koilSaved` are what waits for the saves to end (koilSaveNow).
@@ -56,10 +121,10 @@ function koilSave() {
     return;
   }
   koilSaving = true;
-  FS.syncfs(false, error => {
+  koilStore(error => {
     koilSaving = false;
     if (error)
-      koilCantKeep(`Koil couldn't save its files to the browser's storage (${error})`);
+      koilCantKeep(`Koil couldn't save its files to the browser's storage (${Module.koilWhy(error)})`);
     else
       koilKeep();
     if (koilSaveAgain) {
