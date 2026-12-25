@@ -184,11 +184,13 @@ ModalBox {
             folds = true;
             unfolded = [];
             shownSections = list;
+            made = true;
             unfolded = unfold;
         } else {
             shownSections = list;
             folds = false;
             unfolded = [];
+            made = true;
         }
         current = 0;
         zPending = false;
@@ -200,6 +202,12 @@ ModalBox {
         shownRow = row;
         settle();
     }
+
+    // Whether the sections shown have their texts, which they do from when
+    // the box first opens until it's closed: each is a rich text, a hundred
+    // of them with every section folded, laid out again some times at each
+    // zoom and each change of the theme (0.1 s a zoom step, closed).
+    property bool made: false
 
     // The section :help went to, and its row (-1 for its top). Its text is
     // laid out over the first frames, so it's scrolled to again as the
@@ -921,6 +929,8 @@ ModalBox {
     y: Math.round(((parent ? parent.height : maxHeight) - maxHeight) / 2)
     closePolicy: running ? Popup.NoAutoClose : Popup.CloseOnEscape | Popup.CloseOnPressOutside
     onClosed: {
+        if (!visible)
+            made = false;
         running = false;
         if (selected)
             selected.deselect();
@@ -1333,7 +1343,7 @@ ModalBox {
                 Repeater {
                     id: sectionRepeater
 
-                    model: help.shownSections
+                    model: help.made ? help.shownSections : []
 
                     // A section: its title, and under it, while it's
                     // unfolded, its text, further in than the title's

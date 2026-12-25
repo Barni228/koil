@@ -11939,6 +11939,28 @@ last"), area = view.textArea;
         compare(["abc", "\u05d0 -> b"].map(Txt.fromLeft), ["abc", "\u200e\u05d0 -> b"]);
     }
 
+    // The help's texts are there only while it's open: closed, they'd all be
+    // laid out again at each zoom.
+    function test_helpTexts() {
+        verify(!help.made);
+        verify(help.show("set"));
+        tryVerify(() => help.opened);
+        verify(help.made);
+        // One a section at least (its title).
+        verify(help.textItems.size >= help.sections.length, help.textItems.size + " texts");
+        help.close();
+        tryVerify(() => !help.visible);
+        verify(!help.made);
+        tryVerify(() => help.textItems.size <= 1); // an output's, which stays
+        // Again, and shown again while it's still closing.
+        verify(help.show("g"));
+        tryVerify(() => help.opened);
+        help.close();
+        verify(help.show("set"));
+        tryVerify(() => help.opened);
+        verify(help.made);
+    }
+
     // A match's text is drawn again where the text has it, also after a tab
     // in it, whose tab stops a Text of its own doesn't have.
     function test_tabHighlights() {

@@ -108,12 +108,17 @@
   section that's a `part` of the one before (help.js: how to set an
   option, after the options) has no fold of its own, and shows while that
   one is unfolded (`foldOf`), its title smaller, in the text's color. A
-  folded section has no rows (its `Repeater`'s model is empty), so Koil
-  starts and the help opens without making every row, which it did
-  before. One section is the cursor's (`current`, its title on
-  `theme.checked`): `j` and `k` move it (`moveCursor`), but through an
-  unfolded one's text first, by scrolling a line while that goes on past
-  the view's edge (there's no cursor in the text), as vim's go over
+  folded section has no rows (its `Repeater`'s model is empty), so the
+  help opens without making every row, which it did before. A closed help
+  has no texts at all (`made`): each section's title, intro and note are
+  three rich texts, a hundred in all, twice with the help window's, which
+  took 160 of the 250 ms a window opened in, and laid out again some times
+  for the font and its spacing, 0.18 s of each zoom step's 0.21 (1 s once
+  the help had been unfolded whole). Making them as it opens takes 65 ms.
+  One section is the cursor's (`current`, its title on `theme.checked`):
+  `j` and `k` move it (`moveCursor`), but through an unfolded one's text
+  first, by scrolling a line while that goes on past the view's edge
+  (there's no cursor in the text), as vim's go over
   folds; Enter, Space, Tab or `za` folds or unfolds it (`toggle`; without
   folds, Enter closes the box and Space pages down), as a click on its title does (a `MouseArea`
   over it, so a title isn't selected), `l`, Right or `zo` unfolds it,
