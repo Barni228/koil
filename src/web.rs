@@ -177,7 +177,12 @@ pub fn zip_dir(
             let options = SimpleFileOptions::default().last_modified_time(zip_time(&path));
             zip.start_file(in_zip(&path), options)
                 .map_err(io::Error::other)?;
-            io::copy(&mut fs::File::open(&path)?, &mut zip)?;
+            // Which one it is, of all that's in the folder.
+            let which = |why: io::Error| {
+                let shown = crate::listing::show_path(&path);
+                io::Error::new(why.kind(), format!("{shown}: {why}"))
+            };
+            io::copy(&mut fs::File::open(&path).map_err(which)?, &mut zip)?;
         }
     }
     zip.finish().map_err(io::Error::other)?;
@@ -221,6 +226,9 @@ pub fn export(dir: &Path, path: &str) -> Result<(), String> {
         None => "files".to_string(),
     };
     if !path.is_dir() {
+        // One that can't be read would throw in the browser's code, through
+        // Koil's, which stops it.
+        fs::File::open(&path).map_err(cannot)?;
         download(&path, &name, false);
         return Ok(());
     }

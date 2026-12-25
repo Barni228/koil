@@ -184,6 +184,26 @@ fn test_zip_dir_links() {
     );
 }
 
+/// A file that can't be read says which one it is.
+#[cfg(unix)]
+#[test]
+fn test_zip_dir_unreadable() {
+    use std::os::unix::fs::PermissionsExt;
+    let temp = tempfile::tempdir().unwrap();
+    make(temp.path(), &["dir/a", "dir/locked"]);
+    let locked = temp.path().join("dir/locked");
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o000)).unwrap();
+    let mut out = Cursor::new(Vec::new());
+    let error = zip_dir(&temp.path().join("dir"), "dir", &[], &mut out).unwrap_err();
+    let shown = crate::listing::show_path(&locked);
+    assert!(
+        error.to_string().starts_with(&format!("{shown}: ")),
+        "{error}"
+    );
+    assert!(export(temp.path(), "dir/locked").is_err());
+    assert!(export(temp.path(), "dir/a").is_ok());
+}
+
 #[test]
 fn test_first_visit() {
     let temp = tempfile::tempdir().unwrap();

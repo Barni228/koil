@@ -180,7 +180,7 @@ EM_JS(void, koilJsOpenPicker, (std::uintptr_t document, const char* staging, boo
         FS.writeFile(at + "/" + shortName(at, parts[parts.length - 1]), data);
       }
     } catch (e) {
-      error = String(e?.message ?? e);
+      error = Module.koilWhy(e);
     }
     Module.koilFilesPicked(document, error);
   });
@@ -283,7 +283,7 @@ EM_JS(void, koilJsWatchDrops, (std::uintptr_t document, const char* staging), {
         for (const f of files)
           FS.writeFile(dir + "/" + shortName(dir, f.name), new Uint8Array(await f.arrayBuffer()));
       } catch (e) {
-        error = String(e?.message ?? e);
+        error = Module.koilWhy(e);
       }
       Module.koilFilesDropped(document, error);
     });
@@ -295,7 +295,9 @@ EM_JS(void, koilJsDownload, (const char* path, const char* name, bool remove), {
   const data = FS.readFile(at);
   if (remove)
     FS.unlink(at);
-  const url = URL.createObjectURL(new Blob([data]));
+  // Of no kind that's known, or the browser guesses one by its text, and
+  // gives a name without an extension one (`Makefile.txt`).
+  const url = URL.createObjectURL(new Blob([data], { type: "application/octet-stream" }));
   const link = window.document.createElement("a");
   link.href = url;
   link.download = UTF8ToString(name);

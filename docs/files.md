@@ -698,10 +698,13 @@
   dir, which is `web_user`), with what's hidden in it but Koil's own (its
   undo history and the trash, in `~/.local/share`), each entry with the
   time it was modified (zip's are local times; without one it's 1980);
-  links are followed to files and left out to dirs. web.cpp's
+  links are followed to files and left out to dirs, and one that can't be
+  read fails it, by its name. web.cpp's
   `downloadWebFile` hands it to the browser as a `Blob` and an `<a
-  download>`, deleting the `.zip`. On desktop the keys and commands do
-  nothing (they aren't Koil's keys there), and the menu items are hidden.
+  download>`, deleting the `.zip`; of no known kind (`octet-stream`), or
+  Chrome names a `Makefile` `Makefile.txt`. On desktop the keys and
+  commands do nothing (they aren't Koil's keys there), and the menu items
+  are hidden.
   Files and folders dropped on the page are imported into the open dir,
   as `Space i` does (`webDropped`, then `imported`): browsers give Qt no
   paths of them, so web.cpp's `watchWebDrops` (`Document.watchWebDrops`,
