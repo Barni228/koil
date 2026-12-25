@@ -531,6 +531,9 @@ QtObject {
     // (`freshClipboard`, { text, ok }), which getRegister reads. A macro's
     // keys aren't held, as nothing could be typed meanwhile.
     property bool asyncClipboard: false
+    // In a browser, which takes the keys Koil has no use for (see
+    // insertKey).
+    property bool inBrowser: false
     property var clipboardKeys: null
     property var freshClipboard: null
     property var undoStack: []
@@ -1555,6 +1558,10 @@ QtObject {
         if (isMac && event.modifiers & Qt.MetaModifier && /^[ -~]$/.test(event.text)
                 && !macEditorKeys.some(k => event.matches(k)))
             return true;
+        // Elsewhere the browser would do its own with one: Ctrl+R, which
+        // vim has, would load the page again.
+        if (inBrowser && !isMac && /^<C-(?:S-)?[a-z]>$/i.test(tok) && !fieldCtrlKeys.some(k => event.matches(k)))
+            return true;
         return longLineKey(event);
     }
 
@@ -1627,6 +1634,11 @@ QtObject {
         rowWant = { at: q, x: x };
         return q;
     }
+
+    // What the editor does with Ctrl and a letter, not on a Mac.
+    readonly property var fieldCtrlKeys: [StandardKey.Copy, StandardKey.Cut, StandardKey.Paste, StandardKey.Undo,
+        StandardKey.Redo, StandardKey.SelectAll, StandardKey.Backspace, StandardKey.DeleteEndOfLine,
+        StandardKey.DeleteCompleteLine]
 
     // What a Mac's text fields do with Ctrl and a key, as Qt's editor does
     // there (Ctrl-A to the line's start, Ctrl-K deletes to its end).

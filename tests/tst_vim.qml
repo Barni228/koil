@@ -7600,6 +7600,26 @@ TestCase {
         compare(render(), "<M:h1>  ontwo");
     }
 
+    // In a browser, Ctrl and a letter that nothing here has a use for while
+    // typing isn't left to it: Ctrl+R would load the page again. What the
+    // editor does with one is still the editor's (a key that isn't taken
+    // goes to it).
+    function test_insertCtrlInBrowser() {
+        load("one");
+        vim.isMac = false;
+        keys("A");
+        const taken = (letter, standard) => vim.handleKey({
+            key: letter.charCodeAt(0), modifiers: Qt.ControlModifier, text: "", isAutoRepeat: false,
+            matches: k => k === standard
+        });
+        const all = () => [["R"], ["U"], ["D"], ["A", StandardKey.SelectAll], ["K", StandardKey.DeleteEndOfLine]]
+            .map(k => taken(...k));
+        compare(all(), [false, false, false, false, false]);
+        vim.inBrowser = true;
+        compare(all(), [true, true, true, false, false]);
+        compare([editor.text, vim.mode], ["one", "insert"]);
+    }
+
     // Cmd+Backspace deletes to the line's start (in the listing, the
     // name's), and there is Backspace. In the command line, it's Ctrl-U.
     function test_cmdBackspace() {

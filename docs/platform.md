@@ -278,7 +278,12 @@
   stay the editor's). Browsers keep some keys from pages, which then
   never reach Koil: Cmd+W, Cmd+T, Cmd+N and Cmd+Q on a Mac (Ctrl+W,
   Ctrl+T, Ctrl+N elsewhere), with Shift too, and Brave on a Mac keeps
-  Ctrl+W (vim's `<C-w>`) as well. Koil doesn't fight them.
+  Ctrl+W (vim's `<C-w>`) as well. Koil doesn't fight them. What it does get
+  and has no use for goes back to the browser, in insert mode alone (the
+  other modes take every key): not Ctrl and a letter on a PC
+  (`Vim.inBrowser`, `fieldCtrlKeys`), as Ctrl+R, which vim has there,
+  loaded the page again, and Ctrl+U showed its source. F5, and a Mac's
+  Cmd+R, still do what they do.
 - **Web, windows**: Settings, Shortcuts and the help's window are windows
   of Qt's in the page, whose frames (a title bar with Qt's buttons, which
   moves them) Qt draws in its shadow DOM, light gray in either theme.

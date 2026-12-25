@@ -5498,6 +5498,7 @@ ApplicationWindow {
         // On the web, `"+` and `"*` wait for the browser's clipboard (see
         // Vim.asyncClipboard).
         asyncClipboard: root.web
+        inBrowser: root.web
         onClipboardWanted: system.readWebClipboard()
         onShellRequested: (command, range, scratchpad) => root.runShell(command, range, scratchpad)
         onScratchRequested: {
