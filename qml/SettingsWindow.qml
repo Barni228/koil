@@ -315,6 +315,8 @@ Window {
         }
     }
 
+    onSceneGraphInvalidated: theme.redrawShapes()
+
     title: qsTr("Settings")
     flags: Qt.Dialog
     color: theme.window

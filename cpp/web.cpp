@@ -6,6 +6,7 @@
 #include <QtGui/QGuiApplication>
 #include <QtGui/QPalette>
 #include <QtGui/QStyleHints>
+#include <QtQuick/QQuickWindow>
 
 #include <emscripten.h>
 #include <emscripten/bind.h>
@@ -113,9 +114,22 @@ filesDropped(std::uintptr_t document, std::string error)
   emitOn(document, "filesDropped", QString::fromStdString(error));
 }
 
+// Has every window draw again: as its graphics were taken away, or Qt
+// wouldn't know until it draws, which is only once something changes, and as
+// they're back.
+void
+drawAgain()
+{
+  const auto windows = QGuiApplication::allWindows();
+  for (QWindow* window : windows) {
+    if (auto* quick = qobject_cast<QQuickWindow*>(window))
+      quick->update();
+  }
+}
+
 } // namespace
 
-// What the JavaScript below calls (on `Module`).
+// What the JavaScript below, and the page's, calls (on `Module`).
 EMSCRIPTEN_BINDINGS(koil_web)
 {
   emscripten::function("koilColorSchemeChanged", &colorSchemeChanged);
@@ -124,6 +138,7 @@ EMSCRIPTEN_BINDINGS(koil_web)
   emscripten::function("koilStorageFailed", &storageFailed);
   emscripten::function("koilWebDragChanged", &webDragChanged);
   emscripten::function("koilFilesDropped", &filesDropped);
+  emscripten::function("koilDraw", &drawAgain);
 }
 
 // clang-format off

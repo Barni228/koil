@@ -2090,7 +2090,7 @@ Item {
                         joinStyle: ShapePath.RoundJoin
 
                         PathSvg {
-                            path: misspelled.model.join(" ")
+                            path: misspelled.model.join(" ") + view.theme.pathEnd
                         }
                     }
                 }
@@ -2211,7 +2211,7 @@ Item {
                                 joinStyle: ShapePath.RoundJoin
 
                                 PathSvg {
-                                    path: diagnostics.wave(squiggle.width, squiggle.height)
+                                    path: diagnostics.wave(squiggle.width, squiggle.height) + view.theme.pathEnd
                                 }
                             }
                         }

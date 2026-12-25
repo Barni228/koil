@@ -48,6 +48,17 @@ QtObject {
         }
     }
 
+    // Goes after each path that a Shape's CurveRenderer draws (Icon, the
+    // editor's waves). Once a window's graphics were lost (the graphics
+    // driver started anew), Qt draws all of it again but those, until their
+    // path is another: with a space after it, it is (see redrawShapes, which
+    // each window calls then).
+    property string pathEnd: ""
+
+    function redrawShapes() {
+        pathEnd = pathEnd === "" ? " " : "";
+    }
+
     readonly property bool dark: base.hslLightness < 0.5
     // Behind the marked lines (see Vim's `marked`): the selection's color,
     // paler, as they're like a selection, but not what the cursor selects.

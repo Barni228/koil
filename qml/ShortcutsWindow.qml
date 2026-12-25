@@ -618,6 +618,8 @@ Window {
         event.accepted = true;
     }
 
+    onSceneGraphInvalidated: theme.redrawShapes()
+
     title: qsTr("Shortcuts")
     flags: Qt.Dialog
     color: theme.window

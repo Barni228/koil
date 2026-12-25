@@ -305,6 +305,7 @@ ApplicationWindow {
     readonly property bool unsavedChanges: modified || keptUnsaved !== "" || pendingChanges
         || heldListing !== null && heldListing.modified
     onUnsavedChangesChanged: system.setUnsaved(root, unsavedChanges)
+    onSceneGraphInvalidated: theme.redrawShapes()
     // While quitting Koil (see quitKoil): whether a window asks about its
     // unsaved changes, which each window is told, and whether it's this
     // one, for the others to go on once it closes.

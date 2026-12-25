@@ -93,6 +93,40 @@
       } });
     }
 
+    // Whether the browser has the WebGL that Koil is drawn with. It gives a
+    // page only a few of it, so this one is given back.
+    const graphics = document.createElement("canvas").getContext("webgl2");
+    const hasGraphics = !!graphics;
+    graphics?.getExtension("WEBGL_lose_context")?.loseContext();
+
+    // The browser may take it away (the graphics driver started anew, the
+    // computer slept, other pages have too much of it), and gives it back
+    // in a moment if it's asked to. Koil draws both times, as Qt learns that
+    // it's gone only by drawing, and makes all it had there anew once it's
+    // back. (Meanwhile it asks for what a lost context hasn't, which throws,
+    // and does no harm.) If it doesn't come back, Koil can't show anything.
+    let graphicsTimer = 0;
+    for (const kind of [HTMLCanvasElement, window.OffscreenCanvas]) {
+      if (!kind)
+        continue;
+      const getContext = kind.prototype.getContext, watched = new WeakSet();
+      kind.prototype.getContext = function (...args) {
+        const context = getContext.apply(this, args);
+        if (!context || !/^webgl/.test(args[0]) || watched.has(this))
+          return context;
+        watched.add(this);
+        this.addEventListener("webglcontextlost", event => {
+          event.preventDefault();
+          clearTimeout(graphicsTimer);
+          graphicsTimer = setTimeout(() => stopped("the browser took its graphics (WebGL) away"), 10000);
+          window.koil?.koilDraw();
+        });
+        this.addEventListener("webglcontextrestored", () => {
+          clearTimeout(graphicsTimer);
+          window.koil?.koilDraw();
+        });
+        return context;
+      };
     }
 
     // Qt draws the frames of Koil's other windows (Settings, Shortcuts,
@@ -171,6 +205,11 @@
 
     function runHere() {
       useHere.hidden = true;
+      if (!hasGraphics) {
+        message.textContent = "Koil needs WebGL to draw, which this browser hasn't, or has turned off "
+          + "(look for hardware acceleration in its settings).";
+        return;
+      }
       message.textContent = "Loading Koil…";
       ranHere = true;
       return new Promise(done => {

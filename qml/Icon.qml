@@ -28,7 +28,7 @@ Item {
             joinStyle: ShapePath.RoundJoin
 
             PathSvg {
-                path: icon.path
+                path: icon.path + icon.theme.pathEnd
             }
         }
     }

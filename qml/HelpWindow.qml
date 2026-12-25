@@ -54,6 +54,8 @@ Window {
         y = app.y;
     }
 
+    onSceneGraphInvalidated: theme.redrawShapes()
+
     title: qsTr("Koil Help")
     flags: Qt.Tool
     color: theme.panel

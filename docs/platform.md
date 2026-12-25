@@ -250,6 +250,18 @@
     button quits (`quitKoil` in main.qml), and File > Exit is hidden;
     so is the Shell setting, and Koil's own keys in the shortcuts' list
     leave out those that run other programs.
+  - WebGL: without it, `index.html` says so rather than load Koil, which
+    would show nothing. If the browser takes it away (the graphics driver
+    started anew, the computer slept), the page asks for it back
+    (`webglcontextlost`'s `preventDefault`), and has every window draw
+    (web.cpp's `drawAgain`) both as it goes and as it's back: Qt learns
+    that its graphics are gone only by drawing, and then makes all it had
+    there anew; without the first it drew on with what was gone, blocks for
+    letters. If it isn't back in 10 s, the page says Koil stopped. Qt
+    doesn't draw a Shape's curves again by itself (CurveRenderer: the
+    icons, the waves under words): `Theme.redrawShapes`, which each window
+    calls as its scene graph goes, makes their paths others. That's for any
+    system whose graphics can go, as Windows' do with a driver's update.
   - Its files are kept in the browser (see Web files): `-lidbfs.js` and
     `web/pre.js` (`--pre-js`, run in the module before `main`).
 - **Web, keys**: in a browser on a Mac, Qt hands keys as macOS's Qt does
