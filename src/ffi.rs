@@ -93,6 +93,12 @@ mod bridge {
         #[cfg(target_os = "emscripten")]
         fn save_web_disk();
 
+        /// Whether the browser asks before it closes the tab or loads the
+        /// page again (see web.h). Web only.
+        #[cxx_name = "setWebUnsaved"]
+        #[cfg(target_os = "emscripten")]
+        fn set_web_unsaved(unsaved: bool);
+
         /// Opens the browser's picker of files (or of a folder, with
         /// `folder`), which puts what's picked in `staging`, then calls
         /// `web_files_picked` with `document` (see web.h). Web only.

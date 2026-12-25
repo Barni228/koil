@@ -112,6 +112,7 @@ let koilKeepAsked = false;
 
 function koilSave() {
   clearTimeout(koilSaveTimer);
+  koilSaveTimer = 0;
   if (koilReadFailed || globalThis.koilStopped) {
     koilSavesDone();
     return;
@@ -175,3 +176,13 @@ addEventListener("visibilitychange", () => {
     koilSave();
 });
 addEventListener("pagehide", koilSave);
+
+// Closing the tab, reloading it or going elsewhere asks first while Koil has
+// what that would lose: a file's unsaved text, or changes in the listing
+// (`koilUnsaved`, which web.cpp's setWebUnsaved sets), or what it's still
+// saving to the browser's storage, a moment as a rule. The browser asks in
+// its own words, and only once the page was clicked or typed in.
+addEventListener("beforeunload", event => {
+  if ((Module.koilUnsaved || koilSaving || koilSaveTimer) && !globalThis.koilStopped)
+    event.preventDefault();
+});

@@ -25,6 +25,10 @@ void followBrowserColorScheme(bool on);
 // now, once Koil wrote it (web/pre.js mounts it, and saves it).
 void saveWebDisk();
 
+// Whether Koil has changes that closing the tab, or loading the page again,
+// would lose: then the browser asks first (see web/pre.js).
+void setWebUnsaved(bool unsaved);
+
 // Opens the browser's picker of files, or of a folder (with `folder`),
 // which puts what's picked in the dir `staging` (each file, or the folder
 // with the files in it, as the browser has their paths), then calls

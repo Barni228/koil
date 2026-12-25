@@ -72,6 +72,10 @@
       message.style.whiteSpace = "pre-line";
       screen.hidden = true;
       status.hidden = false;
+      // Nothing is left to ask about (see web/pre.js's beforeunload).
+      if (window.koil)
+        window.koil.koilUnsaved = false;
+    }
     }
 
     // Qt draws the frames of Koil's other windows (Settings, Shortcuts,
@@ -120,15 +124,19 @@
     // Koil runs in holds the lock "koil" while it runs. Another says it's
     // open elsewhere, and starts once that tab lets go of the lock: when
     // it closes, or when Use Koil Here asks it to (the channel's "take"),
-    // which it does once its files are saved, then stops saving. A tab
-    // that let go can't start Koil again where it is, so its button loads
-    // the page again, which then asks ("koil-take"). Without locks (a
+    // which it does once its files are saved, then stops saving. If it has
+    // something unsaved, which would be gone, it says so instead
+    // ("unsaved"), and lets go only once it's asked again ("take anyway").
+    // A tab that let go can't start Koil again where it is, so its button
+    // loads the page again, which then asks ("koil-take"). Without locks (a
     // browser from before 2022), Koil starts as it is.
     const useHere = document.getElementById("use-here");
     const channel = typeof BroadcastChannel === "function" ? new BroadcastChannel("koil") : null;
     // Lets go of the lock, while Koil runs in this tab.
     let release = null;
     let ranHere = false;
+    // What Use Koil Here asks for (see "unsaved"), and whether it did.
+    let asks = "take", asked = false;
 
     function runHere() {
       useHere.hidden = true;
@@ -142,6 +150,7 @@
 
     function openElsewhere(now) {
       message.textContent = now ? "Koil is open in another tab now." : "Koil is open in another tab.";
+      useHere.textContent = "Use Koil Here";
       useHere.hidden = false;
       screen.hidden = true;
       status.hidden = false;
@@ -155,12 +164,25 @@
       }
       useHere.hidden = true;
       message.textContent = "Waiting for the other tab…";
-      channel?.postMessage("take");
+      asked = true;
+      channel?.postMessage(asks);
     });
 
     channel?.addEventListener("message", async event => {
-      if (event.data !== "take" || !release)
+      if (event.data === "unsaved" && asked && !ranHere) {
+        asked = false;
+        message.textContent = "Koil has unsaved changes in the other tab: save them there, or use it here without them.";
+        useHere.textContent = "Use Koil Here Anyway";
+        useHere.hidden = false;
+        asks = "take anyway";
         return;
+      }
+      if (!/^take/.test(event.data) || !release)
+        return;
+      if (event.data === "take" && window.koil?.koilUnsaved) {
+        channel.postMessage("unsaved");
+        return;
+      }
       const done = release;
       release = null;
       await window.koil?.koilSaveNow?.();

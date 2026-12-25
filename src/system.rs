@@ -233,7 +233,8 @@ pub mod qobject {
         unsafe fn delete_when_closed(self: &System, window: *mut QObject);
 
         /// Marks `window` as having unsaved changes or not: macOS shows a
-        /// dot in its close button (see native.h).
+        /// dot in its close button (see native.h), and a browser asks
+        /// before it closes the tab or loads the page again (see web.h).
         #[qinvokable]
         unsafe fn set_unsaved(self: &System, window: *mut QObject, unsaved: bool);
 
@@ -1146,9 +1147,17 @@ impl qobject::System {
             text_document, entry_lines: &QStringList, executable_lines: &QStringList
         );
         delete_when_closed(window);
-        set_unsaved(window, unsaved: bool);
         call_windows(window, method: &QString, argument: &QString);
         take_requests(window);
+    }
+
+    /// # Safety
+    ///
+    /// `window` must be null or point to a live QObject.
+    unsafe fn set_unsaved(&self, window: *mut qobject::QObject, unsaved: bool) {
+        #[cfg(target_os = "emscripten")]
+        ffi::set_web_unsaved(unsaved);
+        unsafe { ffi::set_unsaved(window.cast(), unsaved) }
     }
 
     /// # Safety

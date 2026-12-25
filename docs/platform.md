@@ -187,8 +187,15 @@
     "koil", which has the first save now (`koilSaveNow`), stop saving
     for good (`koilStopped`) and say it's open elsewhere. That tab can't
     start Koil again where it is (its wasm runs on), so its button loads
-    the page again, which asks (sessionStorage's `koil-take`). A browser
-    without locks starts Koil as it is.
+    the page again, which asks (sessionStorage's `koil-take`). A tab with
+    unsaved changes (`koilUnsaved`, see below) doesn't let go at once: it
+    answers "unsaved", which the other tab says, and its button then posts
+    "take anyway". A browser without locks starts Koil as it is.
+  - Closing the tab, or loading the page again, asks first while a file has
+    unsaved text or the listing has changes that aren't applied
+    (`System.setUnsaved`, web.cpp's `setWebUnsaved`), or a save is still
+    under way: `pre.js`'s `beforeunload`. The browser's own question, in
+    its words.
   - Saving goes by which file is at each path (`koilStore` in `pre.js`), as
     Emscripten's `FS.syncfs` (IDBFS) goes by when each was modified alone,
     in milliseconds: an import writes several files in one, and of two of

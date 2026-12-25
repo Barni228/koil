@@ -136,6 +136,10 @@ EM_JS(void, koilJsSaveDisk, (), {
   Module.koilSaveDisk?.();
 });
 
+EM_JS(void, koilJsSetUnsaved, (bool unsaved), {
+  Module.koilUnsaved = unsaved;
+});
+
 // Each file goes in `staging` at its path in what's picked (a folder's
 // files under its name); a part that could climb out (`..`) is left out.
 EM_JS(void, koilJsOpenPicker, (std::uintptr_t document, const char* staging, bool folder), {
@@ -313,6 +317,12 @@ void
 saveWebDisk()
 {
   koilJsSaveDisk();
+}
+
+void
+setWebUnsaved(bool unsaved)
+{
+  koilJsSetUnsaved(unsaved);
 }
 
 void
