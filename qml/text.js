@@ -606,6 +606,29 @@ function clickedWord(t, p) {
     return { start: start, end: end };
 }
 
+// Where a text field's keys for the word before and after p go, as Qt's: over
+// blanks to the word's start, or over the word and the blanks after it, on
+// p's line, or from its start or end over the line break.
+function fieldWordBefore(t, p) {
+    const ls = lineStart(t, p);
+    if (p <= ls)
+        return Math.max(0, p - 1);
+    let q = p;
+    while (q > ls && !classAt(t, q - 1))
+        q--;
+    return q > ls ? clickedWord(t, q - 1).start : q;
+}
+function fieldWordAfter(t, p) {
+    const le = lineEnd(t, p);
+    if (p >= le)
+        return Math.min(t.length, p + 1);
+    const word = clickedWord(t, p);
+    let q = word ? word.end : p;
+    while (q < le && !classAt(t, q))
+        q++;
+    return q;
+}
+
 // What * and # search for from p: the word there or after it on the line,
 // else, as vim's, the signs there or after it, up to a blank. As { start,
 // text }, or null.

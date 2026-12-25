@@ -633,8 +633,9 @@ TestCase {
             property string error: ""
             // How many characters a row of its text has, a line laid out
             // as Koil lays out a long one (see longLength), or 0 for Qt's
-            // own layout.
+            // own layout, and from where on it's such a line.
             property int rowLength: 0
+            property int longFrom: 0
 
             width: 400
             height: 10 * lineHeight
@@ -664,6 +665,8 @@ TestCase {
                     return spelled.rowLength;
                 }
                 function longLineSpot(document, pos) {
+                    if (pos < spelled.longFrom)
+                        return "";
                     const n = spelled.rowLength, length = spelled.textArea.length;
                     const row = Math.floor((pos === length ? Math.max(0, pos - 1) : pos) / n);
                     return row + " " + (pos - row * n);
@@ -11663,13 +11666,18 @@ TestCase {
         const view = createTemporaryObject(spelledComponent, tc.Window.contentItem,
             Object.assign({ theme: theme, findBar: findBar }, properties));
         view.vim.spell = false;
+        // As in the app, a monospaced one: with the system's, which kerns,
+        // Qt has a point beside a character two on.
+        const fonts = Qt.fontFamilies();
+        view.vim.fontFamily = ["Menlo", "Consolas", "DejaVu Sans Mono", "Courier New"].find(f => fonts.includes(f)) || "";
         view.setText(text);
         view.vim.reset([]);
         waitForRendering(view);
         return view;
     }
     function spotOf(view, p) {
-        const cell = view.cellAt(p), next = view.cellAt(p + 1);
+        // Where Qt's own layout has it, not on the grid Koil's has.
+        const cell = view.textArea.rectAt(p), next = view.textArea.rectAt(p + 1);
         return Qt.point(cell.x + (next.y === cell.y ? (next.x - cell.x) / 3 : 1), cell.y + cell.height / 2);
     }
     // Presses on the character at `from` and drags to the one at `to`, in
@@ -11715,6 +11723,84 @@ TestCase {
         compare(drag(long, 3, 30), [3, 30]);
         compare(drag(long, 30, 3), [3, 30]);
         compare(long.dragFrom, null);
+    }
+
+    // The insert bar shows on a line that isn't long, though it was as the
+    // edit that made it moved the cursor there (`o` over a long line).
+    function test_insertBar() {
+        const view = clickable("x".repeat(200), { rowLength: 100 });
+        view.textArea.forceActiveFocus();
+        view.vim.startCommand(["4", "l", "i"]);
+        compare(view.vim.mode, "insert");
+        const bar = findChild(view, "insertBar");
+        verify(!bar.visible);
+        view.longFrom = 20;
+        view.textArea.insert(150, "y");
+        compare(view.vim.cursor, 4);
+        verify(bar.visible);
+    }
+
+    // In a long line, which Qt doesn't lay out, insert mode's keys move by
+    // where the characters are, by Koil: to the next one, the next word,
+    // the row's end, and to the rows above and below, keeping the place
+    // along them, and with Shift, they select.
+    function test_longLineInsertKeys() {
+        const view = clickable("word ".repeat(40), { rowLength: 100 }), v = view.vim;
+        v.longLine = 100;
+        v.lineHeight = view.lineHeight;
+        v.textTop = view.textTop;
+        view.textArea.forceActiveFocus();
+        v.startCommand(["2", "0", "l", "i"]);
+        const at = s => {
+            keys(s);
+            return v.cursor;
+        };
+        compare(at("<Right>"), 21);
+        compare(at("<Left><Left>"), 19);
+        compare(at(wordKey(false)), 20);
+        compare(at(wordKey(false)), 25);
+        compare(at(wordKey(true)), 20);
+        compare(at("<S-Right><S-Right>"), 22);
+        compare(selected(view), [20, 22]);
+        compare(at("<S-Left>"), 21);
+        compare(selected(view), [20, 21]);
+        compare(at("<Down>"), 121);
+        compare(selected(view), [121, 121]);
+        compare(at("<Down>"), 121); // the last row
+        compare(at("<S-Up>"), 21);
+        compare(selected(view), [21, 121]);
+        compare(v.mode, "insert");
+    }
+
+    // The key that moves the insert cursor a word on, or `back`: macOS's
+    // with windows, Windows' offscreen.
+    function wordKey(back) {
+        const arrow = back ? "Left>" : "Right>";
+        return (tc.isMac && Qt.platform.pluginName === "cocoa" ? "<M-" : "<D-") + arrow;
+    }
+
+    // Where a text field's keys for words go, as Qt's.
+    function test_fieldWords() {
+        const t = "one two.six  end \n  next";
+        const after = [0];
+        while (after[after.length - 1] < t.length)
+            after.push(Txt.fieldWordAfter(t, after[after.length - 1]));
+        compare(after, [0, 4, 7, 8, 13, 17, 18, 20, 24]);
+        const before = [t.length];
+        while (before[before.length - 1] > 0)
+            before.push(Txt.fieldWordBefore(t, before[before.length - 1]));
+        compare(before, [24, 20, 18, 17, 13, 8, 7, 4, 0]);
+        // As the editor's own do.
+        load(t);
+        keys("i");
+        for (const p of after.slice(1)) {
+            keys(wordKey(false));
+            compare(editor.cursorPosition, p);
+        }
+        for (const p of before.slice(1)) {
+            keys(wordKey(true));
+            compare(editor.cursorPosition, p);
+        }
     }
 
     // Two clicks take a word, three a line with its line break, and a drag

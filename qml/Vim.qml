@@ -1489,7 +1489,7 @@ QtObject {
         if (own)
             tok = own;
         if (tok === null)
-            return false;
+            return longLineKey(event);
         if ((tok === "<Up>" || tok === "<Down>") && lineStep(tok)) {
             breakInsert();
             browseLines(lineStep(tok), 1);
@@ -1555,7 +1555,77 @@ QtObject {
         if (isMac && event.modifiers & Qt.MetaModifier && /^[ -~]$/.test(event.text)
                 && !macEditorKeys.some(k => event.matches(k)))
             return true;
+        return longLineKey(event);
+    }
+
+    // The keys that move the cursor in a text field, those that select with
+    // it, and those that delete as far as one goes, each with where it goes
+    // from p (see longLineKey).
+    readonly property var fieldKeys: [
+        { keys: [StandardKey.MoveToPreviousChar, StandardKey.SelectPreviousChar],
+            go: (t, p) => p > 0 ? Txt.charStart(t, p - 1) : p },
+        { keys: [StandardKey.MoveToNextChar, StandardKey.SelectNextChar],
+            go: (t, p) => p < t.length ? Txt.charEnd(t, p) : p },
+        { keys: [StandardKey.MoveToPreviousWord, StandardKey.SelectPreviousWord, StandardKey.DeleteStartOfWord],
+            go: Txt.fieldWordBefore },
+        { keys: [StandardKey.MoveToNextWord, StandardKey.SelectNextWord, StandardKey.DeleteEndOfWord],
+            go: Txt.fieldWordAfter },
+        { keys: [StandardKey.MoveToPreviousLine, StandardKey.SelectPreviousLine], go: (t, p) => insertRow(t, p, -1) },
+        { keys: [StandardKey.MoveToNextLine, StandardKey.SelectNextLine], go: (t, p) => insertRow(t, p, 1) },
+        { keys: [StandardKey.MoveToStartOfLine, StandardKey.SelectStartOfLine],
+            go: (t, p) => wrapping ? rowStart(t, rowOf(p)) : Txt.lineStart(t, p) },
+        { keys: [StandardKey.MoveToEndOfLine, StandardKey.SelectEndOfLine],
+            go: (t, p) => wrapping ? onRow(t, p, rowOf(p), true, 1e6) : Txt.lineEnd(t, p) }
+    ]
+
+    // An insert-mode key of the editor's own, `event`, in a line of over
+    // `longLine` characters, or right beside one. Qt doesn't lay that out
+    // (see Long lines in docs/editor.md), so its cursor doesn't know where
+    // the characters are in it: Right went to its end, and Down past it. So
+    // vim does those that go by that. True if it did.
+    function longLineKey(event) {
+        const t = bufferText(), p = editor.cursorPosition;
+        if (!event || !besideLongLine(t, p))
+            return false;
+        for (const k of fieldKeys) {
+            const which = k.keys.findIndex(key => event.matches(key));
+            if (which < 0)
+                continue;
+            const s = editor.selectionStart, e = editor.selectionEnd, q = k.go(t, p);
+            if (which === 0) {
+                breakInsert();
+                setCursor(q);
+            } else if (which === 1) {
+                breakInsert();
+                outside(() => editor.moveCursorSelection(outOfPrefix(t, q)));
+            } else {
+                const from = e > s ? s : Math.min(p, q);
+                replaceRange(from, e > s ? e : Math.max(p, q), "");
+                setCursor(from);
+            }
+            return true;
+        }
         return false;
+    }
+
+    // Whether p's line of t, or one right above or below it, is over
+    // `longLine` characters.
+    function besideLongLine(t, p) {
+        const ls = Txt.lineStart(t, p), le = Txt.lineEnd(t, p);
+        return le - ls > longLine || ls > 0 && ls - 1 - Txt.lineStart(t, ls - 1) > longLine
+            || le < t.length && Txt.lineEnd(t, le + 1) - le - 1 > longLine;
+    }
+
+    // Where Up or Down (`rows`) goes from p in insert mode: as far along
+    // the row as it was (see rowWant), or nowhere past the first or last.
+    function insertRow(t, p, rows) {
+        const row = rowOf(p) + rows;
+        if (row < 0 || row > rowOf(t.length))
+            return p;
+        const x = rowWant && rowWant.at === p ? rowWant.x : rowRect(p).x;
+        const q = onRow(t, p, row, true, x);
+        rowWant = { at: q, x: x };
+        return q;
     }
 
     // What a Mac's text fields do with Ctrl and a key, as Qt's editor does
@@ -10370,11 +10440,13 @@ QtObject {
     // Where a cursor at p goes in row `row` (from 0): as far along it as
     // the place it had in the row it last went to one (`rowWant`, if it
     // hasn't moved since), as j and k keep wantCol, else as p, or to its
-    // end after $. `quiet` (an extra cursor) doesn't keep its place.
-    function onRow(t, p, row, quiet) {
+    // end after $. `quiet` (an extra cursor) doesn't keep its place. Or at
+    // `at`, if that's given.
+    function onRow(t, p, row, quiet, at) {
         // Not much further right than a row goes: Qt keeps an x in 64ths
         // of a pixel, in 32 bits.
-        const x = rowWant && rowWant.at === p ? rowWant.x : wantCol === Infinity ? 1e6 : rowRect(p).x;
+        const x = at !== undefined ? at
+            : rowWant && rowWant.at === p ? rowWant.x : wantCol === Infinity ? 1e6 : rowRect(p).x;
         const q = Math.min(t.length, posAt(x, textTop + (row + 0.5) * lineHeight));
         if (!quiet)
             rowWant = { at: clampNormal(t, q), x: x };
@@ -10667,7 +10739,7 @@ QtObject {
     // matches), of which only what's in view sideways too, or in the rows in
     // view while lines wrap. `margin` is how many characters before it a
     // match is looked for that reaches into it (`longMargin` at most).
-    readonly property int longLine: 10000 // Editor.longLength
+    property int longLine: 10000 // Editor.longLength
     readonly property int longMargin: 500
     function visibleParts(t) {
         const v = visibleRange(t), f = flickable;

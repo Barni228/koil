@@ -1375,25 +1375,10 @@ Item {
                 onHoveredChanged: view.pointerAt(hovered ? point.position : null, point.modifiers)
             }
 
-            // Insert mode: a bar, which doesn't blink. The editor puts the delegate at its
-            // cursor rectangle; the bar itself fills the line.
-            cursorDelegate: Item {
-                id: bar
-
-                width: 2
-                visible: view.vim.mode === "insert" && editor.activeFocus
-
-                // Not in a long line (see longLength), where Qt puts the bar
-                // at the text's start, and hides it when that's out of
-                // view: `carets` draws it there.
-                Rectangle {
-                    visible: !view.longSpot(editor.cursorPosition)
-                    y: view.cellAt(editor.cursorPosition).y - bar.y
-                    width: parent.width
-                    height: view.lineHeight
-                    color: editor.color
-                }
-            }
+            // Not Qt's own cursor, which blinks (see insertBar), nor one of
+            // its delegate, which Qt hides as the view scrolls while it has
+            // the cursor out of it, as it does for a moment by a long line.
+            cursorDelegate: Item {}
 
             // Alt+click adds a cursor (or removes one). Cmd+click on a link
             // (see `link`) opens it, once it's let go on it. A plain click
@@ -1803,9 +1788,9 @@ Item {
                 compute: () => !view.active ? [] : [view.spotAt(view.vim.cursor, true)].concat(view.visibleCursors().map(c => view.spotAt(c.pos, false)))
 
                 // Shaped like the main one. In insert mode the main one is
-                // the editor's own bar (see cursorDelegate), but in a long
-                // line, where Qt doesn't know its place. None while the
-                // command line is open, which has the cursor, as in vim.
+                // insertBar, but in a long line, where Qt doesn't know its
+                // place. None while the command line is open, which has the
+                // cursor, as in vim.
                 Repeater {
                     model: carets.model
 
@@ -1819,6 +1804,26 @@ Item {
                         shown: view.vim.commandLine === "" && (!modelData.main || view.vim.mode !== "insert" || modelData.long)
                     }
                 }
+            }
+
+            // Insert mode: a bar, which doesn't blink, at the editor's own
+            // cursor (which goes along what an input method is typing), as
+            // tall as the row. Not in a long line (see longLength), where
+            // Qt has it at the text's start: `carets` draws it there. Which
+            // lines are long, and the row, are looked up again after each
+            // edit: as one moves the cursor, they're still as before it.
+            Rectangle {
+                id: insertBar
+
+                readonly property bool inLongLine: editor.revision >= 0 && view.longSpot(editor.cursorPosition) !== null
+
+                objectName: "insertBar"
+                visible: view.vim.mode === "insert" && editor.activeFocus && !inLongLine
+                x: editor.cursorRectangle.x
+                y: editor.revision >= 0 ? view.cellAt(editor.cursorPosition).y : 0
+                width: 2
+                height: view.lineHeight
+                color: editor.color
             }
 
             // Where the notes (`infos`) and the warnings' and errors'

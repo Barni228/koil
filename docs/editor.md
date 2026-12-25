@@ -178,9 +178,19 @@
   however far in the cursor is, so its TextArea mustn't scroll to it: its
   private `ensureCursorVisible` is disconnected (`scrollToCursorInQml`),
   and Editor.qml's does the same (QML handlers run before C++ slots
-  anyway), with Koil's rectangle in a hidden line; Qt hides its cursor
-  delegate when that rectangle is out of view, so there `carets` draws the
-  insert bar, and a press on one is placed by Koil (see Mouse). The layout
+  anyway), with Koil's rectangle in a hidden line; there `carets` draws the
+  insert bar (`insertBar` anywhere else: Koil's too, as Qt hides its cursor
+  delegate when that rectangle is out of view, which it was for a moment
+  whenever the cursor left a hidden line, and shows it again only as the
+  view scrolls), and a press on one is placed by Koil (see Mouse). Nor does
+  Qt's cursor know the characters of a hidden line, whose layout has none:
+  in insert mode, whose cursor keys are the editor's, Right went to the
+  line's end, and Up and Down skipped it. So in one or right beside one,
+  those keys, for words and with Shift too, are vim's (`longLineKey`,
+  `fieldKeys` in Vim.qml), going where Qt's go in any other. `insertBar`
+  looks up whether it's in one again after each edit: as an edit moves the
+  cursor, the layout still has the lines as before it (`ggo` left the bar
+  hidden on the new line). The layout
   gives a hidden line's place (`blockBoundingRect`) too, where Qt's gave an
   empty rectangle: Qt Quick
   moves the lines it drew after a change by as much as the first of them

@@ -22,9 +22,10 @@
   it, and the window behind the field uses the listing's background color.
 - **Vim**: `Vim.qml` owns the cursor (`vim.cursor` is the character under the
   block), which Editor.qml draws (not while the command line is open,
-  which has the cursor, as in vim). Insert mode uses the `TextArea`'s own cursor
-  (`cursorDelegate`). Outside insert mode the `TextArea` is `readOnly`, so macOS
-  doesn't open the accent picker on held keys and only vim edits the text.
+  which has the cursor, as in vim). Insert mode uses the `TextArea`'s own
+  cursor, where Koil draws a bar (`insertBar`). Outside insert mode the
+  `TextArea` is `readOnly`, so macOS doesn't open the accent picker on held
+  keys and only vim edits the text.
   Changing `readOnly` makes the editor scroll to a stale cursor position, so
   `setMode` restores the view and then scrolls only if the cursor is out of it
   (`showCursor`: to all of the character under the block, and the padding
