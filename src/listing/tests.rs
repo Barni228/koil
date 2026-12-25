@@ -234,6 +234,13 @@ fn test_icon_by_name() {
     assert_eq!(icon("target/").0, dir);
     assert_eq!(icon("main.rs").0, icon("lib.rs").0);
     assert_ne!(icon("main.rs").0, FILE_ICON);
+    // Nor has it a file type's, or a file's, that is named as it is.
+    for name in ["sub/", "lib/", "go/", "c/", "bin/", "git/", "build/"] {
+        assert_eq!(icon(name), icon("src/"), "{name}");
+    }
+    assert_ne!(icon("lib").0, dir);
+    // The one name devicons has for a dir.
+    assert_ne!(icon("node_modules/").0, dir);
 }
 
 #[test]

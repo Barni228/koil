@@ -22,7 +22,11 @@
   `render` gives a new entry) is dropped, and names are trimmed. An icon
   hiding something that isn't a number is an error, and so is an empty path;
   both block an update like koil's own. devicons' default file icon is `*`
-  (a glob character), so `FILE_ICON` replaces it. An icon goes by the name
+  (a glob character), so `FILE_ICON` replaces it. A dir has devicons'
+  folder icon (`DIR_ICON`), whatever its name but `node_modules`, which has
+  one of its own: devicons looks a dir's name up in one table with files'
+  names and extensions, so `sub/`, `lib/` and `go/` had a file type's. An
+  icon goes by the name
   alone (`icon`): devicons asks the disk whether a path without a `/` at
   its end is a dir, a stat for each file (twice, for both themes), so it's
   given one with a NUL in it, which Rust refuses before asking (see Big

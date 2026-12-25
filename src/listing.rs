@@ -34,6 +34,8 @@ use crate::sizes::{DirSize, Measure, SizeOf};
 const FILE_ICON: char = '\u{f016}';
 /// The color devicons gives its default icons.
 const FILE_COLOR: &str = "#7e8ea8";
+/// The icon of a dir, as devicons' own (see `icon`), in `FILE_COLOR`.
+const DIR_ICON: char = '\u{f115}';
 /// The icon of a drive (Nerd Fonts' `nf-md-harddisk`), in the listing of
 /// the drives on Windows (see `Koil::shows_drives`), in `FILE_COLOR`.
 const DRIVE_ICON: char = '\u{f02ca}';
@@ -215,6 +217,14 @@ fn is_drive(name: &str) -> bool {
 pub(crate) fn icon(name: &str) -> (char, [String; 2]) {
     if is_drive(name) {
         return (DRIVE_ICON, [FILE_COLOR.into(), FILE_COLOR.into()]);
+    }
+    // devicons looks a dir's name up among the files' and the extensions
+    // too, so `sub/` had the icon of subtitles, and `lib/` a library's. The
+    // one name it has for a dir is `node_modules`.
+    if let Some(dir) = name.strip_suffix('/')
+        && dir.rsplit('/').next() != Some("node_modules")
+    {
+        return (DIR_ICON, [FILE_COLOR.into(), FILE_COLOR.into()]);
     }
     // A dir's name ends with `/`, which tells devicons it's a dir. Any
     // other it asks the filesystem about (`Path::is_dir`), a stat for each
