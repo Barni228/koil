@@ -283,6 +283,13 @@ QString longLineRuns(QObject* textDocument,
                      int firstColumn,
                      int lastColumn);
 
+// Where the characters from `start` to `end`, of one row of a line
+// setLineFormat lays out, are drawn, as JSON: runs of them side by side, as
+// { start, end, left, right } (in the row, in pixels), in the text's order.
+// One, but where the text goes to the left (Hebrew, Arabic) and back.
+// Empty for a hidden line.
+QString visualRuns(QObject* textDocument, int start, int end);
+
 // Keeps what changes in the text of a TextEdit's document (a
 // QQuickTextDocument), for takeTextChange.
 void watchTextChanges(QObject* textDocument);

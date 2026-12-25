@@ -38,6 +38,8 @@ TextEdit {
         measure();
     }
 
+    // As Koil lays it out, whatever letter it starts with.
+    horizontalAlignment: TextEdit.AlignLeft
     readOnly: true
     selectByMouse: true
     activeFocusOnPress: false

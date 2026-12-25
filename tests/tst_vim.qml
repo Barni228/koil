@@ -636,6 +636,8 @@ TestCase {
             // own layout, and from where on it's such a line.
             property int rowLength: 0
             property int longFrom: 0
+            // Where its text goes to the left (see System.visualRuns).
+            property var runs: []
 
             width: 400
             height: 10 * lineHeight
@@ -677,6 +679,9 @@ TestCase {
                     const last = Math.floor(Math.max(0, length - 1) / n);
                     const start = Math.max(0, Math.min(row, last)) * n;
                     return Math.min(length, start + Math.max(0, Math.min(n - 1, Math.round(column))));
+                }
+                function visualRuns(document, start, end) {
+                    return JSON.stringify(spelled.runs.filter(r => r.start < end && r.end > start));
                 }
                 function longLineRuns() {
                     return "[]";
@@ -11912,6 +11917,26 @@ last"), area = view.textArea;
         shown = spans();
         verify(shown.length > 10 && shown.length < 2000, shown.length + " highlights");
         verify(shown[0].start > 14000 && shown[0].start <= 15000, shown[0].start);
+    }
+
+    // Hebrew and Arabic: the text stays at the left, whatever letter it
+    // starts with, and a selection of them, or the cursor on one, is where
+    // they're drawn, not from the place of the first to the last's, which
+    // is left of it.
+    function test_leftwardText() {
+        const view = clickable("\u05d0\u05d1\u05d2 = 1;\nlet x;", {
+            runs: [{ start: 0, end: 3, left: 0, right: 30 }, { start: 3, end: 8, left: 30, right: 80 }]
+        });
+        compare(view.textArea.effectiveHorizontalAlignment, TextEdit.AlignLeft);
+        const x = view.textArea.leftPadding;
+        compare(view.rowSpans(0, 8).map(s => [s.start, s.end, s.rect.x - x, s.rect.width]), [[0, 3, 0, 30], [3, 8, 30, 50]]);
+        compare(view.spotAt(0, true).cell.x, x);
+        compare(view.rowSpans(9, 12).length, 1);
+        // Not asked for in other text.
+        view.runs = [];
+        verify(view.rowSpans(9, 12)[0].rect.width > 0);
+        compare(["abc", "é日本 🍄", "x\u05d0", "\u0639"].map(Txt.goesLeft), [false, false, true, true]);
+        compare(["abc", "\u05d0 -> b"].map(Txt.fromLeft), ["abc", "\u200e\u05d0 -> b"]);
     }
 
     // A match's text is drawn again where the text has it, also after a tab

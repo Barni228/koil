@@ -4,6 +4,8 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 
+import "text.js" as Txt
+
 // A question in a box over the editor like :help's, with its choices as
 // buttons, Yes, No and Cancel, each with the key that answers it: y answers
 // yes, n no, and c or Esc cancels. Yes and No are named by what they do, if
@@ -872,7 +874,7 @@ ModalBox {
 
                         x: word.width
                         width: line.width - x
-                        text: marks || line.modelData.rest
+                        text: Txt.fromLeft(marks || line.modelData.rest)
                         font: dialog.theme.font
                         color: line.modelData.error ? dialog.theme.error : dialog.theme.text
                         textFormat: marks ? Text.StyledText : Text.PlainText

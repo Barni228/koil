@@ -33,6 +33,7 @@
 #include <QtGui/QFileOpenEvent>
 #include <QtGui/QFontDatabase>
 #include <QtGui/QFontMetricsF>
+#include <QtGui/QGlyphRun>
 #include <QtGui/QGuiApplication>
 #include <QtGui/QIcon>
 #include <QtGui/QImage>
@@ -41,6 +42,7 @@
 #include <QtGui/QMouseEvent>
 #include <QtGui/QPainter>
 #include <QtGui/QPixmap>
+#include <QtGui/QRawFont>
 #include <QtGui/QScreen>
 #include <QtGui/QSyntaxHighlighter>
 #include <QtGui/QTextBlockFormat>
@@ -1448,15 +1450,17 @@ private:
     const bool wrap = wrapping();
     QTextOption option = document()->defaultTextOption();
     option.setWrapMode(wrap ? QTextOption::WrapAnywhere : QTextOption::NoWrap);
-    option.setTextDirection(block.textDirection());
-    // Aligned left, as Qt's layout aligns a block that says nothing: a
-    // TextEdit's text option has no horizontal alignment unless it's set,
-    // and in a line without one, a tab is as wide as its glyph, not as far
-    // as its tab stop, where it's drawn. So the line was narrower than
-    // drawn, the view didn't scroll as far as its end, and xToCursor (a
-    // click) put the cursor at its end.
-    if (!(option.alignment() & Qt::AlignHorizontal_Mask))
-      option.setAlignment(option.alignment() | Qt::AlignLeft);
+    // Every line from the left, as in other editors, whatever it starts
+    // with: Hebrew and Arabic in it still go to the left. A TextEdit's own
+    // option has the direction of the text's first letter, for all of it
+    // (code after a comment in Hebrew read `;let x = 1`).
+    option.setTextDirection(Qt::LeftToRight);
+    // Aligned left, too: in a line without an alignment (a TextEdit's text
+    // option has none, or with the Hebrew above, the right), a tab is as
+    // wide as its glyph, not as far as its tab stop, where it's drawn. So
+    // the line was narrower than drawn, the view didn't scroll as far as
+    // its end, and xToCursor (a click) put the cursor at its end.
+    option.setAlignment(Qt::AlignLeft);
     // Tab stops every tabColumns columns, so what's after a tab is on the
     // grid of columns (Qt's are every 80 pixels, whatever the font).
     option.setTabStopDistance(tabColumns * charWidth());
@@ -1555,7 +1559,7 @@ private:
   // wrapped or not; one that didn't would be taken as laid out (see shape).
   std::optional<std::pair<int, qreal>> estimate(const QTextBlock& block, const QTextLayout* layout)
   {
-    if (layout->preeditAreaPosition() >= 0 || block.textDirection() != Qt::LeftToRight)
+    if (layout->preeditAreaPosition() >= 0)
       return std::nullopt;
     const QString text = block.text();
     qreal width = 0;
@@ -2654,6 +2658,76 @@ longLineRuns(QObject* textDocument, int firstRow, int lastRow, int firstColumn, 
     row += rows;
   }
   return QString::fromUtf8(QJsonDocument(runs).toJson(QJsonDocument::Compact));
+}
+
+QString
+visualRuns(QObject* textDocument, int start, int end)
+{
+  auto* layout = childOf<TextLayout>(textDocument);
+  if (!layout)
+    return QStringLiteral("[]");
+  const QTextBlock block = layout->document()->findBlock(start);
+  if (!block.isValid() || !block.isVisible())
+    return QStringLiteral("[]");
+  layout->blockBoundingRect(block); // which lays it out
+  const QTextLayout* text = block.layout();
+  const QTextLine line = text->lineForTextPosition(start - block.position());
+  if (!line.isValid())
+    return QStringLiteral("[]");
+  struct Run
+  {
+    int start;
+    int end;
+    double left;
+    double right;
+    // Which way its characters go: 1 or -1 (to the left), or 0 for one.
+    int way = 0;
+  };
+  QList<Run> runs;
+  const int to = std::min({ end - block.position(), block.length() - 1, line.textStart() + line.textLength() });
+  for (int at = start - block.position(); at < to;) {
+    const int next = std::max(at + 1, text->nextCursorPosition(at));
+    // Where its glyphs are, not cursorToX, which has the first character
+    // after a change of direction where the one before it ends, on the other
+    // side of the run. A tab has none.
+    Run character{ at, next, line.cursorToX(at), line.cursorToX(at, QTextLine::Trailing) };
+    bool drawn = false;
+    for (const QGlyphRun& glyphs : line.glyphRuns(at, next - at)) {
+      const auto places = glyphs.positions();
+      const auto advances = glyphs.rawFont().advancesForGlyphIndexes(glyphs.glyphIndexes());
+      for (qsizetype i = 0; i < std::min(places.size(), advances.size()); ++i) {
+        const double left = places.at(i).x(), right = left + advances.at(i).x();
+        character.left = drawn ? std::min(character.left, left) : left;
+        character.right = drawn ? std::max(character.right, right) : right;
+        drawn = true;
+      }
+    }
+    if (character.right < character.left)
+      std::swap(character.left, character.right);
+    // On from the characters before, if it's right beside them, on the side
+    // they go to (within a pixel, as fonts kern).
+    Run* last = runs.isEmpty() ? nullptr : &runs.last();
+    const int way = !last ? 0
+      : last->way >= 0 && std::abs(character.left - last->right) < 1 ? 1
+      : last->way <= 0 && std::abs(character.right - last->left) < 1 ? -1
+                                                                     : 0;
+    if (way) {
+      last->end = next;
+      last->left = std::min(last->left, character.left);
+      last->right = std::max(last->right, character.right);
+      last->way = way;
+    } else {
+      runs.append(character);
+    }
+    at = next;
+  }
+  QJsonArray found;
+  for (const Run& run : std::as_const(runs))
+    found.append(QJsonObject{ { QStringLiteral("start"), block.position() + run.start },
+                              { QStringLiteral("end"), std::min(end, block.position() + run.end) },
+                              { QStringLiteral("left"), run.left },
+                              { QStringLiteral("right"), run.right } });
+  return QString::fromUtf8(QJsonDocument(found).toJson(QJsonDocument::Compact));
 }
 
 void

@@ -592,6 +592,19 @@ function wordAt(t, p) {
     return word && { start: word.start, text: t.slice(word.start, word.end) };
 }
 
+// Whether t has letters that are written from the right to the left: Hebrew,
+// Arabic, Syriac, Thaana, N'Ko and older ones.
+function goesLeft(t) {
+    return /[\u0590-\u08ff\u200f\ufb1d-\ufdff\ufe70-\ufefc\ud802\ud803\ud83a\ud83b]/.test(t);
+}
+
+// t for a Text of its own, which goes from the left whatever letter it starts
+// with, as the editor's lines do: with Hebrew there, Qt has all of it from the
+// right (`a -> b` read `b <- a`), but not after a left-to-right mark.
+function fromLeft(t) {
+    return goesLeft(t) ? "\u200e" + t : t;
+}
+
 // What a double click on the character at p of t takes, as { start, end }:
 // the word it's in, or the run of signs, on its line, or null on a blank.
 function clickedWord(t, p) {

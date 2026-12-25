@@ -566,12 +566,13 @@ Item {
     // The part [start, end) of a line in view, as { start, end, rect } for
     // each row it's on (one, unless the line wraps there), where `rect` is
     // as tall as the row, from the part's first character in it to the
-    // row's end (or the part's). Of a line that wraps, only the rows in
-    // view.
+    // row's end (or the part's), and more than one a row where text in it
+    // goes to the left (see visualParts). Of a line that wraps, only the
+    // rows in view.
     function rowSpans(start, end) {
         const a = cellAt(start), b = cellAt(end);
         if (!wrapping || b.y === a.y)
-            return [{ start: start, end: end, rect: Qt.rect(a.x, a.y, b.x - a.x, a.height) }];
+            return visualParts({ start: start, end: end, rect: Qt.rect(a.x, a.y, b.x - a.x, a.height) });
         // As far as the rows in view (a long line can have thousands).
         // Below the text's last row, posAt gives that row's start, not the
         // text's end, so it's asked only when the part goes on below.
@@ -588,14 +589,29 @@ Item {
             const lo = Txt.partition(s + 1, to, i => cellAt(i).y <= c.y);
             // The row ends past its last character.
             const right = cellAt(Txt.charStart(t, lo - 1)).x + charWidth;
-            spans.push({ start: s, end: lo, rect: Qt.rect(c.x, c.y, right - c.x, c.height) });
+            spans.push(...visualParts({ start: s, end: lo, rect: Qt.rect(c.x, c.y, right - c.x, c.height) }));
             s = lo;
             c = cellAt(s);
         }
         // The part in the last row, if there's any (or it ends the line).
         if (s < to || s === end)
-            spans.push({ start: s, end: to, rect: Qt.rect(c.x, c.y, z.x - c.x, c.height) });
+            spans.push(...visualParts({ start: s, end: to, rect: Qt.rect(c.x, c.y, z.x - c.x, c.height) }));
         return spans;
+    }
+
+    // `span`, a part of a row ({ start, end, rect }), in parts whose
+    // characters are side by side, in the text's order: more than one where
+    // Hebrew or Arabic in it goes to the left, whose characters' places go
+    // back (its end left of its start, or in the middle of it).
+    function visualParts(span) {
+        if (!Txt.goesLeft(editor.latest.text.slice(span.start, span.end)))
+            return [span];
+        const runs = JSON.parse(system.visualRuns(editor.textDocument, span.start, span.end)), x = editor.leftPadding;
+        return !runs.length ? [span] : runs.map(r => ({
+            start: r.start,
+            end: r.end,
+            rect: Qt.rect(x + r.left, span.rect.y, r.right - r.left, span.rect.height)
+        }));
     }
 
     // `span`, a part of a row (see rowSpans), as { start, end, rect, text },
@@ -645,6 +661,9 @@ Item {
         }
         if (vim.linePrefixes && vim.mode === "normal" && Txt.lineStart(t, p) === p && Txt.lineEnd(t, p) === p)
             cell = Qt.rect(cell.x + vim.blankPrefix.length * charWidth, cell.y, cell.width, cell.height);
+        // One that goes to the left is left of its place.
+        if (Txt.goesLeft(ch))
+            cell = visualParts({ start: p, end: p + ch.length, rect: cell })[0].rect;
         const after = t[p + ch.length];
         return {
             cell: cell,
@@ -1211,6 +1230,10 @@ Item {
             font.family: view.vim.fontFamily
             font.pixelSize: view.vim.fontSize
             textFormat: TextEdit.PlainText
+            // Not by the text's first letter, as Qt has it: with Hebrew
+            // there, all of it was at the view's right edge (see Text layout
+            // in docs/editor.md).
+            horizontalAlignment: TextEdit.AlignLeft
             wrapMode: TextEdit.NoWrap // see applyWrapMode
             selectByMouse: true
             // The selection is drawn below (see `selection`), not by Qt.
@@ -2011,7 +2034,7 @@ Item {
                         y: modelData.y + view.textBaseline - baselineOffset
                         width: view.asideWidth(x, implicitWidth)
                         // Its place is worked out with all three dots.
-                        text: modelData.busy ? modelData.text.slice(0, modelData.text.length - 3 + view.infoDots) : modelData.text
+                        text: modelData.busy ? modelData.text.slice(0, modelData.text.length - 3 + view.infoDots) : Txt.fromLeft(modelData.text)
                         font: editor.font
                         color: modelData.color
                         textFormat: Text.PlainText
@@ -2208,7 +2231,7 @@ Item {
                         x: modelData.x
                         y: cell.y + view.textBaseline - baselineOffset
                         width: view.asideWidth(x, implicitWidth)
-                        text: modelData.message
+                        text: Txt.fromLeft(modelData.message)
                         font: editor.font
                         color: view.theme.severityColor(modelData.severity)
                         textFormat: Text.PlainText

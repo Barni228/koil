@@ -60,10 +60,20 @@
   still use a line's natural (taller) height on emoji lines, so the
   selection is drawn by the app (under the text, `z: -0.5`), and all
   overlays use `cellAt` (the whole row, snapped to the grid). The
-  current-line highlight is at `z: -0.6`. Its lines are aligned left, as
-  Qt's layout aligns a block: a TextEdit's text option has no horizontal
-  alignment unless it's set, and in a line without one, Qt takes a tab as
-  wide as its glyph (or nothing) rather than as far as its tab stop, where
+  current-line highlight is at `z: -0.6`. Its lines all go from the left,
+  whatever letter they start with, as in VS Code: a TextEdit takes the
+  direction of the text's first letter for all of it, so a file with a
+  comment in Hebrew on top was at the view's right edge, and its code read
+  `;let x = 1` (`horizontalAlignment`, and the layout's text option;
+  `Txt.fromLeft` in a `Text` of its own, as the messages after lines).
+  Hebrew and Arabic in a line still go to the left, so a part of the text
+  may be drawn in several places, which `rowSpans` gives apart
+  (`visualParts`, `System.visualRuns`, by the characters' glyphs:
+  `cursorToX` has the first character after a change of direction on the
+  other side of its run). They're aligned left: a TextEdit's text option
+  has no horizontal alignment unless it's set, and in a line without one,
+  Qt takes a tab as wide as its glyph (or nothing) rather than as far as
+  its tab stop, where
   it's drawn and `cursorToX` puts what's after it. So a line with tabs
   was narrower than drawn, the view didn't scroll to its end (`$` left
   the cursor out of it), and `xToCursor` put a click past that width at

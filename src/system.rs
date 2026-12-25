@@ -465,6 +465,18 @@ pub mod qobject {
             last_column: i32,
         ) -> QString;
 
+        /// Where the characters from `start` to `end`, of one row, are
+        /// drawn, as JSON runs `{ start, end, left, right }` in the text's
+        /// order: more than one where the text goes to the left (Hebrew,
+        /// Arabic) and back (see native.h).
+        #[qinvokable]
+        unsafe fn visual_runs(
+            self: &System,
+            text_document: *mut QObject,
+            start: i32,
+            end: i32,
+        ) -> QString;
+
         /// Keeps what changes in a TextEdit's `textDocument`, for
         /// `take_text_change`.
         #[qinvokable]
@@ -1109,6 +1121,7 @@ impl qobject::System {
         long_line_runs(
             text_document, first_row: i32, last_row: i32, first_column: i32, last_column: i32
         ) -> QString;
+        visual_runs(text_document, start: i32, end: i32) -> QString;
         watch_text_changes(text_document);
         take_text_change(text_document, with_text: bool) -> QStringList;
         whole_text(text_edit) -> QString;

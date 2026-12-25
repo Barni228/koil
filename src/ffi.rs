@@ -429,6 +429,11 @@ mod bridge {
             last_column: i32,
         ) -> QString;
 
+        /// Where a row's characters are drawn, as JSON runs (see
+        /// native.h).
+        #[cxx_name = "visualRuns"]
+        unsafe fn visual_runs(text_document: *mut QObject, start: i32, end: i32) -> QString;
+
         /// Keeps what changes in a QQuickTextDocument's text (see
         /// native.h).
         #[cxx_name = "watchTextChanges"]
