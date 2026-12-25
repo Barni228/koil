@@ -9,7 +9,12 @@
 
 use std::fs::File;
 use std::io::{self, BufRead, BufReader, IsTerminal, Write};
+#[cfg(windows)]
+use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::path::{Path, PathBuf};
+#[cfg(windows)]
+use std::process::ExitStatus;
+#[cfg(unix)]
 use std::process::{Child, Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -297,7 +302,7 @@ enum Reached {
 fn reach(apart: bool) -> io::Result<Reached> {
     let until = Instant::now() + STARTING;
     let mut starting = None;
-    let mut child: Option<Child> = None;
+    let mut child: Option<Apart> = None;
     loop {
         if let Some(stream) = connect() {
             return Ok(Reached::Koil(stream));
@@ -308,7 +313,7 @@ fn reach(apart: bool) -> io::Result<Reached> {
                 .map(|file| file.map(Some))
                 .unwrap_or(Some(None));
         } else {
-            let quit = child.as_mut().map(Child::try_wait).transpose()?.flatten();
+            let quit = child.as_mut().map(Apart::try_wait).transpose()?.flatten();
             // One that quit without an error found another in its place.
             if let Some(status) = quit.filter(|status| !status.success()) {
                 return Err(io::Error::other(format!("it quit, {status}")));
@@ -373,12 +378,12 @@ fn parent_console() -> bool {
 }
 
 /// Keeps this process's stdin, stdout and stderr from the programs it
-/// starts (Koil started apart, or `:!` commands, in a Koil the `koil`
-/// command started). Windows gives a program every handle that can be
+/// starts (`:!` commands, in a Koil the `koil` command started that runs
+/// here, as it couldn't start one apart; that has no handles at all, see
+/// `spawn_apart`). Windows gives a program every handle that can be
 /// inherited, not only the stdin, stdout and stderr it's given, and a
 /// pipe (the `koil` command's, or `| sort`'s) isn't done until every
-/// program that has it ends: so that command, or sort, waited until the
-/// Koil started apart quit.
+/// program that has it ends.
 #[cfg(windows)]
 fn keep_handles() {
     use windows_sys::Win32::Foundation::{HANDLE_FLAG_INHERIT, SetHandleInformation};
@@ -413,29 +418,61 @@ fn finish(answer: io::Result<Answer>, start: &Start) {
     std::process::exit(1);
 }
 
+/// Koil started apart (see `start_apart`), to see whether it quit.
+#[cfg(unix)]
+type Apart = Child;
+
+/// Koil started apart (see `start_apart`), to see whether it quit: its
+/// process.
+#[cfg(windows)]
+#[derive(Debug)]
+struct Apart(OwnedHandle);
+
+#[cfg(windows)]
+impl Apart {
+    /// How it quit, or none while it runs, as `Child::try_wait`.
+    fn try_wait(&mut self) -> io::Result<Option<ExitStatus>> {
+        use std::os::windows::process::ExitStatusExt;
+
+        use windows_sys::Win32::Foundation::{WAIT_OBJECT_0, WAIT_TIMEOUT};
+        use windows_sys::Win32::System::Threading::{GetExitCodeProcess, WaitForSingleObject};
+
+        let process = self.0.as_raw_handle();
+        // SAFETY: the process's handle is open while `self` is.
+        match unsafe { WaitForSingleObject(process, 0) } {
+            WAIT_TIMEOUT => return Ok(None),
+            WAIT_OBJECT_0 => {}
+            _ => return Err(io::Error::last_os_error()),
+        }
+        let mut code = 0;
+        // SAFETY: as above, and `code` is there to write in.
+        match unsafe { GetExitCodeProcess(process, &mut code) } {
+            0 => Err(io::Error::last_os_error()),
+            _ => Ok(Some(ExitStatus::from_raw(code))),
+        }
+    }
+}
+
 /// Starts Koil apart (`--serve`: with a window only for what it's asked),
 /// in a process that outlives this one, with none of its stdin, stdout and
 /// stderr: it would keep a pipe (`koil -p | sort`) open, or the terminal
 /// waiting. Nor in the terminal's dir, whose disk couldn't be ejected (or
 /// on Windows, which couldn't be deleted) until Koil quits, whatever it
 /// shows by then: what it's asked for has absolute paths.
-fn start_apart() -> io::Result<Child> {
-    let dir = match cfg!(windows) {
-        true => std::env::home_dir().unwrap_or_else(std::env::temp_dir),
-        false => PathBuf::from("/"),
-    };
+fn start_apart() -> io::Result<Apart> {
     // Absolute, as it's looked for from there.
-    let mut command = Command::new(std::path::absolute(std::env::current_exe()?)?);
-    command
-        .arg("--serve")
-        .current_dir(dir)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null());
+    let program = std::path::absolute(std::env::current_exe()?)?;
     #[cfg(unix)]
     {
         use std::os::unix::process::CommandExt;
 
+        let mut command = Command::new(program);
+        command
+            .arg("--serve")
+            .current_dir("/")
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
         // A session of its own, which the terminal's hangup doesn't reach.
         // SAFETY: setsid is async-signal-safe.
         unsafe {
@@ -444,18 +481,105 @@ fn start_apart() -> io::Result<Child> {
                 Ok(())
             });
         }
+        command.spawn()
     }
     #[cfg(windows)]
     {
-        use std::os::windows::process::CommandExt;
-
-        const DETACHED_PROCESS: u32 = 0x8;
-        const CREATE_NEW_PROCESS_GROUP: u32 = 0x200;
-        command.creation_flags(DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP);
-        // nor the handles of them (see `keep_handles`)
-        keep_handles();
+        let dir = std::env::home_dir().unwrap_or_else(std::env::temp_dir);
+        spawn_apart(&program, "--serve", &dir)
     }
-    command.spawn()
+}
+
+/// Runs `program` with `args` (as in a command line) in `dir`, without a
+/// console, and with none of this process's handles. `Command` gives what
+/// it runs every handle that can be inherited, which are more than this
+/// process's stdin, stdout and stderr: PowerShell gives what it runs its
+/// own too, so who read the output of a PowerShell that ran `koil dir`
+/// waited until the Koil started apart quit. (`CommandExt`'s
+/// `inherit_handles` isn't stable yet.)
+#[cfg(windows)]
+fn spawn_apart(program: &Path, args: &str, dir: &Path) -> io::Result<Apart> {
+    use std::ffi::{OsStr, OsString};
+    use std::os::windows::ffi::OsStrExt;
+    use std::ptr::null;
+
+    use windows_sys::Win32::System::Threading::{
+        CREATE_NEW_PROCESS_GROUP, CreateProcessW, DETACHED_PROCESS, PROCESS_INFORMATION,
+        STARTUPINFOW,
+    };
+
+    let wide = |text: &OsStr| -> Vec<u16> { text.encode_wide().chain([0]).collect() };
+    // A path has no quotes.
+    let mut line = OsString::from("\"");
+    line.push(program);
+    line.push("\" ");
+    line.push(args);
+    let (program, mut line, dir) = (
+        wide(program.as_os_str()),
+        wide(&line),
+        wide(dir.as_os_str()),
+    );
+    let startup = STARTUPINFOW {
+        cb: size_of::<STARTUPINFOW>() as u32,
+        ..Default::default()
+    };
+    let mut made = PROCESS_INFORMATION::default();
+    // SAFETY: the texts end with a NUL and, as `startup` and `made`, are
+    // there until it returns; `line` can be written in, as it asks.
+    let done = unsafe {
+        CreateProcessW(
+            program.as_ptr(),
+            line.as_mut_ptr(),
+            null(),
+            null(),
+            0, // no handle is inherited
+            DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP,
+            null(),
+            dir.as_ptr(),
+            &startup,
+            &mut made,
+        )
+    };
+    if done == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: both are open, and nothing else closes them.
+    unsafe {
+        drop(OwnedHandle::from_raw_handle(made.hThread));
+        Ok(Apart(OwnedHandle::from_raw_handle(made.hProcess)))
+    }
+}
+
+#[cfg(all(test, windows))]
+mod windows_tests {
+    use std::io::Read;
+    use std::sync::mpsc;
+
+    use windows_sys::Win32::Foundation::{HANDLE_FLAG_INHERIT, SetHandleInformation};
+
+    use super::*;
+
+    /// What's started apart has none of this process's handles, also one
+    /// that isn't its stdin, stdout or stderr: PowerShell gives `koil` its
+    /// own too, and who read PowerShell's output waited until Koil quit.
+    #[test]
+    fn test_apart_has_no_handles() {
+        let (mut read, write) = io::pipe().unwrap();
+        // SAFETY: the handle is open while `write` is.
+        let set = unsafe {
+            let handle = write.as_raw_handle();
+            SetHandleInformation(handle, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT)
+        };
+        assert_ne!(set, 0, "{}", io::Error::last_os_error());
+        let system = PathBuf::from(std::env::var_os("SystemRoot").unwrap()).join("System32");
+        let mut child = spawn_apart(&system.join("ping.exe"), "-n 8 127.0.0.1", &system).unwrap();
+        drop(write);
+        let (done, ended) = mpsc::channel();
+        thread::spawn(move || done.send(read.read_to_end(&mut Vec::new()).is_ok()));
+        let ended = ended.recv_timeout(Duration::from_secs(4));
+        assert!(child.try_wait().unwrap().is_none(), "it runs on");
+        assert_eq!(ended, Ok(true), "the pipe ends without it");
+    }
 }
 
 #[cfg(all(test, unix))]

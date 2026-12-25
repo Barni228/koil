@@ -127,8 +127,8 @@
   request, in a session of its own (`setsid`) or a detached process on
   Windows, in `/` (the home dir on Windows) rather than the terminal's
   dir, whose disk couldn't be ejected until Koil quit, with null stdin, stdout and stderr, which would keep a pipe,
-  `koil -p | sort`, or the terminal waiting, and on Windows without
-  inheriting this one's (`keep_handles`, see The koil command); `reach` waits up to
+  `koil -p | sort`, or the terminal waiting, and on Windows with none of
+  this one's handles (`spawn_apart`, see The koil command); `reach` waits up to
   15 s for it to listen, and a `--serve` Koil asked nothing in 30 s
   quits), so the terminal is free at once, and `-w` waits for one
   window, not for a Koil that more windows keep running; but only when
@@ -218,7 +218,13 @@
   given, so the command keeps its own from Koil's program, which keeps
   its own from what it starts (`keep_handles` in each): else the Koil
   started apart had the command's output pipe, and `koil dir | cat`
-  waited until that Koil quit. Tried in a console's PowerShell and Git
+  waited until that Koil quit. Those three weren't all: PowerShell gives
+  what it runs its own handles too, so whoever read the output of
+  `powershell -Command "koil dir"` (a script, an editor's task) waited
+  until Koil quit, as cmd's and Git Bash's readers didn't. So the Koil
+  started apart is given no handle at all (`spawn_apart`, by
+  `CreateProcessW`, as `Command` always gives them;
+  `test_apart_has_no_handles`). Tried in a console's PowerShell and Git
   Bash: `--version`, a mistake (exit 2), `koil dir` with none running
   (returns at once), `-w` (waits until the window closes), `-p` with
   piped text and to the console (before the prompt, accents and CJK
