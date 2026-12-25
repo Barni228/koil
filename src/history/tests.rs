@@ -297,6 +297,71 @@ fn test_killed_koil() {
     assert!(others(&path).is_empty());
 }
 
+/// While another Koil holds the file for longer than one waits for it, a
+/// merge changes nothing, there or here, and the next one brings it all
+/// together: writing it anyway lost what the other wrote meanwhile.
+#[test]
+fn test_merge_while_another_does() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("history.json");
+    let (mut koil, mut history) = (Koil::default(), History::at(Some(path.clone())));
+    let running = history.start().unwrap();
+    koil.set_history(vec![applied(1, "/a")]);
+    running.add(&Ran::Applied {
+        time: applied(1, "/a").time,
+        dir: "/a".into(),
+        undo: applied(1, "/a").steps[0].clone(),
+    });
+    let held = File::create(path.with_extension("lock")).unwrap();
+    held.lock().unwrap();
+    history.merge(&mut koil);
+    assert_eq!(vec![applied(1, "/a")], koil.history());
+    assert!(!path.exists());
+    // what the other has in it by then
+    write(&path, &[applied(2, "/b")], &[]).unwrap();
+    // it's kept for the next Koil too, if this one is gone by then
+    assert!(running.path.exists());
+    drop(held);
+    history.merge(&mut koil);
+    let both = vec![applied(1, "/a"), applied(2, "/b")];
+    assert_eq!(both, koil.history());
+    assert_eq!(Read::Applies(both, Vec::new()), read(&path));
+    assert!(!running.path.exists());
+}
+
+/// What couldn't be written is written with the next one: it was taken for
+/// what another Koil had undone, and was gone here too.
+#[test]
+fn test_merge_after_one_that_cannot_write() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("history.json");
+    let (mut koil, mut history) = (Koil::default(), History::at(Some(path.clone())));
+    koil.set_history(vec![applied(1, "/a")]);
+    history.merge(&mut koil);
+    // a dir where it writes first
+    let temp_file = path.with_extension(format!("json.{}.new", std::process::id()));
+    fs::create_dir(&temp_file).unwrap();
+    koil.set_history(vec![applied(1, "/a"), applied(2, "/b")]);
+    history.merge(&mut koil);
+    let both = vec![applied(1, "/a"), applied(2, "/b")];
+    assert_eq!(both, koil.history());
+    // and an undo
+    fs::remove_dir(&temp_file).unwrap();
+    history.merge(&mut koil);
+    assert_eq!(both, koil.history());
+    assert_eq!(Read::Applies(both, Vec::new()), read(&path));
+    fs::create_dir(&temp_file).unwrap();
+    koil.set_history(vec![applied(2, "/b")]);
+    history.merge(&mut koil);
+    fs::remove_dir(&temp_file).unwrap();
+    history.merge(&mut koil);
+    assert_eq!(vec![applied(2, "/b")], koil.history());
+    assert_eq!(
+        Read::Applies(vec![applied(2, "/b")], Vec::new()),
+        read(&path)
+    );
+}
+
 /// Koils that merge at the same moment keep each other's applies.
 #[test]
 fn test_koils_merge_at_once() {
@@ -312,6 +377,11 @@ fn test_koils_merge_at_once() {
                     all.push(applied(1 + one + i * 3, "/a"));
                     all.sort_by_key(|applied| applied.time);
                     koil.set_history(all);
+                    history.merge(&mut koil);
+                }
+                // One that waited for too long, on a busy computer, is
+                // brought in by the next.
+                while history.last != koil.history() {
                     history.merge(&mut koil);
                 }
             });

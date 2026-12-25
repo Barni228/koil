@@ -202,7 +202,11 @@
   share the file), is written back as it was: a Koil that started with
   such a file had no history, and wrote only its next apply. Two merge
   one at a time (`history.lock`), or what one wrote while the other
-  merged was lost to both. An apply is in the history only once all of it
+  merged was lost to both; one that waited a second for the other leaves
+  it to its next merge (three Koils with 60,000 changes each lost some 4 of
+  90 applies when it went on without the lock), and what couldn't be
+  written isn't taken for what the file has (`last`), or the next merge took it for
+  undone by another. An apply is in the history only once all of it
   ran, so each step of an apply, a create or an undo is also kept as it
   goes (`changing` in koil.rs, koil-core's `Koil::recording`), a line
   before and after each in `running-<pid>-….jsonl` next to it, locked while its Koil runs,

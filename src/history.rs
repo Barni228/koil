@@ -64,14 +64,20 @@ impl History {
     /// Brings `koil`'s history and the file's together, both ways: what
     /// another Koil added or undid since the last merge, also one that was
     /// killed halfway (see `start`), and what this one did, keeping the
-    /// newest `KEPT`.
+    /// newest `KEPT`. While another merges for long (big histories, a busy
+    /// computer) it does nothing, and the next one brings it all together;
+    /// if this Koil quits before that, the one after has it by `start`.
     pub fn merge(&mut self, koil: &mut Koil) {
         let Some(path) = &self.path else {
             return;
         };
         // One at a time, or what another writes in between would be lost,
         // and then taken for undone by the other too.
-        let _lock = lock(path);
+        let _lock = match lock(path) {
+            Lock::Held(file) => Some(file),
+            Lock::Busy => return,
+            Lock::Unknown => None,
+        };
         let read = read(path);
         // One that can't be read is as it was at the last merge: taken for empty, every
         // apply in it would be one another Koil undid, and go.
@@ -91,7 +97,8 @@ impl History {
             // Not over what's there, which may be fine.
             Read::Failed => false,
             Read::Applies(..) if merged == saved => true,
-            // Kept in memory anyway, and written with the next one.
+            // Kept in memory anyway, and written with the next one: Windows
+            // refuses it while another program has the file open.
             Read::Applies(..) => write(path, &merged, &others).is_ok(),
             // What's in it isn't gone: someone may get it back from there.
             Read::Broken => {
@@ -109,7 +116,14 @@ impl History {
                 running.done();
             }
         }
-        self.last = merged;
+        // Only what the file has, or what couldn't be written would be taken
+        // for undone by another Koil the next time.
+        self.last = match read {
+            _ if written => merged,
+            Read::Applies(saved, _) => saved,
+            Read::Broken => Vec::new(),
+            Read::Failed => return,
+        };
         self.written = self.path.as_deref().and_then(version);
     }
 
@@ -263,26 +277,41 @@ fn write(path: &Path, history: &[Applied], others: &[Value]) -> io::Result<()> {
     fs::rename(&temp, path)
 }
 
-/// Holds off other Koils from merging what's at `path` while it's kept (a
-/// lock on a file next to it), for a second at most, as one that hangs
-/// mustn't hang this one. None if it can't be had, and then it's as if there
-/// were no other: it's rare that two merge at once.
-fn lock(path: &Path) -> Option<File> {
-    fs::create_dir_all(path.parent()?).ok()?;
-    let file = File::options()
-        .create(true)
-        .truncate(false)
-        .write(true)
-        .open(path.with_extension("lock"))
-        .ok()?;
+/// See [`lock`].
+enum Lock {
+    /// It's held off as long as this is kept.
+    Held(File),
+    /// Another Koil merges.
+    Busy,
+    /// That can't be told (a disk that has no locks): it's as if there were
+    /// no other, as it's rare that two merge at once.
+    Unknown,
+}
+
+/// Holds off other Koils from merging what's at `path` (a lock on a file next
+/// to it), after waiting for one that does for a second at most, as one that
+/// hangs mustn't hang this one.
+fn lock(path: &Path) -> Lock {
+    let open = || {
+        fs::create_dir_all(path.parent()?).ok()?;
+        File::options()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(path.with_extension("lock"))
+            .ok()
+    };
+    let Some(file) = open() else {
+        return Lock::Unknown;
+    };
     for _ in 0..100 {
         match file.try_lock() {
-            Ok(()) => return Some(file),
+            Ok(()) => return Lock::Held(file),
             Err(TryLockError::WouldBlock) => std::thread::sleep(Duration::from_millis(10)),
-            Err(TryLockError::Error(_)) => return None,
+            Err(TryLockError::Error(_)) => return Lock::Unknown,
         }
     }
-    None
+    Lock::Busy
 }
 
 /// How the names of the files next to the history start that have what an
