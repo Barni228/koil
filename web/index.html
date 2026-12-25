@@ -76,6 +76,18 @@
       if (window.koil)
         window.koil.koilUnsaved = false;
     }
+
+    // A crash in a key's or a timer's handler (memory out of bounds, the
+    // stack used up) ends only that call, which onExit doesn't hear of,
+    // and Koil would stand still, or go on with what's left broken.
+    function crashed(error) {
+      if (error instanceof WebAssembly.RuntimeError
+          || error instanceof RangeError && /\.wasm/.test(error.stack))
+        stopped(String(error));
+    }
+    addEventListener("error", event => crashed(event.error));
+    addEventListener("unhandledrejection", event => crashed(event.reason));
+
     // Koil keeps its settings in localStorage (Qt's QSettings does), which a
     // browser that blocks the site's storage throws at, in the middle of
     // Qt's code, and Koil stopped as it started. Then in memory alone.

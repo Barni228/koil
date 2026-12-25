@@ -262,6 +262,9 @@
     icons, the waves under words): `Theme.redrawShapes`, which each window
     calls as its scene graph goes, makes their paths others. That's for any
     system whose graphics can go, as Windows' do with a driver's update.
+  - A crash (memory out of bounds, the stack used up) in a key's or a
+    timer's handler ends only that call, so the page hears of it by
+    `error` events, and says that Koil stopped.
   - Its files are kept in the browser (see Web files): `-lidbfs.js` and
     `web/pre.js` (`--pre-js`, run in the module before `main`).
 - **Web, keys**: in a browser on a Mac, Qt hands keys as macOS's Qt does
