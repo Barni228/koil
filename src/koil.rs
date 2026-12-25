@@ -484,7 +484,7 @@ pub mod qobject {
         /// the open dir again. Returns `{ ok, message, unapply, forGood }`,
         /// where `unapply` (null if it applied nothing) is what `unapply`
         /// takes to undo it as if it never ran, which QML keeps as it is.
-        /// A delete where there's no trash (a share's folder) deletes for
+        /// A delete of what can't go to the trash (on a share) deletes for
         /// good only with `for_good`: without, if there's one, nothing is
         /// applied, and `forGood` lists them, to ask first (else it's
         /// empty).

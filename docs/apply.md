@@ -216,9 +216,10 @@
   a swap that stopped halfway, with a file under a temp name.
 - **Deleting for good** (koil-core's No trash; read its CLAUDE.md): a
   share's folder has no trash (nor has a drive on Windows that isn't a
-  fixed disk), so a delete there would be for good: Windows' shell
-  deletes it so without a word, and macOS fails halfway. Koil asks
-  first. `Koil.apply(picked, forGood)` without `forGood` applies nothing
+  fixed disk, or whose bin is turned off, and its bin takes nothing
+  larger than it may hold, nor most paths of 260 characters or more), so a
+  delete there would be for good. Koil asks first; the question doesn't say
+  why, as each can have its own reason. `Koil.apply(picked, forGood)` without `forGood` applies nothing
   if a picked delete has no trash (`Action::deletes_for_good`, on the
   work's thread, as it asks the disk, see Waiting), and gives those
   lines (`forGood`, as the list had them); `applyPicked` then asks
@@ -229,7 +230,7 @@
   the never-ask path's question (Ask before applying: never), and
   quitting's. Each is then an `Undo::Lost` in the history, a RESTORE
   that can never run (`Blocked::DeletedForGood`: "`a` was deleted for
-  good, as its folder had no trash"), so the apply's other steps can
+  good, as it couldn't go to the trash"), so the apply's other steps can
   still be undone, and the history says what was done. Undoing a create
   there trashes it, which would delete it for good too: `Koil.undo` and
   `Koil.unapply` ask the same way (`undo_for_good`; `undoPicked`'s and

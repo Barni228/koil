@@ -2964,13 +2964,13 @@ fn test_deleted_for_good() {
         ],
     }]);
     let list = history(&koil).unwrap();
-    let why = "`gone.txt` was deleted for good, as its folder had no trash";
+    let why = &koil_core::apply::Blocked::DeletedForGood(lost).message(|_| "gone.txt".to_string());
     assert_eq!(
         list.steps[0].text,
         format!("RESTORE gone.txt\nCan't be undone: {why}")
     );
-    assert_eq!(list.steps[0].blocked.as_deref(), Some(why));
-    assert_eq!(list.applies[0].blocked.as_deref(), Some(why));
+    assert_eq!(list.steps[0].blocked.as_ref(), Some(why));
+    assert_eq!(list.applies[0].blocked.as_ref(), Some(why));
     assert_eq!(list.steps[1].text, "MOVE    notes -> old notes");
     assert!(list.steps[1].blocked.is_none());
     assert_eq!(
@@ -2986,10 +2986,8 @@ fn test_deleted_for_good() {
         ["DELETE notes", "DELETE dir/"]
     );
     let error = KoilError::NoTrash(dir.join("notes"));
-    assert_eq!(
-        describe_apply(&koil, &error),
-        "`notes` can't go to the trash, as its folder has none"
-    );
+    let said = describe_apply(&koil, &error);
+    assert!(said.starts_with("`notes` can't go to the trash"), "{said}");
     // What failed is named as the list to apply named it, and why follows.
     let error = KoilError::ApplyFailed {
         action: Action::Copy(dir.join("notes"), dir.join("dir/new")),

@@ -3629,7 +3629,7 @@ ApplicationWindow {
     // last), then quits (`quit`), or if it was asked (`asked`), asks about
     // those left, if any, as the list was (`place`, see askAgain), whose u
     // can then undo it (see appliedFrom). What it would delete for good,
-    // where there's no trash (a share's folder), it asks about first (see
+    // as it can't go to the trash (on a share), it asks about first (see
     // askForGood), and then applies them with `forGood`; Cancel there asks
     // the list again as it was.
     function applyPicked(picked, quit, asked, place, forGood) {
@@ -4085,14 +4085,14 @@ ApplicationWindow {
     }
 
     // Asks whether to delete `lines` for good (what applying or undoing
-    // them does, as Koil lists them), as there's no trash where they are
-    // (see Koil.apply): `then` does it, and `back` runs on Cancel, if it's
-    // given.
+    // them does, as Koil lists them), as they can't go to the trash (see
+    // Koil.apply; not why, as each can have its own reason): `then` does
+    // it, and `back` runs on Cancel, if it's given.
     function askForGood(lines, then, back) {
         let done = false;
         const one = lines.length === 1;
-        confirmDialog.ask((one ? "This can't go to the trash, as its folder has none. Delete it"
-            : "These " + lines.length + " can't go to the trash, as their folder has none. Delete them") + " for good?",
+        confirmDialog.ask((one ? "This can't go to the trash. Delete it"
+            : "These " + lines.length + " can't go to the trash. Delete them") + " for good?",
             lines.join("\n"), () => {
                 done = true;
                 then();

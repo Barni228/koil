@@ -1066,9 +1066,10 @@ function sections(help) {
                     + "itself (a share that wants a password is mapped first, in " + fileManager + ")."
                     : isMac ? "connecting first, as Finder's Connect to Server does (it asks for a name and "
                     + "password if the share wants them)." : "once it's mounted (on Linux, Koil can't connect).")],
-                ["Deleting", "A share has no trash" + (isWindows ? " (nor has a drive that isn't a disk in this "
-                    + "computer)" : "") + ": Koil asks before it deletes there for good, and an apply that did "
-                    + "can't bring that back. Undoing a create there asks too."],
+                ["Deleting", "A share has no trash" + (isWindows ? ". Nor has a drive that isn't a disk in this "
+                    + "computer, or whose Recycle Bin is turned off, and the bin takes nothing larger than it may "
+                    + "hold, nor most paths of 260 characters or more. Koil" : ": Koil") + " asks before it deletes "
+                    + "for good, and an apply that did can't bring that back. Undoing a create there asks too."],
                 ["Changes", (isMac || isWindows ? "What changes on the server shows by itself, as it does elsewhere."
                     : "What changes on the server doesn't show by itself.") + " `:e` reads the dir again."]
             ]
