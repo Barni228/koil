@@ -64,7 +64,7 @@ uzers = { version = "0.12", default-features = false }
 # installer put it, and for QuickLook the user's SID (its pipe's name),
 # whether its Store package is installed, and whether its window shows
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = [
+windows-sys = { version = "0.101", features = [
     "Win32_Foundation",
     "Win32_Security",
     "Win32_Security_Authorization",
