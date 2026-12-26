@@ -1203,7 +1203,10 @@
   four were as fast as more, and a thread for fewer than a thousand is
   slower). Parallel stats of one dir contend, so the walk's still takes
   1.5 to 2 s, and `looks` a second more, as Koil reads each file's mode
-  itself (see Colors). Koil started on it in 30 s, now in 10, and
+  itself (see Colors); on Windows, where asking takes some 50 us a file, it
+  reads the dir once more instead, which says what each is (`look_at_all`):
+  asked for each, that was half of a sync (2 s for 200,000 files). Koil
+  started on it in 30 s, now in 10, and
   entering it from its dir took 14 s, now 8 (a release build): `update`
   3 s, `render` 2 s, `JSON.parse` 0.3 s, `setText` 1.1 s (it was 7, all
   but a little of it Qt laying out each line, which only the lines in

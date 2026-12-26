@@ -494,6 +494,40 @@ fn test_looks_many() {
     assert!(!rendered.looks.files.keys().any(|p| p.ends_with("dir")));
 }
 
+/// What a dir with many files is read for is what's asked of each alone, on
+/// Windows, a junction too, which is a link there.
+#[test]
+fn test_looks_of_many() {
+    let names: Vec<String> = (0..150).map(|i| format!("f{i:03}")).collect();
+    let files: Vec<&str> = names.iter().map(String::as_str).collect();
+    let (temp, mut koil) = koil_with(&["dir", "to"], &files);
+    let link = temp.path().join("link");
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(temp.path().join("to"), &link).unwrap();
+    #[cfg(windows)]
+    {
+        let mut command = std::process::Command::new("cmd");
+        let command = command.args(["/c", "mklink", "/J"]);
+        let made = command.arg(&link).arg(temp.path().join("to")).output();
+        assert!(made.unwrap().status.success());
+    }
+    koil.refresh().unwrap();
+    let ids: Vec<Id> = koil.listing().iter().filter_map(|e| e.id).collect();
+    assert_eq!(ids.len(), 153);
+    let all = looks(&koil, ids.iter().copied());
+    assert_eq!((all.files.len(), all.links.len()), (150, 1));
+    let mut each = Looks::default();
+    for id in ids {
+        let one = looks(&koil, [id]);
+        each.links.extend(one.links);
+        each.files.extend(one.files);
+        each.executables.extend(one.executables);
+    }
+    assert_eq!(all.links, each.links);
+    assert_eq!(all.files, each.files);
+    assert_eq!(all.executables, each.executables);
+}
+
 #[test]
 fn test_parse_rendered() {
     let (_temp, koil) = koil();

@@ -9,6 +9,8 @@
 use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::error::Error;
+#[cfg(windows)]
+use std::ffi::OsString;
 use std::fs;
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
@@ -342,7 +344,7 @@ pub fn looks(koil: &Koil, ids: impl IntoIterator<Item = Id>) -> Looks {
     let paths: Vec<(Id, &Path)> = (ids.into_iter())
         .filter_map(|id| Some((id, koil.path_of(id)?)))
         .collect();
-    let seen = read_all(&paths, |&(_, path)| look_at(path));
+    let seen = look_at_all(&paths);
     looks.files.reserve(paths.len());
     for ((id, path), look) in paths.into_iter().zip(seen) {
         match look {
@@ -370,6 +372,42 @@ enum Look {
     },
     /// A dir, or what can't be read.
     Other,
+}
+
+/// What's at each of `paths`, asked for each on threads.
+#[cfg(not(windows))]
+fn look_at_all(paths: &[(Id, &Path)]) -> Vec<Look> {
+    read_all(paths, |&(_, path)| look_at(path))
+}
+
+/// What's at each of `paths`. Windows takes some 50 us to say it of each, but
+/// says it of all that's in a dir as that's read, some 1 us each: so a dir
+/// with many of them is read, and only links are asked for.
+#[cfg(windows)]
+fn look_at_all(paths: &[(Id, &Path)]) -> Vec<Look> {
+    const MANY: usize = 100;
+    let mut asked: HashMap<&Path, usize> = HashMap::new();
+    for dir in paths.iter().filter_map(|(_, path)| path.parent()) {
+        *asked.entry(dir).or_default() += 1;
+    }
+    let kinds: HashMap<&Path, HashMap<OsString, fs::FileType>> = (asked.into_iter())
+        .filter(|&(_, asked)| asked >= MANY)
+        .map(|(dir, _)| {
+            let items = fs::read_dir(names::exact(dir)).into_iter().flatten();
+            let kind = |item: fs::DirEntry| Some((item.file_name(), item.file_type().ok()?));
+            (dir, items.flatten().filter_map(kind).collect())
+        })
+        .collect();
+    read_all(paths, |&(_, path)| {
+        let kind = (path.parent().and_then(|dir| kinds.get(dir)))
+            .and_then(|kinds| kinds.get(path.file_name()?));
+        match kind {
+            // None can be run by its permissions there (see `executable`).
+            Some(kind) if kind.is_file() => Look::File { runs: false },
+            Some(kind) if kind.is_dir() => Look::Other,
+            _ => look_at(path),
+        }
+    })
 }
 
 fn look_at(path: &Path) -> Look {
