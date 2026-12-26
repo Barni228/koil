@@ -2424,7 +2424,13 @@ pub fn expand(
                 quote = Quote::None;
                 i += 1;
             }
-            line.push_str(&inserted(&words, kind, quote));
+            let list = kind == Kind::PowerShell && runs_own(&line);
+            line.push_str(&inserted(
+                &words,
+                kind,
+                quote,
+                if list { ", " } else { " " },
+            ));
             continue;
         }
         let escape = match (kind, quote) {
@@ -2820,14 +2826,55 @@ fn modifiers(chars: &[char], i: &mut usize) -> Vec<char> {
     modifiers
 }
 
+/// The verbs of PowerShell's commands that files are given to
+/// (`Get-Content`), which are of a set it has, so a program's name with a
+/// `-` in it isn't taken for one (`git-lfs`).
+const VERBS: &str = "add clear compress convert copy expand export format get import invoke join \
+                     measure move new out push remove rename resolve select set split start test \
+                     unblock update write";
+
+/// What PowerShell calls some of them for short, but not where it's not on
+/// Windows those that are programs there.
+const ALIASES: &str = "ac chdir clc cli copy cpi cvpa del dir echo erase fhx gc gci gi gp ii ipcsv \
+                       ipmo mi move ni pushd rd ren ri rni rvpa sc sl sls type";
+const WINDOWS_ALIASES: &str = "cat cd cp ls mv rm rmdir";
+
+/// Whether the command at the end of PowerShell's `line` is one of its own,
+/// which takes several paths as a list (`a, b`), not a program.
+fn runs_own(line: &str) -> bool {
+    let mut name = String::new();
+    let mut named = false;
+    let mut quote = Quote::None;
+    for c in line.chars() {
+        let after = quote_after(c, Kind::PowerShell, quote);
+        let is = |also: &str| quote == Quote::None && also.contains(c);
+        // Another command, also one whose output a variable gets.
+        if is("|&;({") || is("=") && name.starts_with('$') {
+            name.clear();
+            named = false;
+        } else if quote == Quote::None && c.is_whitespace() {
+            named = !name.is_empty();
+        } else if !named {
+            name.push(c);
+        }
+        quote = after;
+    }
+    let name = name.to_ascii_lowercase();
+    let among = |names: &str, name: &str| names.split_whitespace().any(|one| one == name);
+    match name.split_once('-') {
+        Some((verb, noun)) => among(VERBS, verb) && noun.chars().all(char::is_alphanumeric),
+        None => among(ALIASES, &name) || cfg!(windows) && among(WINDOWS_ALIASES, &name),
+    }
+}
+
 /// `words` (paths) put in a command line of `kind`'s, where `quote` is
-/// open: each quoted if it must be. One in quotes is escaped as they need;
+/// open, with `between` them: each quoted if it must be. One in quotes is escaped as they need;
 /// several close them, to be words of their own, and open them again
 /// after: apart from those, but in Unix's shells, as elsewhere a quote right
 /// after one that closes is a character (`'''a b'` is `'a b` to PowerShell,
 /// and three `"` do the same to a program cmd runs).
-fn inserted(words: &[String], kind: Kind, quote: Quote) -> String {
-    let apart = || (words.iter().map(|w| quoted(w, kind)).collect::<Vec<_>>()).join(" ");
+fn inserted(words: &[String], kind: Kind, quote: Quote, between: &str) -> String {
+    let apart = || (words.iter().map(|w| quoted(w, kind)).collect::<Vec<_>>()).join(between);
     let mark = match quote {
         Quote::Single => '\'',
         _ => '"',

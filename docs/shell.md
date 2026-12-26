@@ -60,7 +60,10 @@
   makes a `-LiteralPath`, and anything else (`-Destination`, a program's)
   the name as it is. A name it can't tell of (`> 'a'`, `$x = 'a'`) stays a
   pattern of only itself. Any other line runs as written. A file called
-  `~`, which is the home dir in quotes too, is `./~` (`is_home`). Tried in
+  `~`, which is the home dir in quotes too, is `./~` (`is_home`). Several
+  names are a list for them, `Remove-Item a, b` (`runs_own`, by the
+  command's name), which take no more than one argument for a path, where
+  a program gets each as one of its own. Tried in
   5.1 and 7 with 26 names in 10 commands, each beside the files a pattern
   of it would be; one called ``` `` ``` isn't found.
   Tab completes to a name as it's on disk, not as the listing and the path

@@ -213,6 +213,31 @@ fn test_expand_powershell_names() {
     }
 }
 
+/// PowerShell's own commands take several paths as a list, `a, b`, and a
+/// program each as an argument.
+#[test]
+fn test_expand_powershell_list() {
+    let ps = |command: &str| expanded(command, Kind::PowerShell, &["a b", "c"]).unwrap();
+    for (command, list) in [
+        ("Remove-Item %", true),
+        ("remove-item -Force '%'", true),
+        ("gci . | % ; gc %", true),
+        ("(gi %).Name", true),
+        ("$x = Get-Item %", true),
+        ("if (1) { gci % }", true),
+        ("findstr x %", false),
+        ("gc x | findstr x %", false),
+        ("git-lfs %", false),
+        (r"& '.\Get-It.exe' %", false),
+        ("'gi' %", false),
+    ] {
+        let command = command.replace("| % ;", "| sort ;");
+        let names = if list { "'a b', c" } else { "'a b' c" };
+        let expected = command.replace("'%'", "%").replace('%', names);
+        assert_eq!(ps(&command), expected);
+    }
+}
+
 /// cmd fills in variables in quotes too, so a name that could be one's has
 /// its `%`s written by a variable that holds one.
 #[test]
@@ -1483,6 +1508,25 @@ mod running_on_windows {
                 }
             }
         });
+        // Several, for one of its own commands.
+        for name in ["y[1]", "z z", "z"] {
+            std::fs::write(temp.path().join(name), "").unwrap();
+        }
+        let request = Request {
+            shell: "powershell".into(),
+            command: "rm %".into(),
+            cwd: temp.path().into(),
+            file: Paths {
+                paths: ["y[1]", "z z"].map(|name| temp.path().join(name)).into(),
+                ..Paths::default()
+            },
+            ..Request::default()
+        };
+        let running = Running::default();
+        let ran = (start(&request, &running).unwrap().1).finish(&running, |_| {});
+        assert_eq!((ran.output.as_str(), ran.code), ("", Some(0)));
+        let there = |name| temp.path().join(name).exists();
+        assert!(!there("y[1]") && !there("z z") && there("z"));
         // One that failed is said to have.
         std::fs::write(temp.path().join("x[1]"), "X").unwrap();
         let ran = run("powershell", "gc 'x`[1`]'; gi nope", temp.path(), None);
