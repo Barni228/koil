@@ -644,7 +644,8 @@
   default `isfname`, `\ ` going on, a sentence's `.` or `,` off its end:
   `Cargo.toml` works, which isn't colored as a path). In visual mode it's
   what's selected. `link::target` reads its text: a `file://` URL is its
-  file, `~` the home dir, `\ ` a space (not on Windows), and a relative
+  file (on Windows, with a share's server as its host, as in
+  `file://server/share/a`, the share's), `~` the home dir, `\ ` a space (not on Windows), and a relative
   path is looked for in the file's dir, then in Koil's (`currentDir`), as
   vim's `path` (`.,,`), and must be on disk (vim's E447 otherwise); its
   `..`s are taken away as written (`normalized`), so the title shows

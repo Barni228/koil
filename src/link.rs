@@ -160,10 +160,18 @@ fn scheme(link: &str) -> Option<&str> {
 }
 
 /// The path of a `file://` URL, from what's after the `//`: no host or
-/// `localhost`, then the path, with its `%20`s and such decoded (and on
-/// Windows, `/C:/…` is `C:/…`).
+/// `localhost`, then the path, with its `%20`s and such decoded. On
+/// Windows, `/C:/…` is `C:/…`, and any other host a share's server
+/// (`server/share/a` is `//server/share/a`), as Windows writes one, but not
+/// what's a path itself (`C:/…`, `~/…`), of a URL with a `/` too few.
 fn file_path(rest: &str) -> PathBuf {
-    let rest = rest.strip_prefix("localhost").unwrap_or(rest);
+    let host = &rest[..rest.find('/').unwrap_or(rest.len())];
+    let rest = match host {
+        "localhost" => &rest[host.len()..],
+        "" | "~" | "." | ".." => rest,
+        _ if cfg!(windows) && !host.contains(':') => &format!("//{rest}"),
+        _ => rest,
+    };
     let bytes = rest.as_bytes();
     let hex = |k: usize| bytes.get(k).and_then(|&b| (b as char).to_digit(16));
     let mut decoded = Vec::with_capacity(bytes.len());

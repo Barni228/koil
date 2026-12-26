@@ -123,3 +123,22 @@ fn paths() {
     let home = std::env::home_dir().unwrap();
     assert_eq!(target("~", &[]), path(&home));
 }
+
+/// The path a `file://` URL names. Windows writes a share's
+/// `\\server\share\a b` with its server as the host.
+#[test]
+fn file_urls() {
+    let is = |url: &str, path: &str| assert_eq!(file_path(url), Path::new(path), "{url}");
+    is("/a%20b", "/a b");
+    is("localhost/a", "/a");
+    if cfg!(windows) {
+        is("/C:/a%20b", "C:/a b");
+        is("localhost/C:/a", "C:/a");
+        is("server/share/a%20b", "//server/share/a b");
+        is("localhost.lan/share/a", "//localhost.lan/share/a");
+        is("//server/share/a", "//server/share/a");
+        // written with two slashes, though it should be three
+        is("C:/a", "C:/a");
+        is("~/a", "~/a");
+    }
+}
