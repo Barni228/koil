@@ -84,6 +84,9 @@
   mounted, mounting it (`share_path`), and watching a share's dirs on
   macOS (`DirWatch`, kqueue). Its tests (`src/remote/tests.rs`) take
   URLs and use a temp dir, and `KOIL_TEST_SHARE`, if set.
+- `src/watch.rs`: on Windows, what watches the disk for changes in place of
+  `notify` (see Changes on disk): `DirWatch`, which opens no dir that others
+  may want to rename.
 - `src/work.rs`: what may take long, on a thread of its own while the
   window draws (`run`, see Waiting), and what nobody waits for, of which
   only the newest matters (`Newest`: the previews, what's asked of a

@@ -234,8 +234,8 @@
   the dirs counted and those asked for, with everything in them
   (`Sizes::watches`; more than `SIBLINGS` in one dir, that dir, as
   notify's FSEvents goes through every dir watched for each change; on
-  Windows their drives' roots, as a dir with a watched one in it can't
-  be renamed or deleted there), and tells `Sizes::changed` of every
+  Windows their drives' roots, as a dir with one that's open in it can't
+  be renamed or deleted there, see Changes on disk), and tells `Sizes::changed` of every
   change but reads (`Change`): the dirs it's in go stale, and if it isn't
   a dir any more (gone, or a file), the dirs in it are forgotten; a dir
   still there changed itself (a file added), not what's in its dirs.

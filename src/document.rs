@@ -7,7 +7,9 @@ use std::time::{Duration, SystemTime};
 use cxx_qt::casting::{Downcast, Upcast};
 use cxx_qt::{CxxQtThread, CxxQtType, Threading};
 use cxx_qt_lib::{QString, QStringList, QUrl};
-use notify::{EventKind, RecommendedWatcher, RecursiveMode, Watcher};
+use notify::EventKind;
+#[cfg(not(windows))]
+use notify::{RecommendedWatcher, RecursiveMode, Watcher};
 use serde_json::json;
 
 use crate::convert::{Coalesced, path_string, paths, to_json};
@@ -15,6 +17,8 @@ use crate::convert::{Coalesced, path_string, paths, to_json};
 use crate::install;
 use crate::stored::{self, Ends, Stored};
 use crate::temp::TempDir;
+#[cfg(windows)]
+use crate::watch;
 use crate::{archive, cli, ffi, listing, names, remote, save, web};
 
 /// Files the editor opens and saves, and the path on the command line.
@@ -561,7 +565,11 @@ fn hash(bytes: &[u8]) -> u64 {
 /// may save it by writing another file and renaming that over it.
 struct FileWatcher {
     path: PathBuf,
+    #[cfg(not(windows))]
     _watcher: RecommendedWatcher,
+    /// Which has none of the dirs open that others may rename or delete.
+    #[cfg(windows)]
+    _watcher: watch::DirWatch,
 }
 
 impl FileWatcher {
@@ -590,8 +598,18 @@ impl FileWatcher {
                 changed.emit(|document| document.file_changed());
             }
         };
-        let mut watcher = notify::recommended_watcher(handler).ok()?;
-        watcher.watch(&dir, RecursiveMode::NonRecursive).ok()?;
+        #[cfg(not(windows))]
+        let watcher = {
+            let mut watcher = notify::recommended_watcher(handler).ok()?;
+            watcher.watch(&dir, RecursiveMode::NonRecursive).ok()?;
+            watcher
+        };
+        #[cfg(windows)]
+        let watcher = {
+            let mut watcher = watch::DirWatch::new(handler);
+            let failed = watcher.set(&[(dir, false)].into());
+            failed.is_empty().then_some(watcher)?
+        };
         Some(FileWatcher {
             path,
             _watcher: watcher,

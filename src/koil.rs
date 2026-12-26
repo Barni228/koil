@@ -13,8 +13,10 @@ use koil_core::{
     Action, Applied, Conflict, Id, KoilError, Pattern, Pending, Report, Settings, Sort, SortBy,
     Watched,
 };
+use notify::EventKind;
 use notify::event::ModifyKind;
-use notify::{EventKind, RecommendedWatcher, RecursiveMode, Watcher};
+#[cfg(not(windows))]
+use notify::{RecommendedWatcher, RecursiveMode, Watcher};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
@@ -31,6 +33,8 @@ use crate::preview;
 use crate::recent::{self, Recent};
 use crate::sizes::{Measure, SizeOf, Sizes};
 use crate::skips::{self, Skips};
+#[cfg(windows)]
+use crate::watch;
 use crate::work::{self, BLOCKS_FOR, Newest};
 use crate::{cloud, remote, shell, web};
 
@@ -783,7 +787,11 @@ struct Unapply {
 /// Watches dirs for changes on disk, and emits `changedOnDisk` for those
 /// that matter, and tells `Sizes` what changed.
 struct DiskWatcher {
+    #[cfg(not(windows))]
     watcher: RecommendedWatcher,
+    /// Which has none of the dirs open that others may rename or delete.
+    #[cfg(windows)]
+    watcher: watch::DirWatch,
     /// What it's asked to watch, and whether what's inside its dirs too,
     /// and those it couldn't.
     dirs: BTreeMap<PathBuf, bool>,
@@ -894,8 +902,13 @@ impl DiskWatcher {
                 changed.emit(|koil| koil.changed_on_disk());
             }
         };
+        #[cfg(windows)]
+        let watcher = watch::DirWatch::new(handler);
+        #[cfg(not(windows))]
         let handler = Arc::new(handler);
+        #[cfg(not(windows))]
         let notified = Arc::clone(&handler);
+        #[cfg(not(windows))]
         let watcher = notify::recommended_watcher(move |event| notified(event)).ok()?;
         // A share's dir tells only that something in it changed: it's read
         // again, and so are the sizes in it.
@@ -904,7 +917,7 @@ impl DiskWatcher {
             let event = notify::Event::new(EventKind::Any).add_path(dir.to_path_buf());
             handler(Ok(event.set_flag(notify::event::Flag::Rescan)));
         });
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(not(any(target_os = "macos", windows)))]
         drop(handler);
         Some(DiskWatcher {
             watcher,
@@ -930,9 +943,31 @@ impl DiskWatcher {
         #[cfg(not(target_os = "macos"))]
         let mut unwatched = Vec::new();
         dirs.extend(sizes.iter().map(|dir| (dir.clone(), true)));
-        if dirs == self.dirs {
+        #[cfg(windows)]
+        let broken = self.watcher.is_broken();
+        #[cfg(not(windows))]
+        let broken = false;
+        if dirs == self.dirs && !broken {
             return unwatched;
         }
+        self.failed = self.watch(&dirs);
+        self.dirs = dirs;
+        unwatched.extend(
+            (sizes.iter())
+                .filter(|dir| self.failed.contains(*dir))
+                .cloned(),
+        );
+        unwatched
+    }
+
+    /// Has the watcher watch `dirs`, and returns those it can't.
+    #[cfg(windows)]
+    fn watch(&mut self, dirs: &BTreeMap<PathBuf, bool>) -> BTreeSet<PathBuf> {
+        self.watcher.set(dirs)
+    }
+
+    #[cfg(not(windows))]
+    fn watch(&mut self, dirs: &BTreeMap<PathBuf, bool>) -> BTreeSet<PathBuf> {
         let mut paths = self.watcher.paths_mut();
         for (dir, recursive) in &self.dirs {
             if dirs.get(dir) != Some(recursive) && !self.failed.contains(dir) {
@@ -940,7 +975,7 @@ impl DiskWatcher {
             }
         }
         let mut failed = BTreeSet::new();
-        for (dir, &recursive) in &dirs {
+        for (dir, &recursive) in dirs {
             if self.dirs.get(dir) == Some(&recursive) && !self.failed.contains(dir) {
                 continue;
             }
@@ -954,14 +989,7 @@ impl DiskWatcher {
             }
         }
         let _ = paths.commit();
-        self.dirs = dirs;
-        self.failed = failed;
-        unwatched.extend(
-            (sizes.iter())
-                .filter(|dir| self.failed.contains(*dir))
-                .cloned(),
-        );
-        unwatched
+        failed
     }
 
     /// Watches the dirs of `dirs` on a share each alone (see

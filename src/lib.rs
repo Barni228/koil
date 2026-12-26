@@ -34,6 +34,8 @@ mod stored;
 mod syntax;
 mod system;
 mod temp;
+#[cfg(windows)]
+mod watch;
 #[cfg_attr(not(target_os = "emscripten"), allow(dead_code))]
 mod web;
 mod work;

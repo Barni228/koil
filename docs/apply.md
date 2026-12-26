@@ -301,7 +301,24 @@
   `notify` watcher watch what `Koil::watched` says, and the dirs whose
   sizes are kept (see Stale sizes), changing only the watches that
   changed, at once (`paths_mut`: on macOS each change restarts the
-  FSEvents stream), and only if the dirs did. Its thread
+  FSEvents stream), and only if the dirs did. On Windows it's a watcher of
+  Koil's own (`DirWatch` in watch.rs, also of the file that's open), as
+  `notify` has each dir it watches open, and Windows renames no folder
+  while one deeper in it is open: with a window in `d/sub`, or a change
+  made there, no program could rename `d`, nor Koil itself, which said
+  that another program had it open. So only a drive's root is opened, and
+  the folder in it that has what's watched, with everything in it (like
+  `C:/Users`): nothing above those can be renamed. What isn't asked for
+  is left out by its name (`wants`), before any path is made of it, but
+  not that a folder above one of those is renamed, so the listing follows
+  it. While a program made and deleted 1,800 files a second in the home
+  dir, it took a tenth of a core, and nothing worth measuring otherwise.
+  It rests 30 ms after some changes, so many come at once. `notify`
+  also drops what changes when there's no room for all of it; this one says
+  so, and the listing is read again (and its sizes, see Stale sizes). A
+  share's folder is opened itself, as before, so one above it still can't
+  be renamed while Koil shows it: other computers may write all over a
+  share. The watcher's thread
   skips reads, writes (unless sorted by a size or a date, see Sorting) and
   events `Watched::affects` says can't matter (`Filter::matters`), but
   not a `chmod` that makes a file listed one that can be run, or one that

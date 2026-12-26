@@ -2479,7 +2479,12 @@ fn test_sync_files_listed() {
     let (temp, mut koil) = koil();
     let rendered = render(&koil);
     let hidden = temp.path().join(".notes");
-    assert!(rendered.looks.files.contains_key(&temp.path().join("notes")));
+    assert!(
+        rendered
+            .looks
+            .files
+            .contains_key(&temp.path().join("notes"))
+    );
     fs::rename(temp.path().join("notes"), &hidden).unwrap();
     let synced = sync(&mut koil, &rendered.text, &rendered.hidden);
     let mut listed: Vec<_> = synced.looks.files.into_keys().collect();
