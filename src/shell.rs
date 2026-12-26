@@ -2578,7 +2578,9 @@ fn has_variable(name: &str, kind: Kind) -> bool {
 /// break in quotes of its own, as after an escape it's left out, and so a
 /// space that ends it, which the end of the command line loses; and each
 /// `%` as `\%`, and a `<cfile>` as `\<cfile>`, which `expand` reads as
-/// themselves. The home dir's `~/` stays, for the shell to expand.
+/// themselves. The home dir's `~/` stays, for the shell to expand. For
+/// cmd, a `/` is a `\`, as its own commands read a `/` as an option (`type`,
+/// `del`, `dir`: "The syntax of the command is incorrect").
 fn typed(name: &str, kind: Kind, quote: Quote) -> String {
     typed_start(name, kind, quote, true)
 }
@@ -2611,6 +2613,10 @@ fn typed_in(name: &str, kind: Kind, quote: Quote, whole: bool) -> String {
     let chars: Vec<char> = name.chars().collect();
     for (i, &c) in chars.iter().enumerate() {
         match (kind, quote, c) {
+            (Kind::Cmd, _, '/') => {
+                typed.push('\\');
+                continue;
+            }
             (_, _, '%') if variable => {
                 typed.push_str(&PERCENT.replace('%', r"\%"));
                 continue;
@@ -2701,6 +2707,8 @@ pub fn complete(
     let text: String = word.iter().map(|&(c, _, _)| c).collect();
     let path = match first && !text.starts_with(['.', '~']) && !text.contains(['/', '\\']) {
         true => commands_for(&text, path),
+        // cmd's `\` too, as a path has it here.
+        false if kind == Kind::Cmd => complete_path(&text.replace('\\', "/")),
         false => complete_path(&text),
     };
     // the character the part starts at (its start is in UTF-16)
@@ -2710,10 +2718,26 @@ pub fn complete(
         units += c.len_utf16();
         here
     });
-    let (start, quote) = match first.map(|k| word[k]) {
+    let (mut start, mut quote) = match first.map(|k| word[k]) {
         Some((_, at, quote)) => (at, quote),
         None => (listing::utf16_len(command), open),
     };
+    // What's before the part is written again if cmd wouldn't read it as a
+    // path: with a `/`, which starts an option (`dir only/a` is `dir only`
+    // with one), but one at its start may be one.
+    let before: String = word
+        .iter()
+        .take(first.unwrap_or(word.len()))
+        .map(|&(c, _, _)| c)
+        .collect();
+    let option = before.starts_with('/') && !before.starts_with("//");
+    let again = match kind == Kind::Cmd && before.contains('/') && !option {
+        true => before.as_str(),
+        false => "",
+    };
+    if let (false, Some(&(_, at, open))) = (again.is_empty(), word.first()) {
+        (start, quote) = (at, open);
+    }
     // the one it can be, if there's only one
     let name = match path.options.as_slice() {
         [option] => option.name.clone(),
@@ -2721,7 +2745,7 @@ pub fn complete(
     };
     let options = (path.options.into_iter())
         .map(|choice| listing::Choice {
-            name: typed(&choice.name, kind, quote),
+            name: typed(&format!("{again}{}", choice.name), kind, quote),
             label: match choice.label.is_empty() {
                 true => choice.name,
                 false => choice.label,
@@ -2731,7 +2755,12 @@ pub fn complete(
         .collect();
     let fill = match path.fill.is_empty() {
         true => String::new(),
-        false => typed_start(&path.fill, kind, quote, path.fill == name),
+        false => typed_start(
+            &format!("{again}{}", path.fill),
+            kind,
+            quote,
+            path.fill == name,
+        ),
     };
     listing::Completion {
         start,

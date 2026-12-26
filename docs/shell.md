@@ -70,7 +70,10 @@
   field show some (`listing::complete_for_shell`; a screenshot's no-break
   space, a line break), with a space at its end in quotes, as the command
   line loses one there;
-  one starting with `-` gets `./`. With a range (`:.,+2!`, `:'<,'>!`),
+  one starting with `-` gets `./`, and so does one that starts with a blank
+  in PowerShell, which drops it there, also escaped. For cmd.exe it writes
+  `\`, also for a `/` typed before it, as `type`, `del` and `dir` read a
+  `/` as an option, or don't find the file, also in quotes. With a range (`:.,+2!`, `:'<,'>!`),
   it's vim's filter, the same everywhere: the lines go to its stdin, and
   its stdout replaces them (`Vim.filterLines`, one undo step; no output,
   which a blank line isn't (`Ran::nothing`),

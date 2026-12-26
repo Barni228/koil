@@ -274,9 +274,9 @@ fn test_expand_cmd_variables() {
     for (name, quote, written) in [
         ("%OS%", Quote::None, r"\%KOIL_PERCENT\%OS\%KOIL_PERCENT\%"),
         (
-            "%OS% a/",
+            "%OS% a",
             Quote::Double,
-            r"\%KOIL_PERCENT\%OS\%KOIL_PERCENT\% a/",
+            r"\%KOIL_PERCENT\%OS\%KOIL_PERCENT\% a",
         ),
         ("100%", Quote::None, r"100\%"),
     ] {
@@ -1741,8 +1741,9 @@ fn test_typed() {
     assert_eq!(typed("it's/", Kind::Sh, Quote::Single), r"it'\''s/");
     assert_eq!(typed(r#"$a "b""#, Kind::Sh, Quote::Double), r#"\$a \"b\""#);
     // cmd.exe can't escape a blank: it opens a quote
-    assert_eq!(typed("my dir/", Kind::Cmd, Quote::None), "\"my dir/");
-    assert_eq!(typed("my dir/", Kind::Cmd, Quote::Double), "my dir/");
+    // and reads a `/` as an option
+    assert_eq!(typed("my dir/", Kind::Cmd, Quote::None), "\"my dir\\");
+    assert_eq!(typed("my dir/", Kind::Cmd, Quote::Double), "my dir\\");
     assert_eq!(typed("my dir/", Kind::PowerShell, Quote::None), "my` dir/");
     assert_eq!(typed("it's", Kind::PowerShell, Quote::Single), "it''s");
     // a line break, which an escape would take away, and what `expand`
@@ -1846,8 +1847,21 @@ fn test_complete() {
     // cmd.exe opens a quote for a blank
     assert_eq!(
         completed("type my", Kind::Cmd, 0, "my dir/", &["my dir/"]).2,
-        "\"my dir/"
+        "\"my dir\\"
     );
+    // and has a `/` typed before it as `\` too, but not one an option has
+    let cmd = |command, start, name| {
+        let (asked, start, fill, options) = completed(command, Kind::Cmd, start, name, &[name]);
+        assert_eq!(options, [option(&fill, name)]);
+        (asked, start, fill)
+    };
+    let of = |asked: &str, start, fill: &str| (asked.to_string(), start, fill.to_string());
+    assert_eq!(cmd("type src/m", 4, "m.rs"), of("src/m", 5, r"src\m.rs"));
+    assert_eq!(cmd(r"type src\m", 4, "m.rs"), of("src/m", 9, "m.rs"));
+    assert_eq!(cmd("type src/m", 4, "m n"), of("src/m", 5, "\"src\\m n"));
+    assert_eq!(cmd("type \"a b\"/m", 4, "m"), of("a b/m", 6, r"a b\m"));
+    assert_eq!(cmd("./ru", 2, "run"), of("./ru", 0, r".\run"));
+    assert_eq!(cmd("dir /b", 1, "bin/"), of("/b", 5, "bin\\"));
     // a command that's a path
     assert_eq!(completed("./ru", Kind::Sh, 2, "", &["run"]).0, "./ru");
 }
