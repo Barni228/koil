@@ -10994,6 +10994,33 @@ TestCase {
         }
     }
 
+    // A file read again as another program left it, with other line ends:
+    // `u` brings back the text from before, and what its lines ended in.
+    function test_undoReadAgain() {
+        load("one\ntwo\n");
+        vim.hasFileFormat = true;
+        vim.fileFormat = "dos";
+        keys("x");
+        const both = "one\ufdd2\ntwo\ufdd2\nthree\n";
+        vim.replaceText(both, [], "unix");
+        compare([editor.text, vim.fileFormat], [both, "unix"]);
+        keys("u");
+        compare([editor.text, vim.fileFormat], ["ne\ntwo\n", "dos"]);
+        keys("u");
+        compare([editor.text, vim.fileFormat], ["one\ntwo\n", "dos"]);
+        keys("2<C-r>");
+        compare([editor.text, vim.fileFormat], [both, "unix"]);
+        // Read again with the same ends, it's as any edit.
+        vim.replaceText("four\n", [], "unix");
+        keys("u");
+        compare([editor.text, vim.fileFormat], [both, "unix"]);
+        // Only the ends changed: there's no text to bring back.
+        vim.replaceText(both, [], "dos");
+        compare(vim.fileFormat, "dos");
+        keys("u");
+        compare([editor.text, vim.fileFormat], ["ne\ntwo\n", "dos"]);
+    }
+
     function test_readOnlyOption() {
         load("a");
         keys(":set ro<CR>:set ro?<CR>");

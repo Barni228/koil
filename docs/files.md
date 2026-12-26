@@ -118,7 +118,11 @@
   the user sets goes to `Document.setLineEnds` (`setLineEnds` in
   main.qml). The text stays as it is, so the file is modified by it
   (`unedited.ends`), saved by `:w` or autosave, and `u` doesn't take it
-  back, as in vim. Refused where there's no file (the listing, the
+  back, as in vim. But a file read again with other ends (another program
+  added a line with `\n` to one with `\r\n`) has its undo step keep both
+  (`ends`, from `replaceText` in Vim.qml), as `u` brings back text without
+  the `\r`s, which the next save then wrote with `\n` alone, all of it.
+  Refused where there's no file (the listing, the
   scratchpad, which has `\n`), and in a zip or with `:set ro`, as any
   edit. In a file with both kinds, the `\r`s in the text stay whatever it's
   set to (`dos` would save `\r\r\n`), so it says how to take them out.

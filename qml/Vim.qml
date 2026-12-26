@@ -6577,6 +6577,7 @@ QtObject {
         if (typing && inserting && !tracking())
             visualBehind = after; // more is typed, after the cursor moved
         const c = change.cursor, bh = change.hidden, same = change.same, base = change.base, visual = change.visual;
+        const ends = change.ends;
         change = null;
         const d = diff(before, after, bh, hidden, same);
         if (!d) {
@@ -6587,7 +6588,7 @@ QtObject {
         const s = d.start, e1 = d.end1, e2 = d.end2;
         undoStack.push({ start: s, removed: own(before.slice(s, e1)), inserted: own(after.slice(s, e2)),
             removedHidden: hiddenIn(bh, s, e1), insertedHidden: hiddenIn(hidden, s, e2), cursor: c, base: base,
-            visual: visual });
+            visual: visual, ends: ends });
         redoStack = [];
     }
 
@@ -6657,6 +6658,8 @@ QtObject {
                 replaceRange(last.start, last.start + last.removed.length, last.inserted, last.insertedHidden);
             else
                 replaceRange(last.start, last.start + last.inserted.length, last.removed, last.removedHidden);
+            if (last.ends)
+                fileFormat = redoing ? last.ends.after : last.ends.before;
             // As vim's, what gv selects is as it was then.
             if (!redoing && last.visual && lastVisual && lastVisual.mode !== "marked")
                 lastVisual = last.visual;
@@ -7430,14 +7433,21 @@ QtObject {
 
     // Replaces the whole text with `text`, whose icons hide `entries`, as
     // one undo step (Koil's listing, read again). Only the part that differs
-    // changes, so the view stays where it is.
-    function replaceText(text, entries) {
+    // changes, so the view stays where it is. For a file read again, `ends`
+    // is what its lines end in now (see fileFormat), and undo brings back
+    // what they did with the text from before: else a \r\n file that another
+    // program put a \n in, undone, was saved with \n alone.
+    function replaceText(text, entries, ends) {
         koilsEdit(() => externalEdit(() => {
             settleHidden();
             const d = diff(bufferText(), text, hidden, entries);
             if (d)
                 replaceRange(d.start, d.end1, text.slice(d.start, d.end2), hiddenIn(entries, d.start, d.end2));
+            if (ends && ends !== fileFormat)
+                change.ends = { before: change.ends ? change.ends.before : fileFormat, after: ends };
         }));
+        if (ends)
+            fileFormat = ends;
     }
 
     // Replaces the whole text with `text` as replaceText does, keeping the

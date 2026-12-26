@@ -671,8 +671,7 @@ ApplicationWindow {
         if (reloading !== null) {
             const t = editorView.textArea.latest.text, p = vim.cursor;
             const line = Txt.lineOf(t, p), column = Txt.column(t, p);
-            vim.replaceText(text, []);
-            vim.fileFormat = doc.lineEnds(path);
+            vim.replaceText(text, [], doc.lineEnds(path));
             const u = editorView.textArea.latest.text;
             vim.jumpTo(Txt.atColumn(u, Txt.lineToPos(u, line), column));
             markUnedited();
