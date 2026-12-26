@@ -1439,6 +1439,38 @@ mod running_on_windows {
         assert_eq!(ran.output, "a X\nb X");
     }
 
+    /// A command runs in the dir that's open, also in one cmd.exe can't be
+    /// in, which went to `C:\Windows`: `x.`, which isn't `x`, and a share
+    /// (`KOIL_TEST_SHARE`, a dir of one).
+    #[test]
+    fn test_odd_dirs() {
+        let temp = tempfile::tempdir().unwrap();
+        std::fs::create_dir(temp.path().join("x")).unwrap();
+        let odd = PathBuf::from(format!(r"\\?\{}\x.", temp.path().display()));
+        std::fs::create_dir(&odd).unwrap();
+        let share =
+            env::var_os("KOIL_TEST_SHARE").map(|share| tempfile::tempdir_in(share).unwrap());
+        let bash = shells().into_iter().find(|shell| shell.name == "Git Bash");
+        let mut commands = vec![
+            ("cmd", "dir /b & echo hé>made"),
+            ("powershell", "ls -Name; cmd /c 'echo hé>made'"),
+        ];
+        if let Some(bash) = &bash {
+            commands.push((&bash.path, "ls; echo hé > made"));
+        }
+        for dir in [Some(odd.as_path()), share.as_ref().map(|dir| dir.path())] {
+            let Some(dir) = dir else { continue };
+            std::fs::write(dir.join("fé"), "").unwrap();
+            for (shell, command) in &commands {
+                let ran = run(shell, command, dir, None);
+                assert_eq!(ran.output, "fé", "{shell} in {}", dir.display());
+                let made = std::fs::read_to_string(dir.join("made")).unwrap();
+                assert_eq!(made.trim(), "hé");
+                std::fs::remove_file(dir.join("made")).unwrap();
+            }
+        }
+    }
+
     #[test]
     fn test_in_utf8_console() {
         let system = PathBuf::from(env::var_os("SystemRoot").unwrap()).join("System32");

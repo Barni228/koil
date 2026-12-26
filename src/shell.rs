@@ -22,6 +22,9 @@ use std::time::{Duration, Instant};
 use serde::{Deserialize, Serialize};
 use unicode_width::UnicodeWidthChar;
 
+#[cfg(windows)]
+mod drive;
+
 use crate::{listing, stored};
 
 /// How much of a command's output (stdout and stderr together) is kept to
@@ -435,6 +438,10 @@ pub struct Running(Arc<Mutex<Option<Process>>>);
 struct Process {
     pid: u32,
     stopped: bool,
+    /// What it runs on, if it can't run in its dir (see `Drive`), until it's
+    /// done.
+    #[cfg(windows)]
+    drive: Option<drive::Drive>,
 }
 
 impl Running {
@@ -446,11 +453,8 @@ impl Running {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    fn start(&self, pid: u32) {
-        *self.lock() = Some(Process {
-            pid,
-            stopped: false,
-        });
+    fn start(&self, process: Process) {
+        *self.lock() = Some(process);
     }
 
     /// The command ended: whether `stop` ended it.
@@ -484,8 +488,11 @@ impl Running {
     /// Ctrl-C (as a shell has what `&` starts do) went on without it.
     pub fn hang_up(&self) {
         self.stop();
-        if let Some(process) = self.lock().as_ref() {
+        if let Some(process) = self.lock().as_mut() {
             signal(process.pid, Signal::HangUp);
+            // Koil may be gone before it's done.
+            #[cfg(windows)]
+            drop(process.drive.take());
         }
     }
 }
@@ -665,6 +672,8 @@ pub fn start(request: &Request, running: &Running) -> Result<(String, Started), 
     let size = request.size();
     let terminal =
         (request.terminal && !filter && !request.scratchpad && TERMINALS).then_some(size);
+    #[cfg(windows)]
+    let (cwd, drive) = drive::place(&cwd).map_err(cant)?;
     let mut command = command(&request.shell, &line, &cwd, request.environment, terminal);
     let (sender, output) = mpsc::sync_channel(16);
     let mut child;
@@ -691,7 +700,12 @@ pub fn start(request: &Request, running: &Running) -> Result<(String, Started), 
         drop(command);
         read(Some(reader), 0, sender);
     }
-    running.start(child.id());
+    running.start(Process {
+        pid: child.id(),
+        stopped: false,
+        #[cfg(windows)]
+        drive,
+    });
     if let (Some(input), Some(mut stdin)) = (request.input.clone(), child.stdin.take()) {
         // A command that ends without reading all of it makes this fail,
         // which doesn't matter.

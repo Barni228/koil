@@ -253,7 +253,16 @@
   took from `[Console]::InputEncoding`, so that's set too (see
   `powershell_script`). Tried with cmd's `dir` and `echo`, PowerShell's
   `Get-ChildItem`, a filter and `| findstr`, on names with accents,
-  Cyrillic and CJK.
+  Cyrillic and CJK. cmd.exe can't be in a share, nor in a `\\?\` path, as
+  a dir called `x.` has: it said so, went to `C:\Windows`, and ran the
+  shell, any shell, there. So in such a dir a command runs on a drive
+  letter of Koil's that stands for the share, or for the dir up to that
+  name (`shell/drive.rs`, `Drive`: the last free letter, as `subst` makes
+  one, which Explorer isn't told of), taken away once the command is done,
+  or its window closes: `:!cd` says `Z:\dir`. If no letter is free, the
+  command doesn't run. PowerShell and Git Bash could be in a share by
+  themselves, but not in `x.`, nor in a console in UTF-8. Tried in all
+  three, with git and Python.
 - **Terminal**: a command whose output is shown (not a filter's, nor
   `:_!`'s, whose output is text, nor on Windows or in the browser:
   `TERMINALS`) writes to a pseudo-terminal of Koil's (`open_terminal`,

@@ -64,7 +64,9 @@
   the shells installed (`shells`). Its
   tests (`src/shell/tests.rs`) run sh on Unix (and each shell there is,
   for names that are hard to quote), and cmd.exe and PowerShell on
-  Windows.
+  Windows. `src/shell/names.ps1` runs a PowerShell command that has names
+  with brackets, and `src/shell/drive.rs` (Windows only) is the drive
+  letter of a dir that commands can't run in (`Drive`).
 - `src/sizes.rs`: `Sizes`, which counts the sizes of dirs on its own
   threads and keeps them (see Kept sizes). Its tests
   (`src/sizes/tests.rs`) use a temp dir.
