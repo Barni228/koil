@@ -255,9 +255,11 @@
   `Get-ChildItem`, a filter and `| findstr`, on names with accents,
   Cyrillic and CJK. cmd.exe can't be in a share, nor in a `\\?\` path, as
   a dir called `x.` has: it said so, went to `C:\Windows`, and ran the
-  shell, any shell, there. So in such a dir a command runs on a drive
+  shell, any shell, there. And Windows starts no program in a dir whose
+  path is over 258 characters. So in such a dir a command runs on a drive
   letter of Koil's that stands for the share, or for the dir up to that
-  name (`shell/drive.rs`, `Drive`: the last free letter, as `subst` makes
+  name, or as much of a long path as leaves at most 100 characters
+  (`shell/drive.rs`, `Drive`: the last free letter, as `subst` makes
   one, which Explorer isn't told of), taken away once the command is done,
   or its window closes: `:!cd` says `Z:\dir`. If no letter is free, the
   command doesn't run. PowerShell and Git Bash could be in a share by

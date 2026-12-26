@@ -1441,13 +1441,17 @@ mod running_on_windows {
 
     /// A command runs in the dir that's open, also in one cmd.exe can't be
     /// in, which went to `C:\Windows`: `x.`, which isn't `x`, and a share
-    /// (`KOIL_TEST_SHARE`, a dir of one).
+    /// (`KOIL_TEST_SHARE`, a dir of one); and in one whose path is too long
+    /// for Windows to start a program in.
     #[test]
     fn test_odd_dirs() {
         let temp = tempfile::tempdir().unwrap();
         std::fs::create_dir(temp.path().join("x")).unwrap();
         let odd = PathBuf::from(format!(r"\\?\{}\x.", temp.path().display()));
         std::fs::create_dir(&odd).unwrap();
+        let deep = "deep".repeat(20);
+        let long = temp.path().join(&deep).join(&deep).join(&deep).join(&deep);
+        std::fs::create_dir_all(format!(r"\\?\{}", long.display())).unwrap();
         let share =
             env::var_os("KOIL_TEST_SHARE").map(|share| tempfile::tempdir_in(share).unwrap());
         let bash = shells().into_iter().find(|shell| shell.name == "Git Bash");
@@ -1458,8 +1462,9 @@ mod running_on_windows {
         if let Some(bash) = &bash {
             commands.push((&bash.path, "ls; echo hé > made"));
         }
-        for dir in [Some(odd.as_path()), share.as_ref().map(|dir| dir.path())] {
-            let Some(dir) = dir else { continue };
+        let mut dirs = vec![odd.as_path(), &long];
+        dirs.extend(share.as_ref().map(|dir| dir.path()));
+        for dir in dirs {
             std::fs::write(dir.join("fé"), "").unwrap();
             for (shell, command) in &commands {
                 let ran = run(shell, command, dir, None);

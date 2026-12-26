@@ -13,6 +13,14 @@ use windows_sys::Win32::Storage::FileSystem::{
 
 use crate::names;
 
+/// How long the path of a dir can be, in UTF-16 units, for Windows to start
+/// a program in it: one more, and it says "The directory name is invalid",
+/// also where long paths are on.
+const LONGEST_DIR: usize = 258;
+/// How much of one that's longer is left after the drive's letter, at most,
+/// so programs that take 260 have room for what's in it.
+const LONGEST_REST: usize = 100;
+
 /// A drive letter that stands for a dir, as `subst` makes one, until it's
 /// dropped. cmd.exe can't be in a share, nor in a `\\?\` path, as a dir
 /// called `x.` has: it says so and goes to `C:\Windows`, and the shell it
@@ -101,7 +109,8 @@ pub fn place(dir: &Path) -> io::Result<(PathBuf, Option<Drive>)> {
 /// What a drive stands for so a command can run in `dir`, as Windows itself
 /// has it, and where `dir` is on it; None if it can run in `dir`. It's no
 /// more than it must be, so `..` works: a share, or the dir up to a name
-/// that programs would read as another (`x.`).
+/// that programs would read as another (`x.`), or as much of its path as
+/// leaves it short (see `LONGEST_DIR`).
 fn stand_in(dir: &Path) -> Option<(OsString, PathBuf)> {
     let mut parts = dir.components();
     let Some(Component::Prefix(prefix)) = parts.next() else {
@@ -131,9 +140,20 @@ fn stand_in(dir: &Path) -> Option<(OsString, PathBuf)> {
         })
         .collect();
     let odd = |name: &&OsStr| name.to_str().is_some_and(|name| !names::can_be(name));
-    let kept = names.iter().rposition(odd).map_or(0, |last| last + 1);
-    if !share && kept == 0 {
+    let mut kept = names.iter().rposition(odd).map_or(0, |last| last + 1);
+    // How long the path of those after `kept` is, each with its `\`.
+    let length = |kept: usize| -> usize {
+        let long = |name: &&OsStr| 1 + name.encode_wide().count();
+        names[kept..].iter().map(long).sum()
+    };
+    let drive = "C:".len();
+    if !share && kept == 0 && drive + length(0) <= LONGEST_DIR {
         return None;
+    }
+    if drive + length(kept) > LONGEST_DIR {
+        while length(kept) > LONGEST_REST {
+            kept += 1;
+        }
     }
     for name in &names[..kept] {
         target.push(r"\");
@@ -171,6 +191,30 @@ mod tests {
             on(r"\\host\share\x \b"),
             some(r"\??\UNC\host\share\x ", "b")
         );
+    }
+
+    /// One too long to run in is short on the drive, and as much of it as
+    /// can be is there, for `..`.
+    #[test]
+    fn test_stand_in_long() {
+        let on = |dir: String| {
+            let (target, rest) = stand_in(Path::new(&dir))?;
+            Some((target.into_string().unwrap(), rest.display().to_string()))
+        };
+        let (a, b) = ("a".repeat(150), "b".repeat(60));
+        let fits = format!(r"C:\{a}\{}", "c".repeat(LONGEST_DIR - 154));
+        assert_eq!(on(fits.clone()), None);
+        assert!(on(format!("{fits}c")).is_some());
+        let long = format!(r"{a}\{b}\x\{b}\y");
+        let rest = format!(r"x\{b}\y");
+        let local = Some((format!(r"\??\C:\{a}\{b}"), rest.clone()));
+        assert_eq!(on(format!(r"C:\{long}")), local);
+        // verbatim, on a share, and one whose last name is long
+        assert_eq!(on(format!(r"\\?\C:\{long}")), local);
+        let share = Some((format!(r"\??\UNC\h\s\{a}\{b}"), rest));
+        assert_eq!(on(format!(r"\\h\s\{long}")), share);
+        let whole = Some((format!(r"\??\C:\{b}\{b}\{a}"), String::new()));
+        assert_eq!(on(format!(r"C:\{b}\{b}\{a}")), whole);
     }
 
     #[test]
