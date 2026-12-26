@@ -527,20 +527,28 @@ fn executable(_meta: &fs::Metadata) -> bool {
 /// attributes hide, as koil-core's walk (the `ignore` crate's) hides them.
 pub fn hidden(path: &Path) -> bool {
     let name = path.file_name().unwrap_or_default();
-    name.as_encoded_bytes().starts_with(b".") || hidden_attribute(path)
+    name.as_encoded_bytes().starts_with(b".")
+        || cfg!(windows) && fs::symlink_metadata(path).is_ok_and(|meta| hidden_attribute(&meta))
 }
 
-/// Whether Windows hides what's at `path` by its attributes (a link's
-/// own, as the walk reads them).
+/// As [`hidden`], of an entry of a dir that's being read, which on Windows
+/// has its attributes, so the disk isn't asked for each again.
+pub fn hidden_entry(entry: &fs::DirEntry) -> bool {
+    entry.file_name().as_encoded_bytes().starts_with(b".")
+        || cfg!(windows) && entry.metadata().is_ok_and(|meta| hidden_attribute(&meta))
+}
+
+/// Whether Windows hides an entry by its attributes (a link's own, as the
+/// walk reads them).
 #[cfg(windows)]
-fn hidden_attribute(path: &Path) -> bool {
+fn hidden_attribute(meta: &fs::Metadata) -> bool {
     use std::os::windows::fs::MetadataExt;
     use windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_HIDDEN;
-    fs::symlink_metadata(path).is_ok_and(|meta| meta.file_attributes() & FILE_ATTRIBUTE_HIDDEN != 0)
+    meta.file_attributes() & FILE_ATTRIBUTE_HIDDEN != 0
 }
 
 #[cfg(not(windows))]
-fn hidden_attribute(_path: &Path) -> bool {
+fn hidden_attribute(_meta: &fs::Metadata) -> bool {
     false
 }
 

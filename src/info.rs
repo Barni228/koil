@@ -11,7 +11,7 @@ use std::time::SystemTime;
 use serde::Serialize;
 
 use crate::cloud;
-use crate::listing::{describe, show_path, show_size, slashed, time_ago};
+use crate::listing::{describe, hidden_entry, show_path, show_size, slashed, time_ago};
 use crate::sizes::{DirSize, Measure};
 
 #[cfg(test)]
@@ -608,8 +608,8 @@ fn count(n: u64, one: &str, many: &str, kind: Kind) -> Text {
 }
 
 /// What the dir at `path` has: how many entries, of which kinds, and how
-/// many of them are hidden (their names start with `.`, which the listing
-/// hides unless `:set hidden` is on).
+/// many of them are hidden, which the listing leaves out unless `:set
+/// hidden` is on (see [`hidden_entry`]).
 fn contents(path: &Path) -> Text {
     let entries = match fs::read_dir(path) {
         Ok(entries) => entries,
@@ -619,7 +619,7 @@ fn contents(path: &Path) -> Text {
     };
     let [mut dirs, mut files, mut links, mut others, mut hidden] = [0; 5];
     for entry in entries.flatten() {
-        if entry.file_name().as_encoded_bytes().starts_with(b".") {
+        if hidden_entry(&entry) {
             hidden += 1;
         }
         match entry.file_type() {

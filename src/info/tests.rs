@@ -143,6 +143,19 @@ fn what_a_dir_has() {
             "4 entries: 1 dir, 2 files, 1 symlink (1 hidden)"
         );
     }
+    // Windows hides by an attribute too, as the listing does.
+    #[cfg(windows)]
+    {
+        let attrib = std::process::Command::new("attrib")
+            .arg("+h")
+            .arg(path.join("a"))
+            .status();
+        assert!(attrib.unwrap().success());
+        assert_eq!(
+            contents(path).plain(),
+            "3 entries: 1 dir, 2 files (2 hidden)"
+        );
+    }
     assert!(
         contents(&path.join("gone"))
             .plain()

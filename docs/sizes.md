@@ -22,8 +22,9 @@
   symlink's target as written, and where it resolves as the Real path,
   on a row of its own: `target → real` read as the link and its target,
   as `ls -l` has them; the real path if a dir it's in is a link), its size and size on disk (`koil_core::disk_size`),
-  what a dir has (by kind, and how many are hidden), its times (local, to
-  the second, and how long ago; none at 0, which a device's creation is),
+  what a dir has (by kind, and how many are hidden, as the listing hides
+  them, `hidden_entry`: on Windows by the attribute too), its times
+  (local, to the second, and how long ago; none at 0, which a device's creation is),
   and on Unix when its metadata changed (`ctime`), its permissions as `ls
   -l` has them and in octal, its owner and group (their names from the `uzers` crate), its hard
   links (not a dir's, which count its dirs), and on macOS its flags
