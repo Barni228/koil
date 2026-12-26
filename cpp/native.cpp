@@ -2218,7 +2218,12 @@ appsToOpen(const QString&)
 #endif
 
 #ifndef Q_OS_WIN
-// Windows' is in apps_win.cpp.
+// Windows' are in apps_win.cpp.
+void
+askBeforeSessionEnds()
+{
+}
+
 QString
 openWithApp(const QString&, const QString&)
 {

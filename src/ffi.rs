@@ -167,6 +167,11 @@ mod bridge {
         #[cxx_name = "keepPopupClicks"]
         fn keep_popup_clicks();
 
+        /// Has Windows wait with shutting down or signing out while there
+        /// are unsaved changes, and asks about them (see native.h).
+        #[cxx_name = "askBeforeSessionEnds"]
+        fn ask_before_session_ends();
+
         /// Opens another of Koil's windows, `url` (main.qml), beside
         /// `window`, one of them, showing `start` (see native.h).
         #[cxx_name = "openWindow"]

@@ -47,6 +47,13 @@ void useLineDeleteKey();
 // Qt 6.11 still passes on a press on a popup's padding.
 void keepPopupClicks();
 
+// On Windows, which asks each program before it shuts down or signs out,
+// and Qt tells no window: has it wait while a window of Koil's has unsaved
+// changes, or an apply runs, and ask about them, as quitting does
+// (main.qml's keepsSession and quitKoil). Nothing elsewhere: macOS closes
+// the windows, which ask.
+void askBeforeSessionEnds();
+
 // Opens another of Koil's windows, main.qml (at `url`), loaded by the
 // engine that loaded `window` (one of them), with `startWith` set to
 // `start` (what it shows, which mustn't be empty): as big as `window`, and

@@ -3,7 +3,8 @@
 // (appsToOpen and openWithApp in native.h), through the shell's
 // association handlers and ShellExecuteEx; and the preview pane's
 // thumbnails and icons, as Explorer shows them (makeThumbnail), and what
-// its Details say of a file (fileProperties). Windows only, which
+// its Details say of a file (fileProperties); and shutting down, which
+// waits for unsaved changes (askBeforeSessionEnds). Windows only, which
 // build.rs adds only there (native.cpp has what the others get): apart,
 // as windows.h's macros would clash with native.cpp's names.
 
@@ -18,7 +19,10 @@
 #include <QtCore/QSize>
 #include <QtCore/QThreadPool>
 #include <QtCore/QWaitCondition>
+#include <QtGui/QGuiApplication>
 #include <QtGui/QImage>
+#include <QtGui/QSessionManager>
+#include <QtGui/QWindow>
 
 #include <atomic>
 #include <cstdlib>
@@ -422,4 +426,41 @@ fileProperties(const QString& path)
     found[QStringLiteral("bitrate")] = number(PKEY_Audio_EncodingBitrate);
   }
   return QString::fromUtf8(QJsonDocument(found).toJson(QJsonDocument::Compact));
+}
+
+void
+askBeforeSessionEnds()
+{
+  // Directly, as Windows waits for the answer.
+  QObject::connect(
+    qApp,
+    &QGuiApplication::commitDataRequest,
+    qApp,
+    [](QSessionManager& session) {
+      QWindow* asks = nullptr;
+      const auto windows = QGuiApplication::topLevelWindows();
+      for (QWindow* window : windows) {
+        // Koil's main windows, not Settings and the like.
+        if (window->metaObject()->indexOfMethod("keepsSession()") < 0)
+          continue;
+        QVariant why;
+        QMetaObject::invokeMethod(window, "keepsSession", Q_RETURN_ARG(QVariant, why));
+        const std::wstring reason = why.toString().toStdWString();
+        const auto handle = reinterpret_cast<HWND>(window->winId());
+        // What it said the last time.
+        ShutdownBlockReasonDestroy(handle);
+        if (reason.empty())
+          continue;
+        // Which Windows shows next to Koil's name, as what it waits for.
+        ShutdownBlockReasonCreate(handle, reason.c_str());
+        if (!asks || window->isActive())
+          asks = window;
+      }
+      if (!asks)
+        return;
+      session.cancel();
+      // After the answer, or Windows would wait for the question's too.
+      QMetaObject::invokeMethod(asks, "quitKoil", Qt::QueuedConnection);
+    },
+    Qt::DirectConnection);
 }

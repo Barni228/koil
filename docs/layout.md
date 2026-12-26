@@ -207,7 +207,9 @@
   file with one (`appsToOpen`, `openWithApp`, see Keys), and the preview
   pane's thumbnails, icons (`makeThumbnail`) and details
   (`fileProperties`, see Preview), through the shell's
-  COM interfaces, which `build.rs` adds only on Windows.
+  COM interfaces, and what has Windows wait with shutting down
+  (`askBeforeSessionEnds`, see Quitting), which `build.rs` adds only on
+  Windows.
 - `qml/main.qml`: the window: settings, menus (`MacMenuBar.qml`, and
   `WindowMenuBar.qml` elsewhere, which run its functions), dialogs, the
   status line (`StatusLine.qml`), the path field and its option buttons,

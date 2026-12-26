@@ -4221,6 +4221,17 @@ ApplicationWindow {
         Qt.callLater(quitKoil);
     }
 
+    // Why Windows can't shut down (or sign out) yet, as its own screen then
+    // says, or "" if it can: what the disk is changed for, or unsaved
+    // changes, once autosave has saved what it can, as closing the window
+    // asks about (see onClosing). native.h's askBeforeSessionEnds asks it.
+    function keepsSession() {
+        if (koil.waiting && !koil.stoppable)
+            return "Still " + koil.waiting.toLowerCase();
+        autoSaveFile();
+        return unsavedChanges ? "Some changes aren't saved or applied yet" : "";
+    }
+
     // Whether Koil waits for something (an apply; see Koil.waiting), when
     // nothing can be asked about its changes, which the status line then
     // says is why it isn't `closing`: only macOS' menu bar does anything

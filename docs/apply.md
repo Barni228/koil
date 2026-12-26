@@ -438,4 +438,11 @@
   (`quitsAfter`), the first of the others goes on (`goOnQuitting`), and
   with none left to ask, Qt quits. The Dock's Quit and a logout don't go
   through `quitKoil`, so a window that refuses only stops them, and asks.
+  Windows closes no window when it shuts down or signs out: it asks each
+  program, and Qt, which only tells it (`commitDataRequest`), said yes at
+  once, so unsaved text was gone, and an apply cut off halfway. Now
+  native.h's `askBeforeSessionEnds` says no while a window has unsaved
+  changes, or Koil applies (`keepsSession`, whose reason is given to Windows
+  for its own screen, which can also shut down anyway), and `quitKoil` asks
+  about them.
   Not on the web, whose tab the browser closes.

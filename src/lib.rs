@@ -117,6 +117,7 @@ pub fn run() {
     ffi::use_nerd_font(&QByteArray::from(NERD_FONT));
     ffi::use_line_delete_key();
     ffi::keep_popup_clicks();
+    ffi::ask_before_session_ends();
     #[cfg(target_os = "emscripten")]
     ffi::use_web_page();
     // In a bundle, macOS draws the Dock's icon from the bundle's, as Finder
