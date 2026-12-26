@@ -169,6 +169,35 @@ fn test_expand_in_quotes() {
 }
 
 #[test]
+fn test_expand_powershell_names() {
+    let ps = |command, files: &[&str]| expanded(command, Kind::PowerShell, files).unwrap();
+    // a pattern's characters, escaped as its own Tab does (see names.ps1)
+    assert_eq!(ps("cat %", &["a[1].txt"]), "cat 'a`[1`].txt'");
+    assert_eq!(ps("cat \"%\"", &["a[1]"]), "cat \"a``[1``]\"");
+    assert!(has_pattern_escape("cat 'a`[1`]'") && has_pattern_escape("cat \"``[\""));
+    assert!(!has_pattern_escape("cat a[1] `a `` '`"));
+    // `~` is the home dir, in quotes too
+    let here = if cfg!(windows) { r".\~" } else { "./~" };
+    assert_eq!(ps("rm %", &["~"]), format!("rm {here}"));
+    assert_eq!(ps("rm %", &["~/a"]).replace('\\', "/"), "rm ./~/a");
+    assert_eq!(ps("rm %", &["~a"]), "rm ~a");
+    assert_eq!(typed("~", Kind::PowerShell, Quote::None), "./~");
+    // read back as they are, once Tab wrote them
+    for name in ["a[1].txt", "x`[", "~[`a]", "a b [1]/"] {
+        for (open, quote) in [
+            ("", Quote::None),
+            ("\"", Quote::Double),
+            ("'", Quote::Single),
+        ] {
+            let command = format!("ls {open}{}", typed(name, Kind::PowerShell, quote));
+            let (word, left, _) = word_before(&command, Kind::PowerShell);
+            let read: String = word.iter().map(|&(c, _, _)| c).collect();
+            assert_eq!((read.as_str(), left), (name, quote), "{command}");
+        }
+    }
+}
+
+#[test]
 fn test_msvc_quoted() {
     assert_eq!(msvc_quoted("ls"), r#""ls""#);
     assert_eq!(msvc_quoted(r#"echo "a b""#), r#""echo \"a b\"""#);
@@ -1315,6 +1344,99 @@ mod running_on_windows {
         // a filter's program gets its lines
         let ran = run("powershell", "findstr z", temp.path(), Some("zé\nb\n"));
         assert_eq!(ran.output, "zé");
+    }
+
+    /// PowerShell's commands take a path as a pattern, also in quotes, so a
+    /// name with brackets was another file's: `Remove-Item` on `a[1].txt`
+    /// deleted `a1.txt`. As `%`, and as Tab writes it, it's the file itself.
+    #[test]
+    fn test_powershell_brackets() {
+        let name = "a[1].txt";
+        let written = [
+            "%".to_string(),
+            "\"%\"".to_string(),
+            "'%'".to_string(),
+            typed(name, Kind::PowerShell, Quote::None),
+            format!("'{}'", typed(name, Kind::PowerShell, Quote::Single)),
+            format!("\"{}\"", typed(name, Kind::PowerShell, Quote::Double)),
+        ];
+        // What each prints, and what's left: `a[1].txt`, `a1.txt`, `b`.
+        let both = (Some("brackets"), Some("plain"));
+        let cases = [
+            ("Get-Content F", "brackets", both, None),
+            ("rm F", "", (None, both.1), None),
+            ("cat -Path F", "brackets", both, None),
+            (
+                "(Get-ChildItem F, a1.txt).Name",
+                "a[1].txt\na1.txt",
+                both,
+                None,
+            ),
+            ("(Select-String . F).Line", "brackets", both, None),
+            ("cmd /c type F", "brackets", both, None),
+            ("echo F", name, both, None),
+            ("Set-Content F new", "", (Some("new\r\n"), both.1), None),
+            ("'new' > F", "", (Some("new\r\n"), both.1), None),
+            ("cp F b", "", both, both.0),
+            ("ren F b", "", (None, both.1), both.0),
+            ("cp a1.txt F", "", (both.1, both.1), None),
+        ];
+        let temp = tempfile::tempdir().unwrap();
+        thread::scope(|scope| {
+            for (n, (command, output, left, b)) in cases.into_iter().enumerate() {
+                for (m, path) in written.iter().enumerate() {
+                    // each way for one, one way for the others
+                    if n % written.len() != m && n > 1 && m > 0 {
+                        continue;
+                    }
+                    let dir = temp.path().join(format!("{n}-{m}"));
+                    scope.spawn(move || {
+                        std::fs::create_dir(&dir).unwrap();
+                        std::fs::write(dir.join(name), "brackets").unwrap();
+                        std::fs::write(dir.join("a1.txt"), "plain").unwrap();
+                        let command = command.replace('F', path);
+                        let request = Request {
+                            shell: "powershell".into(),
+                            command: command.clone(),
+                            cwd: dir.clone(),
+                            file: Paths {
+                                paths: vec![dir.join(name)],
+                                ..Paths::default()
+                            },
+                            ..Request::default()
+                        };
+                        let running = Running::default();
+                        let (_, started) = start(&request, &running).unwrap();
+                        let ran = started.finish(&running, |_| {});
+                        assert_eq!(
+                            (ran.output.as_str(), ran.code),
+                            (output, Some(0)),
+                            "{command}"
+                        );
+                        let text = |name| {
+                            let bytes = std::fs::read(dir.join(name)).ok()?;
+                            Some(stored::decode_lossy(bytes))
+                        };
+                        assert_eq!(
+                            (text(name), text("a1.txt")),
+                            (left.0.map(String::from), left.1.map(String::from)),
+                            "{command}"
+                        );
+                        assert_eq!(text("b").as_deref(), b, "{command}");
+                    });
+                }
+            }
+        });
+        // One that failed is said to have.
+        std::fs::write(temp.path().join("x[1]"), "X").unwrap();
+        let ran = run("powershell", "gc 'x`[1`]'; gi nope", temp.path(), None);
+        assert_eq!((&ran.output[..2], ran.code), ("X\n", Some(1)));
+        let ran = run("powershell", "gc \"$pwd\\x``[1``]\"", temp.path(), None);
+        assert_eq!(ran.output, "X");
+        // A filter's lines still come.
+        let command = "$input | ForEach-Object { \"$_ $((gc 'x`[1`]'))\" }";
+        let ran = run("powershell", command, temp.path(), Some("a\nb\n"));
+        assert_eq!(ran.output, "a X\nb X");
     }
 
     #[test]

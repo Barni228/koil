@@ -43,8 +43,22 @@
   zip's): quoted as sh's, one with `\'` in it ended its quotes in fish,
   which has a `\` escape them, and the rest of it ran as a command. csh
   reads an `!` and a line break in quotes too, and PowerShell takes a curly
-  quote for a straight one, as in `John’s notes.txt` (as its docs say: not
-  tried there). `test_shells` tries hard names in each shell there is.
+  quote for a straight one, as in `John’s notes.txt`. `test_shells` tries
+  hard names in each Unix shell there is.
+  PowerShell's own commands also take a path as a pattern, quoted or not:
+  `Remove-Item 'a[1].txt'` deleted `a1.txt`, beside it. So a name with
+  brackets is written as PowerShell's own Tab does (``'a`[1`].txt'``,
+  `in_quote`). That alone isn't the file for all of them (`Set-Content`
+  still wrote to `a1.txt`, and in 5.1 `Rename-Item` found none), nor for a
+  program. So a line with such a name is run by `src/shell/names.ps1`
+  (`powershell_script`), which has PowerShell parse it and say which
+  parameter each name is given to (`StaticParameterBinder`): a `-Path` it
+  makes a `-LiteralPath`, and anything else (`-Destination`, a program's)
+  the name as it is. A name it can't tell of (`> 'a'`, `$x = 'a'`) stays a
+  pattern of only itself. Any other line runs as written. A file called
+  `~`, which is the home dir in quotes too, is `./~` (`is_home`). Tried in
+  5.1 and 7 with 26 names in 10 commands, each beside the files a pattern
+  of it would be; one called ``` `` ``` isn't found.
   Tab completes to a name as it's on disk, not as the listing and the path
   field show some (`listing::complete_for_shell`; a screenshot's no-break
   space, a line break), with a space at its end in quotes, as the command

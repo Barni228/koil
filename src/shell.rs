@@ -2127,6 +2127,9 @@ fn command(
             command.args(POWERSHELL_FLAGS).arg(powershell_script(line));
         }
     }
+    if Kind::of(shell) == Kind::PowerShell && has_pattern_escape(line) {
+        command.env(POWERSHELL_LINE, line);
+    }
     command.current_dir(cwd);
     if let Some((columns, rows)) = terminal {
         command.envs(terminal_environment(columns, rows));
@@ -2158,6 +2161,10 @@ fn command(
     command
 }
 
+/// The variable PowerShell is given a command line in that has names with
+/// brackets in it (see `powershell_script`).
+const POWERSHELL_LINE: &str = "KOIL_POWERSHELL_LINE";
+
 /// What PowerShell is started with, before its command (see
 /// `powershell_script`).
 const POWERSHELL_FLAGS: [&str; 4] = ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command"];
@@ -2169,11 +2176,36 @@ const POWERSHELL_FLAGS: [&str; 4] = ["-NoLogo", "-NoProfile", "-NonInteractive",
 /// `in_utf8_console`), where Windows PowerShell's is ASCII, `?` for the
 /// rest. Its BOM, which Windows PowerShell writes before it, comes from
 /// the console's input encoding (the code page's), so that's one without.
+///
+/// A name with brackets is a pattern to PowerShell's commands (see
+/// `is_pattern`), and escaped (`'a`[1`].txt'`), as `in_quote` writes it,
+/// it's the file's name for most of them, but not all (`Set-Content`
+/// writes to `a1.txt` then too), nor for programs. So a line with one is in
+/// `POWERSHELL_LINE`, for names.ps1 to run: it has PowerShell say what each
+/// is given to, and writes it as `-LiteralPath`, or as it is.
 fn powershell_script(line: &str) -> String {
+    let run = match has_pattern_escape(line) {
+        true => include_str!("shell/names.ps1"),
+        false => line,
+    };
     format!(
         "$ProgressPreference = 'SilentlyContinue'\n\
-         $OutputEncoding = [Console]::InputEncoding = [Text.UTF8Encoding]::new()\n{line}"
+         $OutputEncoding = [Console]::InputEncoding = [Text.UTF8Encoding]::new()\n{run}"
     )
+}
+
+/// Whether `c` is one of a pattern's characters to PowerShell's commands,
+/// which take a path as a pattern, also in quotes: `Remove-Item 'a[1].txt'`
+/// deletes `a1.txt`.
+fn is_pattern(c: char) -> bool {
+    "[]*?".contains(c)
+}
+
+/// Whether PowerShell's `line` has a pattern's character escaped.
+fn has_pattern_escape(line: &str) -> bool {
+    line.split('`')
+        .skip(1)
+        .any(|rest| rest.starts_with(is_pattern))
 }
 
 /// What `shell`'s command line has after the program on Windows, to run
@@ -2393,6 +2425,8 @@ fn escapes(c: char, next: Option<char>, kind: Kind, quote: Quote) -> bool {
         (Kind::Fish, Quote::Single) => c == '\\' && next.is_some_and(|n| r"\'".contains(n)),
         (Kind::Cmd, Quote::None) => c == '^',
         (Kind::PowerShell, Quote::None | Quote::Double) => c == '`',
+        // As `in_quote` writes a name's, not PowerShell's.
+        (Kind::PowerShell, Quote::Single) => c == '`' && next.is_some_and(is_pattern),
         _ => false,
     }
 }
@@ -2435,6 +2469,16 @@ fn word_before(command: &str, kind: Kind) -> (Vec<Typed>, Quote, bool) {
     while i < chars.len() {
         let c = chars[i];
         let next = chars.get(i + 1).copied();
+        // A pattern's character of a name, in double quotes (see `in_quote`).
+        let pattern = chars.get(i + 2).copied().filter(|&c| is_pattern(c));
+        if (kind, quote, c, next) == (Kind::PowerShell, Quote::Double, '`', Some('`'))
+            && let Some(pattern) = pattern
+        {
+            word.push((pattern, at, quote));
+            at += 3;
+            i += 3;
+            continue;
+        }
         if c == '\\' && (next == Some('%') || is_cfile(&chars[i + 1..]))
             || escapes(c, next, kind, quote)
         {
@@ -2486,6 +2530,9 @@ fn typed_start(name: &str, kind: Kind, quote: Quote, whole: bool) -> String {
     if name == "~/" {
         return name.to_string();
     }
+    if is_home(name, kind) {
+        return format!("./{name}");
+    }
     let mut typed = String::new();
     let mut quote = quote;
     if kind == Kind::Cmd && quote == Quote::None && !name.chars().all(plain) {
@@ -2516,6 +2563,12 @@ fn typed_start(name: &str, kind: Kind, quote: Quote, whole: bool) -> String {
     typed
 }
 
+/// Whether `kind`'s shell takes the relative path `path` for the home dir,
+/// or one in it, also in quotes: PowerShell does a file called `~`.
+fn is_home(path: &str, kind: Kind) -> bool {
+    kind == Kind::PowerShell && (path == "~" || path.starts_with("~/"))
+}
+
 /// Whether `c` is nothing special in `kind`'s command line, so a word of
 /// only such needs no quotes.
 fn is_plain(c: char, kind: Kind) -> bool {
@@ -2539,6 +2592,10 @@ fn in_quote(c: char, kind: Kind, quote: Quote) -> String {
         (Kind::Sh | Kind::Csh, Quote::Single) if c == '\'' => return r"'\''".to_string(),
         (Kind::Fish, Quote::Double) => r#"\"$"#.contains(c),
         (Kind::Fish, Quote::Single) => r"\'".contains(c),
+        // A pattern's character, escaped for the pattern, which names.ps1
+        // then takes for the name's.
+        (Kind::PowerShell, Quote::Double) if is_pattern(c) => return format!("``{c}"),
+        (Kind::PowerShell, Quote::Single) if is_pattern(c) => true,
         (Kind::PowerShell, Quote::Double) => "`$".contains(c) || kind.quote_of(c) == '"',
         // Twice.
         (Kind::PowerShell, Quote::Single) if kind.quote_of(c) == '\'' => return format!("{c}{c}"),
@@ -2737,7 +2794,7 @@ pub fn quoted(word: &str, kind: Kind) -> String {
 /// else as it is, with vim's `modifiers` (see `modified`), and with `/`
 /// between its parts, but for cmd.exe and PowerShell on Windows, `\`. A
 /// relative path that starts with `-` starts with `./`, so it isn't read
-/// as an option.
+/// as an option, as does one that would be the home dir (see `is_home`).
 fn word(file: &Path, cwd: &Path, kind: Kind, modifiers: &[char]) -> String {
     let slashes = |path: &Path| match cfg!(windows) {
         true => path.to_string_lossy().replace('\\', "/"),
@@ -2752,7 +2809,7 @@ fn word(file: &Path, cwd: &Path, kind: Kind, modifiers: &[char]) -> String {
     for &modifier in modifiers {
         word = modified(&word, &full, modifier);
     }
-    if word.starts_with('-') {
+    if word.starts_with('-') || is_home(&word, kind) {
         word = format!("./{word}");
     }
     // A URL (`<cfile>` on one) keeps its `/`s.
