@@ -630,7 +630,7 @@ Window {
     onSceneGraphInvalidated: theme.redrawShapes()
 
     title: qsTr("Shortcuts")
-    flags: Qt.Dialog
+    flags: theme.dialogFlags
     color: theme.window
     // Its size follows the zoom, so it isn't resizable; the list scrolls.
     readonly property int fitWidth: Math.ceil(480 * zoom)

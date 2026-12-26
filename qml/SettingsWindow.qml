@@ -330,7 +330,7 @@ Window {
     onSceneGraphInvalidated: theme.redrawShapes()
 
     title: qsTr("Settings")
-    flags: Qt.Dialog
+    flags: theme.dialogFlags
     color: theme.window
     // Its size follows the zoom, so it isn't resizable.
     readonly property int fitWidth: Math.ceil(content.implicitWidth + 2 * content.x)

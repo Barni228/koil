@@ -76,6 +76,9 @@
   copied app-locally, so no VC++ Redistributable is needed.
   `package-windows.ps1` loads the VS dev shell itself; `ilammy/msvc-dev-cmd`
   was removed because it's stuck on Node 20.
+  Settings and the shortcuts' window say that they have a window menu
+  (`theme.dialogFlags`): a `Qt.Dialog` whose flags don't gets Windows' own
+  icon in its title bar, not Koil's.
   While a `Popup.Window` is open (a `DropList`), Qt has the window it's in
   grab the mouse, so Windows sends that window the clicks, and Qt hands
   each to the popup first, then to the window if the popup didn't take

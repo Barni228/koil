@@ -9,6 +9,12 @@ QtObject {
     // The editor's palette and font.
     required property Palette palette
     required property font font
+    // What Settings and the shortcuts' window are. On Windows, one whose
+    // flags don't say it has a window menu gets Windows' own icon in its
+    // title bar rather than Koil's, though it has the menu.
+    readonly property int dialogFlags: Qt.platform.os === "windows"
+        ? Qt.Dialog | Qt.WindowTitleHint | Qt.WindowSystemMenuHint | Qt.WindowCloseButtonHint : Qt.Dialog
+
     // How much bigger than by default the text is. Every text in the app
     // follows the zoom (Cmd+ and Cmd-), not just the editor's, so new UI
     // must scale its sizes by it too.

@@ -317,6 +317,13 @@ TestCase {
         compare(win.skipsNote(), "");
     }
 
+    // On Windows, its title bar has Koil's icon only with this flag. As the
+    // shortcuts' window, by the same flags.
+    function test_windowMenu() {
+        compare((win.flags & Qt.WindowSystemMenuHint) !== 0, Qt.platform.os === "windows");
+        compare(win.flags & Qt.WindowType_Mask, Qt.Dialog);
+    }
+
     // Closed with the question open, the window opens without it.
     function test_closedWhileAsked() {
         saved.wrap = true;
