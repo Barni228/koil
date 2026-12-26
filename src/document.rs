@@ -1227,10 +1227,15 @@ mod tests {
         );
     }
 
-    /// Windows takes `x.` for `x`.
+    /// Each says what's wrong: Windows itself says that a folder denies
+    /// access, and takes `x.` for `x`.
     #[test]
     fn test_read_no_file() {
         let temp = tempfile::tempdir().unwrap();
+        let dir = temp.path().join("dir");
+        std::fs::create_dir(&dir).unwrap();
+        let why = "Can't open `dir`: it's a folder, not a file";
+        assert_eq!(read(dir.to_str().unwrap()), Err(why.to_string()));
         std::fs::write(temp.path().join("x"), "x's").unwrap();
         let other = temp.path().join("x.");
         assert!(read(other.to_str().unwrap()).is_err());

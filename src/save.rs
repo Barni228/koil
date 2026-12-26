@@ -10,7 +10,7 @@ use std::path::PathBuf;
 #[cfg(any(target_os = "macos", windows))]
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use crate::names;
+use crate::{names, stored};
 
 #[cfg(test)]
 mod tests;
@@ -25,6 +25,9 @@ pub fn write(path: &Path, bytes: &[u8]) -> io::Result<()> {
         return Err(io::Error::other(names::NO_NAME));
     }
     let path = &*names::exact(path);
+    if path.is_dir() {
+        return Err(io::Error::other(stored::FOLDER));
+    }
     #[cfg(unix)]
     {
         use std::os::unix::fs::FileTypeExt;

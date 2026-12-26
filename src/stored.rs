@@ -12,6 +12,10 @@ use crate::names;
 #[cfg(test)]
 mod tests;
 
+/// Why a folder can't be opened or saved as a file: Windows only says that
+/// it denies access.
+pub const FOLDER: &str = "it's a folder, not a file";
+
 /// The characters Qt's text can't have, as it makes a line break of each,
 /// and what stands for them in the editor: noncharacters, which no text has
 /// (they're for programs' own use), as private use characters are the icons.
@@ -131,7 +135,10 @@ impl Encoding {
 pub fn open(path: &Path) -> io::Result<File> {
     let path = names::exact(path);
     let kind = fs::metadata(&path)?.file_type();
-    match kind.is_file() || kind.is_dir() {
+    if kind.is_dir() {
+        return Err(io::Error::other(FOLDER));
+    }
+    match kind.is_file() {
         true => File::open(path),
         false => Err(io::Error::other("it's a pipe or a device, not a file")),
     }

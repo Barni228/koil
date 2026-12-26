@@ -32,7 +32,8 @@ fn test_write() {
     write(&long, b"new").unwrap();
     assert_eq!("new", fs::read_to_string(&long).unwrap());
     // a dir can't be
-    assert!(write(temp.path(), b"new").is_err());
+    let error = write(temp.path(), b"new").unwrap_err();
+    assert_eq!("it's a folder, not a file", error.to_string());
 }
 
 /// A write that fails leaves the file as it was, and nothing else.
