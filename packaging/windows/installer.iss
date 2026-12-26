@@ -51,8 +51,10 @@ Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs 
 ; Makefile, LICENSE or an empty file), which Windows looks up under the
 ; key ".". A dotfile's name (.gitignore) is its extension here. No
 ; extension's default is set, so Koil is never the default app. HKA is the
-; current user's keys, or the machine's in an all-users install. A `\` ends
-; a line that goes on.
+; current user's keys, or the machine's in an all-users install. Uninstalling
+; takes away an extension's keys if nothing else is in them (the one inside
+; first: it goes through the entries from the last). A `\` ends a line that
+; goes on.
 #dim Exts[378] { \
   ".", ".txt", ".text", ".md", ".markdown", ".mdown", ".mkd", ".mdx", \
   ".rst", ".adoc", ".asciidoc", ".org", ".tex", ".ltx", ".sty", ".cls", \
@@ -106,7 +108,8 @@ Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs 
 }
 #define I
 #sub ExtEntries
-Root: HKA; Subkey: "Software\Classes\{#Exts[I]}\OpenWithProgids"; ValueType: string; ValueName: "Koil.Text"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\{#Exts[I]}"; ValueType: none; Flags: uninsdeletekeyifempty
+Root: HKA; Subkey: "Software\Classes\{#Exts[I]}\OpenWithProgids"; ValueType: string; ValueName: "Koil.Text"; ValueData: ""; Flags: uninsdeletevalue uninsdeletekeyifempty
 Root: HKA; Subkey: "Software\Classes\Applications\{#AppExe}\SupportedTypes"; ValueType: string; ValueName: "{#Exts[I]}"; ValueData: ""
 #endsub
 

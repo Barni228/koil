@@ -317,7 +317,9 @@
   it only for them). Its first is `.`, the key Windows looks up for a file
   with no extension (tried on Windows 11, installed: the apps the shell
   binds a `README` to for its Open With menu, `BHID_EnumAssocHandlers`,
-  were Koil alone, from `.`'s `OpenWithProgids`); a dotfile's name
+  were Koil alone, from `.`'s `OpenWithProgids`); uninstalling takes away
+  the keys that leaves empty (some 480), but none another app has
+  something in; a dotfile's name
   (`.gitignore`) is its extension there. Both give it the path on the
   command line, without taking any extension.
 - **New windows**: File > New Window (Cmd+N on macOS; Ctrl+Shift+N
