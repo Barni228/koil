@@ -187,7 +187,12 @@
   check it 100 ms later: `Document.fileChange` compares its size and the
   time it was modified with what Koil last read or wrote (`Known`, with
   its `Stamp`), so Koil's own saves aren't changes, until the user is told
-  (`changeTold`), so each change is told once. A file
+  (`changeTold`), so each change is told once. FAT32 and exFAT, which USB
+  sticks have, keep the time in steps of 2 s, so what something else wrote
+  in the same step, as long as what was there, wasn't seen, and the next
+  save wrote over it unasked: with a time of the last few seconds that's a
+  whole one, Koil also keeps a hash of what it read or wrote (`Seen`), and
+  each check reads the file again. A file
   without unsaved changes is read again as `:e` reads it (`reloadFile`:
   one change `u` takes back, after which it's modified, as its text
   isn't the disk's), and the status line says it changed on disk; with

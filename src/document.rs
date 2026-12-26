@@ -1,7 +1,8 @@
+use std::hash::{DefaultHasher, Hasher};
 use std::io::{self, Read};
 use std::path::{Component, Path, PathBuf};
 use std::pin::Pin;
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 
 use cxx_qt::casting::{Downcast, Upcast};
 use cxx_qt::{CxxQtThread, CxxQtType, Threading};
@@ -407,18 +408,18 @@ impl DocumentRust {
 /// changed it on disk since.
 #[derive(Debug, Default)]
 struct Known {
-    /// Which it is, and how it was then (None if it wasn't there), or how it
-    /// was when the user chose to keep their text over it. None before any.
-    file: Option<(PathBuf, Option<Stamp>)>,
+    /// Which it is, and how it was then, or how it was when the user chose
+    /// to keep their text over it. None before any.
+    file: Option<(PathBuf, Seen)>,
     /// How it was when the user was told that it changed, if they were (see
     /// [`Known::tell`]).
     told: Option<Option<Stamp>>,
 }
 
 impl Known {
-    /// Koil read or wrote the file `path`, which is as `stamp` says.
-    fn set(&mut self, path: PathBuf, stamp: Option<Stamp>) {
-        self.file = Some((path, stamp));
+    /// Koil read or wrote the file `path`, which was as `seen` says.
+    fn set(&mut self, path: PathBuf, seen: Seen) {
+        self.file = Some((path, seen));
         self.told = None;
     }
 
@@ -427,7 +428,7 @@ impl Known {
     fn changed(&self, path: &Path) -> Option<Option<Stamp>> {
         let (file, was) = self.file.as_ref()?;
         let now = (file == path).then(|| Stamp::of(path))?;
-        (now != *was).then_some(now)
+        (now != was.stamp || was.rewritten(path)).then_some(now)
     }
 
     /// [`Known::changed`], if the user wasn't told of that yet.
@@ -439,7 +440,7 @@ impl Known {
     /// keep their text over what's there now.
     fn tell(&mut self, path: &Path, kept: bool) {
         match self.changed(path) {
-            Some(now) if kept => self.set(path.to_path_buf(), now),
+            Some(_) if kept => self.set(path.to_path_buf(), Seen::of(path)),
             Some(now) => self.told = Some(now),
             None => {}
         }
@@ -458,8 +459,10 @@ impl Known {
         // One that fails may have written what was there back (see save.rs),
         // which is no change of another's.
         let same = self.file.as_ref().is_some_and(|(file, _)| file == path) && changed.is_none();
-        if saved.is_ok() || same {
-            self.set(path.to_path_buf(), Stamp::of(path));
+        if saved.is_ok() {
+            self.set(path.to_path_buf(), Seen::new(Stamp::of(path), bytes));
+        } else if same {
+            self.set(path.to_path_buf(), Seen::of(path));
         }
         saved.map(|()| true)
     }
@@ -485,6 +488,73 @@ impl Stamp {
             modified: metadata.modified().ok(),
         })
     }
+
+    /// Whether what's written to the file from now on could leave it with
+    /// this stamp too, if it's as long: some disks keep the time in steps
+    /// (2 s on FAT32 and exFAT, as USB sticks have, 1 s on others), and it
+    /// was modified in the last one. A finer time is never a whole second,
+    /// but by chance.
+    fn may_stay(&self) -> bool {
+        const STEP: Duration = Duration::from_secs(3);
+        self.modified.is_some_and(|time| {
+            let whole = (time.duration_since(SystemTime::UNIX_EPOCH))
+                .is_ok_and(|since| since.subsec_nanos() == 0);
+            // One that's still to come was rounded up.
+            whole && time.elapsed().map_or(true, |age| age < STEP)
+        })
+    }
+}
+
+/// How a file was when Koil read or wrote it.
+#[derive(Debug, Default)]
+struct Seen {
+    /// None if it wasn't there.
+    stamp: Option<Stamp>,
+    /// A hash of what it had, only if its stamp may not tell of a change
+    /// (see [`Stamp::may_stay`]): each check then reads it again.
+    hash: Option<u64>,
+}
+
+impl Seen {
+    /// One with `stamp`, from before it was read or after it was written,
+    /// that had `bytes`.
+    fn new(stamp: Option<Stamp>, bytes: &[u8]) -> Seen {
+        let may_stay = stamp.as_ref().is_some_and(Stamp::may_stay);
+        Seen {
+            stamp,
+            hash: may_stay.then(|| hash(bytes)),
+        }
+    }
+
+    /// The file `path` as it is now, read only if it has to be.
+    fn of(path: &Path) -> Seen {
+        let stamp = Stamp::of(path);
+        let may_stay = stamp.as_ref().is_some_and(Stamp::may_stay);
+        let bytes = may_stay.then(|| all_of(path).ok()).flatten();
+        Seen {
+            stamp,
+            hash: bytes.map(|bytes| hash(&bytes)),
+        }
+    }
+
+    /// Whether the file `path`, whose stamp is the same, has something else.
+    fn rewritten(&self, path: &Path) -> bool {
+        self.hash
+            .is_some_and(|was| all_of(path).is_ok_and(|bytes| hash(&bytes) != was))
+    }
+}
+
+/// What the file `path` has.
+fn all_of(path: &Path) -> io::Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    stored::open(path)?.read_to_end(&mut bytes)?;
+    Ok(bytes)
+}
+
+fn hash(bytes: &[u8]) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    hasher.write(bytes);
+    hasher.finish()
 }
 
 /// Watches a file for changes on disk, through the dir it's in, as an app
@@ -534,11 +604,11 @@ impl qobject::Document {
         let file = PathBuf::from(path.to_string());
         // Before it's read: a change after it is one.
         let stamp = Stamp::of(&file);
-        match read(&path.to_string()) {
-            Ok((text, stored)) => {
+        match read_from(&path.to_string(), stamp) {
+            Ok((text, stored, seen)) => {
                 let mut rust = self.as_mut().rust_mut();
                 rust.stored = stored;
-                rust.known.set(file, stamp);
+                rust.known.set(file, seen);
                 // Not kept while QML shows it: a long file's is a gigabyte.
                 let shown = whole(&text);
                 drop(text);
@@ -567,7 +637,9 @@ impl qobject::Document {
                 let mut rust = self.as_mut().rust_mut();
                 // Save As writes a file's text as it was stored.
                 rust.stored = stored;
-                rust.known.set(file, stamp);
+                // Koil never writes over a zip, so its stamp will do.
+                let seen = Seen { stamp, hash: None };
+                rust.known.set(file, seen);
                 to_json(&view)
             }
             Err(error) => to_json(&json!({ "error": error })),
@@ -808,12 +880,13 @@ impl qobject::Document {
         }
         // Not through `write`: the file `known` is may be kept under the
         // scratchpad, to go back to.
-        let written = rust.scratchpad_file().and_then(|path| {
-            std::fs::write(&path, stored::encode(&text, Stored::default())).map(|()| path)
-        });
+        let bytes = stored::encode(&text, Stored::default());
+        let written =
+            (rust.scratchpad_file()).and_then(|path| std::fs::write(&path, &bytes).map(|()| path));
         match written {
             Ok(path) => {
-                rust.scratch_known.set(path.clone(), Stamp::of(&path));
+                let seen = Seen::new(Stamp::of(&path), &bytes);
+                rust.scratch_known.set(path.clone(), seen);
                 path_string(&path)
             }
             Err(err) => {
@@ -1024,6 +1097,11 @@ const BIGGEST: u64 = i32::MAX as u64;
 /// The text of the file `path` and how it's stored, or why it can't be
 /// read.
 fn read(path: &str) -> Result<(String, Stored), String> {
+    read_from(path, None).map(|(text, stored, _)| (text, stored))
+}
+
+/// As [`read`], and how the file was, which `stamp` says, from before.
+fn read_from(path: &str, stamp: Option<Stamp>) -> Result<(String, Stored, Seen), String> {
     let read = || {
         let mut file = stored::open(Path::new(path))?;
         let size = file.metadata()?.len();
@@ -1039,7 +1117,10 @@ fn read(path: &str) -> Result<(String, Stored), String> {
         Ok(bytes)
     };
     let bytes = read().map_err(|err| cannot("open", path, &err))?;
-    stored::decode(bytes).map_err(|why| cannot("open", path, &io::Error::other(why)))
+    let seen = Seen::new(stamp, &bytes);
+    stored::decode(bytes)
+        .map(|(text, stored)| (text, stored, seen))
+        .map_err(|why| cannot("open", path, &io::Error::other(why)))
 }
 
 /// `text` as a QString, all of it: Qt takes a BOM at its start for how it's
@@ -1204,12 +1285,12 @@ mod tests {
             stored: wide,
             ..Default::default()
         };
-        rust.known.set(path.clone(), Stamp::of(&path));
+        rust.known.set(path.clone(), Seen::of(&path));
         rust.keep(path.clone());
         // Another is opened over it.
         std::fs::write(&over, "over").unwrap();
         rust.stored = Stored::default();
-        rust.known.set(over.clone(), Stamp::of(&over));
+        rust.known.set(over.clone(), Seen::of(&over));
         assert_eq!(*rust.of(&over).0, Stored::default());
         assert_eq!(*rust.of(&path).0, wide);
         // Each has line ends of its own to set.
@@ -1241,7 +1322,7 @@ mod tests {
         let mut known = Known::default();
         // Not read yet, it's none of its business.
         assert!(!changed(&known) && known.news(&path).is_none());
-        known.set(path.clone(), Stamp::of(&path));
+        known.set(path.clone(), Seen::of(&path));
         assert!(!changed(&known));
         assert!(known.save(&path, b"mine", false).unwrap());
         // Its own saves aren't changes.
@@ -1299,6 +1380,45 @@ mod tests {
         std::fs::write(&other, "there").unwrap();
         assert!(known.save(&other, b"mine", false).unwrap());
         assert!(known.news(&path).is_none());
+    }
+
+    /// A disk can keep the time in steps (FAT32's and exFAT's are 2 s), so
+    /// what's written soon after can leave a file with the size and the time
+    /// it had.
+    #[test]
+    fn test_changed_within_a_step_of_the_time() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("a");
+        let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH);
+        let step = SystemTime::UNIX_EPOCH + Duration::from_secs(now.unwrap().as_secs() / 2 * 2);
+        let write = |text: &str| {
+            std::fs::write(&path, text).unwrap();
+            let file = std::fs::File::options().write(true).open(&path).unwrap();
+            file.set_modified(step).unwrap();
+        };
+        write("read");
+        let mut known = Known::default();
+        known.set(path.clone(), Seen::of(&path));
+        assert!(known.changed(&path).is_none() && known.news(&path).is_none());
+        write("them");
+        assert!(known.news(&path).is_some());
+        assert!(!known.save(&path, b"mine", false).unwrap());
+        // Told once, but a save still asks, until theirs is given up.
+        known.tell(&path, false);
+        assert!(known.news(&path).is_none());
+        assert!(!known.save(&path, b"mine", false).unwrap());
+        known.tell(&path, true);
+        assert!(known.changed(&path).is_none());
+        assert!(known.save(&path, b"mine", false).unwrap());
+        // Koil's own save, then theirs.
+        write("mine");
+        known.set(path.clone(), Seen::of(&path));
+        write("them");
+        assert!(!known.save(&path, b"mine", false).unwrap());
+        // Long ago, the time tells.
+        let file = std::fs::File::options().write(true).open(&path).unwrap();
+        file.set_modified(step - Duration::from_secs(60)).unwrap();
+        assert!(Seen::of(&path).hash.is_none());
     }
 
     #[test]
