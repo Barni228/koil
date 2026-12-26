@@ -2,6 +2,7 @@
 //! starts with, stdin's text, and `-p`'s output.
 
 use std::io::{self, IsTerminal, Read, Stdin, Write};
+use std::path::PathBuf;
 use std::sync::Mutex;
 
 use serde::{Deserialize, Serialize};
@@ -31,6 +32,14 @@ pub struct Start {
     pub existing: bool,
 }
 
+/// The dir Koil is in while it runs: none that it would be in the way of.
+pub fn away() -> PathBuf {
+    match cfg!(windows) {
+        true => std::env::home_dir().unwrap_or_else(std::env::temp_dir),
+        false => "/".into(),
+    }
+}
+
 impl Args {
     /// What the window shows (see `Start`).
     pub fn start(&self) -> Start {
@@ -55,6 +64,16 @@ impl Args {
             wait: self.wait || self.print,
             existing: self.existing,
         }
+    }
+
+    /// Has Koil leave the dir it was started in, which Explorer starts it in
+    /// for a file there: on Windows, a dir a program is in can't be renamed
+    /// or deleted, nor its disk ejected, whatever Koil shows by then. What
+    /// it was given is from there, so that's made whole first.
+    pub fn leave_dir(&mut self) {
+        self.path = self.path.take().and_then(document::given_path);
+        // If it can't, it stays there.
+        let _ = std::env::set_current_dir(away());
     }
 }
 
@@ -374,5 +393,45 @@ mod tests {
         assert_eq!(run(&["+3", "-c", "set nu"]).line, Some(3));
         assert_eq!(run(&["--", "-c"]).path.as_deref(), Some("-c"));
         assert_eq!(error(&["-c"]), ErrorKind::InvalidValue);
+    }
+
+    /// Koil isn't in the dir it was started in any more, which couldn't be
+    /// renamed or deleted on Windows until it quit; and what it was given
+    /// is still from there. In a process of its own, as the dir is the
+    /// process's.
+    #[test]
+    fn test_leave_dir() {
+        const DIR: &str = "KOIL_TEST_LEAVE_DIR";
+        if let Some(dir) = std::env::var_os(DIR) {
+            let dir = PathBuf::from(dir);
+            assert_eq!(std::env::current_dir().unwrap(), dir);
+            for path in ["a.txt", "../b"] {
+                std::env::set_current_dir(&dir).unwrap();
+                let mut args = run(&[path]);
+                let start = args.start();
+                args.leave_dir();
+                assert!(!std::env::current_dir().unwrap().starts_with(&dir));
+                assert_eq!(args.start(), start);
+            }
+            return;
+        }
+        let temp = tempfile::tempdir().unwrap();
+        let dir = temp.path().canonicalize().unwrap();
+        // Not verbatim, as a dir a program is started in isn't.
+        let shown = dir
+            .to_string_lossy()
+            .trim_start_matches(r"\\?\")
+            .to_string();
+        let tried = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "cli::tests::test_leave_dir"])
+            .current_dir(&shown)
+            .env(DIR, &shown)
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&tried.stdout);
+        assert!(
+            tried.status.success() && said.contains("1 passed"),
+            "{said}"
+        );
     }
 }

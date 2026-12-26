@@ -141,7 +141,10 @@
   for any program, waited until it quit; told by attaching to that
   console for a moment, then putting stdin, stdout and stderr back):
   from Finder, the Dock or Explorer, which
-  wait for nothing, Koil runs in that process, and listens. A Koil that
+  wait for nothing, Koil runs in that process, and listens. It leaves the
+  dir it was started in then too (`Args::leave_dir`, once its path is
+  whole): Explorer starts it in the dir of the file it opens, which on
+  Windows couldn't be renamed, deleted or ejected until Koil quit. A Koil that
   can't start apart runs there too, saying so. `--foreground` (Zed's)
   runs a Koil of its own in the process, as before, which listens only
   if no other does. `-e` and `-w` mean nothing there. Which Koil listens

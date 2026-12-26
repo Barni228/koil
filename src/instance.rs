@@ -469,7 +469,7 @@ fn start_apart() -> io::Result<Apart> {
         let mut command = Command::new(program);
         command
             .arg("--serve")
-            .current_dir("/")
+            .current_dir(cli::away())
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null());
@@ -485,8 +485,7 @@ fn start_apart() -> io::Result<Apart> {
     }
     #[cfg(windows)]
     {
-        let dir = std::env::home_dir().unwrap_or_else(std::env::temp_dir);
-        spawn_apart(&program, "--serve", &dir)
+        spawn_apart(&program, "--serve", &cli::away())
     }
 }
 

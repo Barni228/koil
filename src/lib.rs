@@ -73,6 +73,8 @@ pub fn run() {
         instance::Role::Done => return,
         instance::Role::Koil(place) => place,
     };
+    #[cfg(not(target_os = "emscripten"))]
+    args.leave_dir();
     let serve = args.serve;
     // Emscripten starts in `/`, which Koil would take for the dir it started
     // in: the open dir, as the welcome file opens, that `:e name` and
