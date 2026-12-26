@@ -1691,31 +1691,97 @@ fn quicklook_pipe() -> Option<String> {
     Some(format!(r"\\.\pipe\QuickLook.App.Pipe.{}", user_sid()?))
 }
 
+/// How long QuickLook can take to read a message, which it does at once
+/// unless it hangs: Koil's window waits for it.
+#[cfg(windows)]
+const QUICKLOOK_READS: Duration = Duration::from_secs(1);
+
 /// Sends QuickLook `message` (see `quicklook_message`) on its pipe, as
 /// UTF-8, if it's running, and gives its process. NotFound if it isn't
-/// running, or doesn't listen yet.
+/// running, or doesn't listen yet, and TimedOut if it doesn't read it.
 #[cfg(windows)]
 fn tell_quicklook(message: &str) -> io::Result<u32> {
-    use std::io::Write;
-    use std::os::windows::io::AsRawHandle;
-    use windows_sys::Win32::System::Pipes::GetNamedPipeServerProcessId;
-    const ERROR_PIPE_BUSY: i32 = 231;
     let pipe = quicklook_pipe().ok_or(io::ErrorKind::NotFound)?;
-    // Busy while it reads another's message, a moment.
-    let mut tries = 0;
-    let mut file = loop {
-        match std::fs::OpenOptions::new().write(true).open(&pipe) {
-            Err(why) if why.raw_os_error() == Some(ERROR_PIPE_BUSY) && tries < 20 => {
-                tries += 1;
+    tell(&pipe, message, QUICKLOOK_READS)
+}
+
+/// Writes `message` in `pipe`, and gives the process that has it, once
+/// that read all of it: a pipe without a buffer, as QuickLook's, takes
+/// nothing before, so a plain write waited until QuickLook ended. TimedOut
+/// if it isn't read within `wait`.
+#[cfg(windows)]
+fn tell(pipe: &str, message: &str, wait: Duration) -> io::Result<u32> {
+    use std::os::windows::fs::OpenOptionsExt;
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Foundation::{
+        ERROR_IO_PENDING, ERROR_PIPE_BUSY, GetLastError, WAIT_TIMEOUT,
+    };
+    use windows_sys::Win32::Storage::FileSystem::{FILE_FLAG_OVERLAPPED, WriteFile};
+    use windows_sys::Win32::System::IO::{
+        CancelIoEx, GetOverlappedResult, GetOverlappedResultEx, OVERLAPPED,
+    };
+    use windows_sys::Win32::System::Pipes::GetNamedPipeServerProcessId;
+    let deadline = Instant::now() + wait;
+    let late = || io::Error::new(io::ErrorKind::TimedOut, "it doesn't answer");
+    // Busy while it reads another's message, a moment, or for good if it
+    // hangs since then.
+    let file = loop {
+        let mut options = std::fs::OpenOptions::new();
+        options.write(true).custom_flags(FILE_FLAG_OVERLAPPED);
+        match options.open(pipe) {
+            Err(why) if why.raw_os_error() == Some(ERROR_PIPE_BUSY as i32) => {
+                if Instant::now() > deadline {
+                    return Err(late());
+                }
                 thread::sleep(Duration::from_millis(25));
             }
             opened => break opened?,
         }
     };
+    let handle = file.as_raw_handle();
     let mut process = 0u32;
     // SAFETY: `file` is a pipe's open client end.
-    unsafe { GetNamedPipeServerProcessId(file.as_raw_handle(), &mut process) };
-    file.write_all(message.as_bytes())?;
+    unsafe { GetNamedPipeServerProcessId(handle, &mut process) };
+    let mut rest = message.as_bytes();
+    while !rest.is_empty() {
+        let mut written = 0u32;
+        // SAFETY: all zeros is one that starts at 0, with no event: the
+        // file itself tells when it's done, as it has only this write.
+        let mut state: OVERLAPPED = unsafe { std::mem::zeroed() };
+        let length = u32::try_from(rest.len()).unwrap_or(u32::MAX);
+        // SAFETY: `rest` and `state` live until the write is done, which is
+        // waited for below, whatever comes of it.
+        let started = unsafe {
+            WriteFile(
+                handle,
+                rest.as_ptr(),
+                length,
+                std::ptr::null_mut(),
+                &mut state,
+            ) != 0
+                || GetLastError() == ERROR_IO_PENDING
+        };
+        if !started {
+            return Err(io::Error::last_os_error());
+        }
+        let left = deadline.saturating_duration_since(Instant::now());
+        // SAFETY: as above.
+        unsafe {
+            if GetOverlappedResultEx(handle, &state, &mut written, left.as_millis() as u32, 0) == 0
+            {
+                let why = GetLastError();
+                if why != WAIT_TIMEOUT {
+                    return Err(io::Error::from_raw_os_error(why as i32));
+                }
+                CancelIoEx(handle, &state);
+                // It may have been read just now.
+                if GetOverlappedResult(handle, &state, &mut written, 1) == 0 {
+                    return Err(late());
+                }
+            }
+        }
+        rest = &rest[(written as usize).min(rest.len())..];
+    }
     Ok(process)
 }
 
@@ -1799,6 +1865,9 @@ fn show_in_quicklook(path: &str, program: Option<&Path>) -> Result<bool, String>
         Err(why) if why.kind() == io::ErrorKind::NotFound => {
             start_quicklook(program).map_err(|why| format!("Can't start QuickLook: {why}"))
         }
+        Err(why) if why.kind() == io::ErrorKind::TimedOut => {
+            Err("QuickLook doesn't answer: end it in Task Manager".to_string())
+        }
         Err(why) => Err(format!("Can't show it in QuickLook: {why}")),
     };
     if shown == Ok(true) {
@@ -1855,10 +1924,16 @@ fn await_quicklook() {
     let deadline = Instant::now() + Duration::from_secs(20);
     loop {
         thread::sleep(Duration::from_millis(200));
-        let mut app = quicklook();
-        let told = tell_quicklook(&quicklook_message(app.path.as_deref()));
+        // Not held meanwhile: Koil's window asks for it at each key.
+        let path = quicklook().path.clone();
+        let told = tell_quicklook(&quicklook_message(path.as_deref()));
         let late = Instant::now() > deadline;
         if told.is_err() && !late {
+            continue;
+        }
+        let mut app = quicklook();
+        // The cursor moved on, or it was closed, as it was told.
+        if told.is_ok() && app.path != path && !late {
             continue;
         }
         app.starting = false;

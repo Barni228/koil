@@ -363,6 +363,58 @@ fn quicklook_pipe_named() {
     assert!(!package_installed("Koil.MadeUp_0123456789abc"));
 }
 
+/// What's written in a pipe without a buffer, as QuickLook's, whose
+/// program reads it, and one whose program doesn't, as if it hangs: that
+/// isn't waited for, neither once it's open nor while it's busy.
+#[cfg(windows)]
+#[test]
+fn told_through_a_pipe() {
+    use std::os::windows::io::{FromRawHandle, OwnedHandle};
+    use windows_sys::Win32::Foundation::INVALID_HANDLE_VALUE;
+    use windows_sys::Win32::Storage::FileSystem::PIPE_ACCESS_INBOUND;
+    use windows_sys::Win32::System::Pipes::CreateNamedPipeW;
+
+    let pipe = |name: &str| {
+        let name = format!(r"\\.\pipe\koil-test-{name}-{}", std::process::id());
+        let wide: Vec<u16> = name.encode_utf16().chain([0]).collect();
+        // SAFETY: `wide` ends with a 0; the handle is closed as it's dropped.
+        let end = unsafe {
+            let access = PIPE_ACCESS_INBOUND;
+            let end = CreateNamedPipeW(wide.as_ptr(), access, 0, 1, 0, 0, 0, std::ptr::null());
+            assert_ne!(end, INVALID_HANDLE_VALUE);
+            OwnedHandle::from_raw_handle(end)
+        };
+        (name, std::fs::File::from(end))
+    };
+
+    let (name, mut end) = pipe("reads");
+    let reads = thread::spawn(move || {
+        let mut text = [0; 64];
+        // Nobody's there to read from at first.
+        loop {
+            match std::io::Read::read(&mut end, &mut text) {
+                Ok(length) if length > 0 => return String::from_utf8_lossy(&text[..length]).into(),
+                _ => thread::sleep(Duration::from_millis(5)),
+            }
+        }
+    });
+    let told = tell(&name, "Invoke|C:\\naïve.txt\n", Duration::from_secs(20));
+    assert_eq!(told.unwrap(), std::process::id());
+    let read: String = reads.join().unwrap();
+    assert_eq!(read, "Invoke|C:\\naïve.txt\n");
+
+    let (name, _end) = pipe("hangs");
+    for busy in [false, true] {
+        let start = Instant::now();
+        let told = tell(&name, "Invoke|x\n", Duration::from_millis(300));
+        let why = told.unwrap_err();
+        assert_eq!(why.kind(), io::ErrorKind::TimedOut, "busy {busy}: {why}");
+        assert!(start.elapsed() < Duration::from_secs(10), "busy {busy}");
+    }
+    let told = tell(r"\\.\pipe\koil-test-none", "x", Duration::from_secs(20));
+    assert_eq!(told.unwrap_err().kind(), io::ErrorKind::NotFound);
+}
+
 /// A file's version as its version resource has it: Qt's DLL's is Qt's
 /// (6.x), and a file without one has none. Not one of Windows' own files,
 /// which a program not made for Windows 10 is told are 6.2.

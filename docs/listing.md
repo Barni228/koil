@@ -1051,6 +1051,12 @@
     the place of an `Invoke` it didn't get to yet, as any message does:
     so holding `j` shows only the last one. What Koil has it show is in
     `QUICKLOOK`, one for every window of Koil's, as the panel is on macOS.
+    Its pipe has no buffer, so what's written waits until QuickLook reads
+    it, which it does at once, but one that hangs (or is suspended) never
+    does, and Koil's window waited with it for good. So `tell` gives up
+    after a second (`QUICKLOOK_READS`, an overlapped write), and the status
+    line says that QuickLook doesn't answer. Tried with a stand-in that
+    never reads, and one that takes 3 s.
     Its pipe only listens, so whether it's open, which its own button and
     keys can close, is whether its process (the pipe's server's) has a
     visible window titled `QuickLook…` (`quicklook_visible`), asked only
