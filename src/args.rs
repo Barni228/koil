@@ -114,6 +114,83 @@ pub fn command() -> Command {
         )
 }
 
+/// This process's arguments, the program's name first, as they were meant: a
+/// `\"` is a quote in an argument, so for `koil "my dir\" +5` Windows gives
+/// `my dir" +5` as one, as cmd's and PowerShell's Tab write a dir (see
+/// `split`).
+pub fn given() -> Vec<OsString> {
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::System::Environment::GetCommandLineW;
+
+        // SAFETY: it's the process's own, which ends with a NUL and stays.
+        let line = unsafe {
+            let line = GetCommandLineW();
+            let length = (0..).take_while(|&i| *line.add(i) != 0).count();
+            String::from_utf16(std::slice::from_raw_parts(line, length))
+        };
+        let is_dir = |path: &str| std::path::Path::new(path).is_dir();
+        if let Some(args) = line.ok().and_then(|line| split(&line, is_dir)) {
+            return args.into_iter().map(Into::into).collect();
+        }
+    }
+    std::env::args_os().collect()
+}
+
+/// The arguments in the command line `line`, as Windows' programs split it
+/// (MSVC's rules), but for a `\"` that ends a dir in quotes, which is its `\`
+/// and the quote that closes them. None if there's no such one.
+#[cfg(any(windows, test))]
+fn split(line: &str, is_dir: impl Fn(&str) -> bool) -> Option<Vec<String>> {
+    // The program's name has no escapes.
+    let (program, rest) = match line.strip_prefix('"') {
+        Some(line) => line.split_once('"')?,
+        None => line.split_at(line.find([' ', '\t'])?),
+    };
+    let mut args = vec![program.to_string()];
+    let chars: Vec<char> = rest.chars().collect();
+    let is_blank = |i: usize| chars.get(i).is_none_or(|c| matches!(c, ' ' | '\t'));
+    let mut arg: Option<String> = None;
+    let (mut quoted, mut found) = (false, false);
+    let mut i = 0;
+    while i < chars.len() {
+        if !quoted && is_blank(i) {
+            args.extend(arg.take());
+            i += 1;
+            continue;
+        }
+        let arg = arg.get_or_insert_default();
+        let backslashes = chars[i..].iter().take_while(|&&c| c == '\\').count();
+        i += backslashes;
+        if chars.get(i) != Some(&'"') {
+            arg.extend(std::iter::repeat_n('\\', backslashes));
+            if let Some(&c) = chars.get(i).filter(|_| backslashes == 0) {
+                arg.push(c);
+                i += 1;
+            }
+            continue;
+        }
+        arg.extend(std::iter::repeat_n('\\', backslashes / 2));
+        if backslashes % 2 == 1 {
+            let dir = format!("{arg}\\");
+            if quoted && is_blank(i + 1) && is_dir(&dir) {
+                *arg = dir;
+                (quoted, found) = (false, true);
+            } else {
+                arg.push('"');
+            }
+        } else if quoted && chars.get(i + 1) == Some(&'"') {
+            arg.push('"');
+            i += 1;
+        } else {
+            quoted = !quoted;
+        }
+        i += 1;
+    }
+    args.extend(arg);
+    found.then_some(args)
+}
+
 /// Reads the command line `args`, the program's name first. Qt is given
 /// them too (cxx-qt passes it all of them), so options it reads
 /// (`-platform`, `-style`, `-reverse`) can't be Koil's, and here they're
@@ -191,5 +268,49 @@ fn line(n: &str) -> Option<u32> {
     match n {
         "" => Some(0),
         n => n.parse::<u32>().ok().map(|n| n.max(1)),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// What a command line has, where `my dir` and the disk's root are dirs.
+    fn args(line: &str) -> Option<Vec<String>> {
+        let is_dir = |path: &str| matches!(path, r"my dir\" | r".\my dir\" | r"C:\");
+        Some(split(line, is_dir)?.split_off(1))
+    }
+
+    #[test]
+    fn test_split() {
+        let some = |args: &[&str]| Some(args.iter().map(|arg| arg.to_string()).collect());
+        // as Tab writes a dir in cmd, and in PowerShell
+        let dir = some(&[r"my dir\", "+5"]);
+        assert_eq!(args(r#"koil "my dir\" +5"#), dir);
+        assert_eq!(args(r#""C:\a b\koil.exe" "my dir\" +5"#), dir);
+        assert_eq!(args(r#"koil -w ".\my dir\""#), some(&["-w", r".\my dir\"]));
+        assert_eq!(
+            args(r#"koil "C:\" -c "set nu""#),
+            some(&[r"C:\", "-c", "set nu"])
+        );
+        // the others in it as Windows splits them
+        let line = r#"koil "my dir\" -c "s/\"/\\/ x" a\\b "c"d "" "e""f" \\\"g h\\"#;
+        let all = [
+            r"my dir\",
+            "-c",
+            r#"s/"/\\/ x"#,
+            r"a\\b",
+            "cd",
+            "",
+            "e\"f",
+            r#"\"g"#,
+            r"h\\",
+        ];
+        assert_eq!(args(line), some(&all));
+        // none, which are Windows' to split
+        assert_eq!(args(r#"koil -c "say \"hi\" there""#), None);
+        assert_eq!(args(r#"koil "no dir\" +5"#), None);
+        assert_eq!(args(r#"koil "my dir\\" +5"#), None);
+        assert_eq!(args("koil"), None);
     }
 }

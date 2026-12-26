@@ -27,7 +27,8 @@ use std::thread;
 fn main() {
     // `--help`, `--version` and a mistake are told here, at once, as Koil's
     // program would (args.rs is the same).
-    let parsed = args::parse(env::args_os()).unwrap_or_else(|err| err.exit());
+    let given = args::given();
+    let parsed = args::parse(&given).unwrap_or_else(|err| err.exit());
     let Some(program) = env::current_exe().ok().and_then(|me| koil_beside(&me)) else {
         eprintln!("koil: Koil isn't in the folder above this command, nor beside it");
         process::exit(1);
@@ -50,7 +51,7 @@ fn main() {
         bytes
     });
     let mut command = Command::new(&program);
-    command.arg("--from-cli").args(env::args_os().skip(1));
+    command.arg("--from-cli").args(given.iter().skip(1));
     command.stdin(match text {
         Some(_) => Stdio::piped(),
         None => Stdio::null(),

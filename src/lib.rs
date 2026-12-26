@@ -62,7 +62,7 @@ const MAIN_QML: &str = "qrc:/qt/qml/Koil/qml/main.qml";
 pub fn run() {
     // Before the app, so --help doesn't show it in the Dock, and a window
     // doesn't open for a command line Koil can't read.
-    let mut args = cli::parse(std::env::args_os()).unwrap_or_else(|err| {
+    let mut args = cli::parse(args::given()).unwrap_or_else(|err| {
         cli::attach_console();
         err.exit()
     });

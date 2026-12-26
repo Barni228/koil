@@ -4,7 +4,11 @@
   too, and cli.rs, read in `main` before the app, so `--help`
   doesn't show it in the Dock): `koil [OPTIONS] [PATH] [+N]`, parsed by
   clap's builder (`arg!`, not derive), its help and errors clap's (exit
-  2), printed by `clap::Error::exit` once `attach_console` ran. The path
+  2), printed by `clap::Error::exit` once `attach_console` ran. On
+  Windows, a `\"` in the command line is a quote, so `koil "my dir\" +5`,
+  as cmd's and PowerShell's Tab write a dir, came as the one argument
+  `my dir" +5`; `args::given` splits such a line itself, where what's
+  before the `\"` is a dir. The path
   is as under Files (one: more is most likely a pattern the shell
   expanded, which the error's tip says to quote). `-s` (`--scratchpad`,
   aliases `-t`, `--temp`) starts in the scratchpad, over the file or the
