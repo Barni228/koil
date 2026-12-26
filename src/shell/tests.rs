@@ -213,6 +213,16 @@ fn test_expand_powershell_names() {
     }
 }
 
+/// What PowerShell drops at the start of a word though it's escaped.
+#[test]
+fn test_typed_powershell_blank() {
+    let ps = |name, quote| typed(name, Kind::PowerShell, quote);
+    assert_eq!(ps(" a.txt", Quote::None), "./` a.txt");
+    assert_eq!(ps("\u{a0}a/", Quote::None), "./`\u{a0}a/");
+    assert_eq!(ps(" a.txt", Quote::Single), " a.txt");
+    assert_eq!(typed(" a", Kind::Sh, Quote::None), r"\ a");
+}
+
 /// PowerShell's own commands take several paths as a list, `a, b`, and a
 /// program each as an argument.
 #[test]
@@ -1527,6 +1537,10 @@ mod running_on_windows {
         assert_eq!((ran.output.as_str(), ran.code), ("", Some(0)));
         let there = |name| temp.path().join(name).exists();
         assert!(!there("y[1]") && !there("z z") && there("z"));
+        // One that starts with a blank, as Tab writes it.
+        std::fs::write(temp.path().join(" lead.txt"), "L").unwrap();
+        let command = format!("gc {}", typed(" lead.txt", Kind::PowerShell, Quote::None));
+        assert_eq!(run("powershell", &command, temp.path(), None).output, "L");
         // One that failed is said to have.
         std::fs::write(temp.path().join("x[1]"), "X").unwrap();
         let ran = run("powershell", "gc 'x`[1`]'; gi nope", temp.path(), None);

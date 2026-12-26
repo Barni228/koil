@@ -2586,13 +2586,21 @@ fn typed(name: &str, kind: Kind, quote: Quote) -> String {
 /// `typed`, of what may be only the start of a name (not `whole`), which
 /// more is typed after.
 fn typed_start(name: &str, kind: Kind, quote: Quote, whole: bool) -> String {
-    let plain = |c: char| c == '%' || is_plain(c, kind);
     if name == "~/" {
         return name.to_string();
     }
-    if is_home(name, kind) {
-        return format!("./{name}");
+    // PowerShell drops a blank a word starts with, also escaped.
+    let blank =
+        kind == Kind::PowerShell && quote == Quote::None && name.starts_with(char::is_whitespace);
+    if is_home(name, kind) || blank {
+        return format!("./{}", typed_in(name, kind, quote, whole));
     }
+    typed_in(name, kind, quote, whole)
+}
+
+/// `typed_start`, of a name that's read as one from its start.
+fn typed_in(name: &str, kind: Kind, quote: Quote, whole: bool) -> String {
+    let plain = |c: char| c == '%' || is_plain(c, kind);
     let mut typed = String::new();
     let mut quote = quote;
     if kind == Kind::Cmd && quote == Quote::None && !name.chars().all(plain) {
