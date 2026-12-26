@@ -9,12 +9,15 @@
 
 #include "native.h"
 
+#include <QtCore/QDeadlineTimer>
 #include <QtCore/QFileInfo>
 #include <QtCore/QJsonArray>
 #include <QtCore/QJsonDocument>
 #include <QtCore/QJsonObject>
+#include <QtCore/QMutex>
 #include <QtCore/QSize>
 #include <QtCore/QThreadPool>
+#include <QtCore/QWaitCondition>
 #include <QtGui/QImage>
 
 #include <atomic>
@@ -170,6 +173,69 @@ shellImage(const std::wstring& file, SIZE size, SIIGBF which)
   return image;
 }
 
+// The threads the shell is asked for pictures on. It makes them in a
+// process of its own, one for all programs, and once that hangs, no answer
+// comes for any file, for good. So nothing waits for these threads: not
+// Qt's pool, whose threads Qt waits for as Koil quits (its process then
+// stayed), and never deleted, which waits for them too. Once all of them
+// hang, no more are started.
+QThreadPool&
+shellThreads()
+{
+  static QThreadPool* const threads = [] {
+    auto* pool = new QThreadPool;
+    pool->setMaxThreadCount(4);
+    return pool;
+  }();
+  return *threads;
+}
+
+// How many of hasCover's answers are late: while there are any, the shell
+// hangs, or is too busy to wait for.
+std::atomic_int lateCovers = 0;
+
+// Whether the sound `file` has a thumbnail, which is its cover. Not if it
+// takes the shell longer than a moment (most take some 50 ms): the preview's
+// threads, which wait here, are few, and four sounds took them all when it
+// hung, so nothing was previewed any more.
+bool
+hasCover(const std::wstring& file)
+{
+  constexpr int moment = 2000;
+  if (lateCovers > 0)
+    return false;
+  struct Asked
+  {
+    QMutex mutex;
+    QWaitCondition answered;
+    bool done = false;
+    bool late = false;
+    bool cover = false;
+  };
+  const auto asked = std::make_shared<Asked>();
+  shellThreads().start([=] {
+    ComScope com;
+    // About as big as the pane shows it, as the shell keeps it, so it's
+    // soon made again for that.
+    const bool cover = !shellImage(file, SIZE{ 256, 256 }, SIIGBF_THUMBNAILONLY).isNull();
+    QMutexLocker lock(&asked->mutex);
+    asked->done = true;
+    asked->cover = cover;
+    if (asked->late)
+      --lateCovers;
+    asked->answered.wakeAll();
+  });
+  QMutexLocker lock(&asked->mutex);
+  const QDeadlineTimer deadline(moment);
+  while (!asked->done && asked->answered.wait(&asked->mutex, deadline)) {
+  }
+  if (!asked->done) {
+    asked->late = true;
+    ++lateCovers;
+  }
+  return asked->cover;
+}
+
 } // namespace
 
 QString
@@ -272,9 +338,9 @@ std::function<void()>
 makeThumbnail(const QString& path, const QSize& size, bool icon, std::function<void(const QImage&)> done)
 {
   auto canceled = std::make_shared<std::atomic_bool>(false);
-  // On Qt's pool's threads, as the shell can take a while (a video's
-  // frame, a share), each in COM's apartment for the shell's objects.
-  QThreadPool::globalInstance()->start([=] {
+  // On threads, as the shell can take a while (a video's frame, a share),
+  // each in COM's apartment for the shell's objects.
+  shellThreads().start([=] {
     // Explorer has a thumbnail of a folder (its files, peeking out), which
     // the pane leaves out, as on macOS.
     if (*canceled || QFileInfo(path).isDir()) {
@@ -315,12 +381,10 @@ fileProperties(const QString& path)
   const std::wstring extension = extensionOf(path);
   const bool known = SUCCEEDED(AssocGetPerceivedType(extension.c_str(), &perceived, &flag, nullptr));
   const bool pictured = known && (perceived == PERCEIVED_TYPE_IMAGE || perceived == PERCEIVED_TYPE_VIDEO);
-  // A sound has a thumbnail only if it has a cover. It's asked for about as
-  // big as the pane shows it, as the shell keeps it, so it's soon made
-  // again for that.
+  // A sound has a thumbnail only if it has a cover.
   if (known && perceived == PERCEIVED_TYPE_AUDIO) {
     found[QStringLiteral("sound")] = true;
-    found[QStringLiteral("cover")] = !shellImage(file, SIZE{ 256, 256 }, SIIGBF_THUMBNAILONLY).isNull();
+    found[QStringLiteral("cover")] = hasCover(file);
   }
   ComPtr<IPropertyStore> store;
   if (!pictured && SUCCEEDED(SHGetPropertyStoreFromParsingName(file.c_str(), nullptr, GPS_DEFAULT, IID_PPV_ARGS(&store)))) {

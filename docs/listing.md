@@ -810,8 +810,8 @@
     Windows, the shell's, as Explorer has them (apps_win.cpp's
     `makeThumbnail`: `IShellItemImageFactory::GetImage` with
     `SIIGBF_THUMBNAILONLY`, so a text, which has only an icon, has none,
-    and no `SIIGBF_SCALEUP`, so a small picture stays small, on Qt's
-    thread pool, each in COM's apartment; a folder has none, though
+    and no `SIIGBF_SCALEUP`, so a small picture stays small, on threads
+    of its own, each in COM's apartment; a folder has none, though
     Explorer shows its files peeking out of it, as on macOS; what covers
     which types is what's installed: HEIC and RAW need Microsoft's Store
     extensions, a PDF a reader that makes them, as in Explorer). Its
@@ -822,6 +822,15 @@
     half-clear PNG (its colors and alpha right, a small one not made
     bigger). The shell takes no `\\?\` path (`SHCreateItemFromParsingName`
     fails with `E_INVALIDARG`), so a share's has none (see Shares).
+    The shell makes them in a process of its own, one for all programs
+    (`dllhost.exe`), and once that hangs, which it did in a test, for a
+    reason that isn't known, `GetImage` never returns, for any file. So
+    nothing waits for the threads it's asked on (`shellThreads`, 4 at most,
+    in a pool that's never deleted): Qt waits for its own pool's as it
+    quits, so Koil's process stayed, without a window. And a sound's cover,
+    asked for on one of the 4 threads that read previews, is waited for 2 s
+    (`hasCover`), and not at all while another is late: four sounds took
+    all of them, and nothing was previewed any more until Koil restarted.
     Elsewhere (Linux, whose desktops share no one way to make
     thumbnails), `QImageReader` on Qt's thread pool, read no bigger than
     shown, and upright, so it has what its Qt's plugins read. It's made
