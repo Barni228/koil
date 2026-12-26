@@ -363,6 +363,32 @@ fn quicklook_pipe_named() {
     assert!(!package_installed("Koil.MadeUp_0123456789abc"));
 }
 
+/// Explorer is given a path as it reads one: not verbatim (`\\?\`), as
+/// koil-core has one of over 260 characters, unless Windows would read
+/// it as another without that.
+#[cfg(windows)]
+#[test]
+fn path_for_explorer() {
+    let shown = |path: &str| for_explorer(Path::new(path));
+    let deep = format!(r"C:\{}", [r"d".repeat(60).as_str(); 5].join(r"\"));
+    assert_eq!(
+        shown(&format!(r"\\?\{deep}\a.txt")),
+        format!(r"{deep}\a.txt")
+    );
+    assert_eq!(shown(r"\\?\UNC\nas\my films\a"), r"\\nas\my films\a");
+    assert_eq!(shown("C:/my dir/a,b.txt"), r"C:\my dir\a,b.txt");
+    assert_eq!(shown(r"C:\"), r"C:\");
+    assert!(explorer_reads(Path::new("C:/my dir/a,b.txt")));
+    assert!(!explorer_reads(Path::new(&format!(r"\\?\{deep}\a.txt"))));
+    for odd in [
+        r"\\?\C:\dir\x.",
+        r"\\?\C:\dir\aux",
+        r"\\?\UNC\nas\films\x \a",
+    ] {
+        assert_eq!(shown(odd), odd);
+    }
+}
+
 /// What's written in a pipe without a buffer, as QuickLook's, whose
 /// program reads it, and one whose program doesn't, as if it hangs: that
 /// isn't waited for, neither once it's open nor while it's busy.

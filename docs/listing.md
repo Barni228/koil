@@ -598,8 +598,12 @@
   new entry or a copy isn't on disk yet, so the status line says so, as
   `Koil.pathOnLine` gives `{ path, message }`; `System.reveal`
   runs `open -R`, or `explorer /select,`, or on Linux opens the dir it's
-  in), `Space o` opens the same path (`entryPath`) as a double-click in
-  Finder or Explorer does, once its copies are asked about, as in Koil
+  in; Explorer takes no path that starts with `\\?\`, as koil-core has one
+  of 260 characters or more, and showed the Desktop, or without that the
+  folder the file is in selected, so there the shell itself is asked,
+  `shell_select`, and for Space o, where it showed Documents,
+  `shell_open`), `Space o` opens the same path (`entryPath`) as a
+  double-click in Finder or Explorer does, once its copies are asked about, as in Koil
   (`copyFirst`, see Files), a file in its default app (`System.openInApp`:
   `open`, `explorer` or `xdg-open`, waited for on a thread, as `open`
   waits while an app launches; on macOS `openFailed` then says why it

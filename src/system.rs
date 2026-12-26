@@ -1,6 +1,8 @@
 use std::borrow::Cow;
 use std::io;
 use std::ops::Range;
+#[cfg(windows)]
+use std::path::Component;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::process::{Command, Stdio};
@@ -22,6 +24,8 @@ use crate::convert::{path_string, paths, to_json};
 use crate::ffi;
 use crate::link;
 use crate::listing;
+#[cfg(windows)]
+use crate::names;
 use crate::shell;
 use crate::spell::{self, Change};
 use crate::stored;
@@ -2073,6 +2077,10 @@ fn reveal(path: &Path) -> io::Result<()> {
         command.arg("-R").arg(path);
         command
     };
+    #[cfg(windows)]
+    if !misread(path) && !explorer_reads(path) {
+        return shell_select(path);
+    }
     #[cfg(not(target_os = "macos"))]
     let mut command = file_manager(path, true);
     // Koil's stdout is the scratchpad's text with -p (see cli.rs).
@@ -2097,6 +2105,11 @@ fn open_in_app(path: &Path) -> Result<(), String> {
                 format!("Can't open “{shown}”: {why}")
             }
         })
+    }
+    // Explorer shows some folder instead of a file it can't be given.
+    #[cfg(windows)]
+    if misread(path) || !explorer_reads(path) {
+        return shell_open(path).map_err(|why| format!("Can't open “{shown}”: {why}"));
     }
     // Explorer exits with 1 whatever happened (and asks which app itself),
     // and xdg-open's app can keep its output open, so only starting it is
@@ -2230,6 +2243,113 @@ pub fn named(apps: &[App], name: &str) -> Vec<App> {
         })
 }
 
+/// `path` as Explorer takes one: with `\` only, and not verbatim (`\\?\`),
+/// as koil-core has one of 260 characters or more, for which Explorer
+/// showed the Desktop. But one that Windows would read as another without it
+/// (`x.`, see names.rs) stays so.
+#[cfg(windows)]
+fn for_explorer(path: &Path) -> String {
+    let text = path.to_string_lossy().replace('/', "\\");
+    if misread(path) {
+        return text;
+    }
+    match text.strip_prefix(r"\\?\UNC\") {
+        Some(rest) => format!(r"\\{rest}"),
+        None => text.strip_prefix(r"\\?\").unwrap_or(&text).to_string(),
+    }
+}
+
+/// Whether one of `path`'s names can't be written without a `\\?\` before
+/// it (see [`names::can_be`]).
+#[cfg(windows)]
+fn misread(path: &Path) -> bool {
+    path.components().any(|part| match part {
+        Component::Normal(name) => !names::can_be(&name.to_string_lossy()),
+        _ => false,
+    })
+}
+
+/// Whether Explorer shows and opens the file at `path` when it's given it:
+/// not one of 260 characters or more, for which it selects the folder it's
+/// in, or shows that.
+#[cfg(windows)]
+fn explorer_reads(path: &Path) -> bool {
+    const MAX_PATH: usize = 260;
+    for_explorer(path).encode_utf16().count() < MAX_PATH
+}
+
+/// Runs `run` with COM on this thread, as the shell's functions need it.
+#[cfg(windows)]
+fn with_com<T>(run: impl FnOnce() -> T) -> T {
+    use windows_sys::Win32::System::Com::{
+        COINIT_APARTMENTTHREADED, CoInitializeEx, CoUninitialize,
+    };
+    // SAFETY: left below, on the same thread, if it was entered.
+    let entered = unsafe { CoInitializeEx(std::ptr::null(), COINIT_APARTMENTTHREADED as u32) };
+    let result = run();
+    if entered >= 0 {
+        // SAFETY: as above.
+        unsafe { CoUninitialize() };
+    }
+    result
+}
+
+/// Opens `path` in its default app by the shell itself, for one that
+/// Explorer doesn't open (see [`explorer_reads`]), or whose name Windows
+/// reads as another. For a thread, as it can take a while.
+#[cfg(windows)]
+fn shell_open(path: &Path) -> io::Result<()> {
+    use windows_sys::Win32::UI::Shell::{
+        SEE_MASK_FLAG_NO_UI, SEE_MASK_NOASYNC, SHELLEXECUTEINFOW, ShellExecuteExW,
+    };
+    use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+    let file: Vec<u16> = for_explorer(path).encode_utf16().chain([0]).collect();
+    // SAFETY: all zeros is one that asks for nothing yet.
+    let mut info: SHELLEXECUTEINFOW = unsafe { std::mem::zeroed() };
+    info.cbSize = size_of::<SHELLEXECUTEINFOW>() as u32;
+    // No dialog if it fails, and all of it done on this thread, which ends.
+    info.fMask = SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI;
+    info.lpFile = file.as_ptr();
+    info.nShow = SW_SHOWNORMAL;
+    // SAFETY: `file` ends with a 0, and lives through the call.
+    with_com(|| match unsafe { ShellExecuteExW(&mut info) } {
+        0 => Err(io::Error::last_os_error()),
+        _ => Ok(()),
+    })
+}
+
+/// Shows `path` selected in Explorer by the shell itself, for one that
+/// Explorer doesn't take (see [`explorer_reads`]). On a thread, waited for
+/// a moment (it takes some 300 ms), so an Explorer that hangs doesn't keep
+/// Koil's window.
+#[cfg(windows)]
+fn shell_select(path: &Path) -> io::Result<()> {
+    use windows_sys::Win32::UI::Shell::{ILFree, SHOpenFolderAndSelectItems, SHParseDisplayName};
+    let file: Vec<u16> = for_explorer(path).encode_utf16().chain([0]).collect();
+    let select = move || {
+        let mut item = std::ptr::null_mut();
+        let none = std::ptr::null_mut();
+        // SAFETY: `file` ends with a 0; `item` is freed once it's shown.
+        let result = unsafe {
+            match SHParseDisplayName(file.as_ptr(), none, &mut item, 0, std::ptr::null_mut()) {
+                0 => {
+                    let shown = SHOpenFolderAndSelectItems(item, 0, std::ptr::null(), 0);
+                    ILFree(item);
+                    shown
+                }
+                why => why,
+            }
+        };
+        match result {
+            0.. => Ok(()),
+            why => Err(io::Error::from_raw_os_error(why)),
+        }
+    };
+    let (done, wait) = std::sync::mpsc::channel();
+    thread::spawn(move || done.send(with_com(select)));
+    wait.recv_timeout(Duration::from_secs(2)).unwrap_or(Ok(()))
+}
+
 /// Explorer (or elsewhere xdg-open) opening `path`, or with `select`,
 /// showing it selected in the dir it's in (xdg-open opens that dir).
 #[cfg(not(target_os = "macos"))]
@@ -2237,9 +2357,9 @@ fn file_manager(path: &Path, select: bool) -> Command {
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
-        // Explorer reads its command line itself: the path, with `\` only,
-        // quoted (after the comma: Command would quote all of it).
-        let path = path.to_string_lossy().replace('/', "\\");
+        // Explorer reads its command line itself: the path quoted (after
+        // the comma: Command would quote all of it).
+        let path = for_explorer(path);
         let mut command = Command::new("explorer");
         command.raw_arg(format!(
             "{}\"{path}\"",
