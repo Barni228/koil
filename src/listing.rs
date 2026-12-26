@@ -1299,9 +1299,15 @@ pub fn sync(
         Edit::Add(entry) | Edit::Change { to: entry, .. } => Some(entry),
         Edit::Remove(_) => None,
     });
-    let ids: Vec<Id> = parsed
-        .entries
-        .iter()
+    // Not those it takes out: the watcher goes by which files are listed.
+    let removed: HashSet<(Option<Id>, &Path)> = (synced.edits.iter())
+        .filter_map(|edit| match edit {
+            Edit::Remove(entry) => Some((entry.id, entry.name.as_path())),
+            _ => None,
+        })
+        .collect();
+    let ids: Vec<Id> = (parsed.entries.iter())
+        .filter(|e| !removed.contains(&(e.id, e.name.as_path())))
         .chain(added)
         .filter_map(|e| e.id)
         .collect();

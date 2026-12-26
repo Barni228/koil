@@ -311,7 +311,8 @@
   (`listing::runs`), which costs a write one `lstat`, and only a change of
   what its name shows syncs. Windows tells a write as it does a change of
   attributes (`ModifyKind::Any`), so there only one that hides a file
-  listed, or may show one that wasn't, does. Then it
+  listed, or may show one that wasn't, does (what a sync takes out isn't
+  listed any more, or one that's shown again never came back). Then it
   queues `changedOnDisk` once per burst (`queued`). `syncTimer` then syncs
   (`syncListing`) 100 ms later, and not again for four times as long as
   the last sync took (a pattern's walk can be slow; `scheduleSync`); not

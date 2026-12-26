@@ -2471,6 +2471,25 @@ fn synced_text(koil: &mut Koil, text: &str, hidden: &[Hidden]) -> (Synced, Strin
     (synced, text, hidden)
 }
 
+/// What a sync takes out of the listing isn't one of its files any more, or the
+/// watcher takes it for one that's listed: on Windows, a file whose attributes
+/// hid it never came back once they showed it again.
+#[test]
+fn test_sync_files_listed() {
+    let (temp, mut koil) = koil();
+    let rendered = render(&koil);
+    let hidden = temp.path().join(".notes");
+    assert!(rendered.looks.files.contains_key(&temp.path().join("notes")));
+    fs::rename(temp.path().join("notes"), &hidden).unwrap();
+    let synced = sync(&mut koil, &rendered.text, &rendered.hidden);
+    let mut listed: Vec<_> = synced.looks.files.into_keys().collect();
+    listed.sort();
+    let mut again: Vec<_> = render(&koil).looks.files.into_keys().collect();
+    again.sort();
+    assert_eq!(listed, again);
+    assert!(!listed.contains(&hidden));
+}
+
 #[test]
 fn test_sync_unchanged_listing() {
     let (temp, mut koil) = koil();
