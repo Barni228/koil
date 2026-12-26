@@ -193,6 +193,8 @@ fn connect() -> Option<Stream> {
 /// Asks the Koil at the other end of `stream` to open `start`, and waits
 /// for its answer: at once, or as the window closes.
 fn ask(mut stream: Stream, start: &Start) -> io::Result<Asked> {
+    #[cfg(windows)]
+    let_to_front(&stream);
     let mut line = serde_json::to_vec(start)?;
     line.push(b'\n');
     if stream
@@ -221,6 +223,30 @@ fn ask(mut stream: Stream, start: &Start) -> io::Result<Asked> {
         }
         taken = true;
     }
+}
+
+/// Lets the Koil at the other end of `stream` bring its window to the front.
+/// Windows lets only the program in front do that, or one it started, as
+/// this is by the terminal; what it asks for opened behind the terminal.
+#[cfg(windows)]
+fn let_to_front(stream: &Stream) {
+    use windows_sys::Win32::UI::WindowsAndMessaging::AllowSetForegroundWindow;
+
+    if let Some(koil) = server_of(stream) {
+        // SAFETY: it only gives a process the right this one has, if any.
+        unsafe { AllowSetForegroundWindow(koil) };
+    }
+}
+
+/// The process at the other end of the pipe `stream`, which made it.
+#[cfg(windows)]
+fn server_of(stream: &Stream) -> Option<u32> {
+    use windows_sys::Win32::System::Pipes::GetNamedPipeServerProcessId;
+
+    let mut id = 0;
+    // SAFETY: the pipe is open, and `id` is there to write in.
+    let told = unsafe { GetNamedPipeServerProcessId(stream.as_raw_handle(), &mut id) };
+    (told != 0).then_some(id)
 }
 
 fn quit_early() -> io::Error {
@@ -557,6 +583,40 @@ mod windows_tests {
     use windows_sys::Win32::Foundation::{HANDLE_FLAG_INHERIT, SetHandleInformation};
 
     use super::*;
+
+    /// Who's let to the front is who made the pipe.
+    #[test]
+    fn test_server_of() {
+        use std::os::windows::ffi::OsStrExt;
+
+        use windows_sys::Win32::Storage::FileSystem::PIPE_ACCESS_DUPLEX;
+        use windows_sys::Win32::System::Pipes::CreateNamedPipeW;
+
+        let id = std::process::id();
+        let name = format!(r"\\.\pipe\koil-test-{id}");
+        let wide: Vec<u16> = std::ffi::OsStr::new(&name)
+            .encode_wide()
+            .chain([0])
+            .collect();
+        // SAFETY: the name ends with a NUL, and the rest is as asked.
+        let _pipe = unsafe {
+            let pipe = CreateNamedPipeW(
+                wide.as_ptr(),
+                PIPE_ACCESS_DUPLEX,
+                0,
+                1,
+                64,
+                64,
+                0,
+                std::ptr::null(),
+            );
+            OwnedHandle::from_raw_handle(pipe)
+        };
+        let stream = File::options().read(true).write(true).open(&name).unwrap();
+        assert_eq!(server_of(&stream), Some(id));
+        // one that's no pipe is no one's
+        assert_eq!(server_of(&tempfile::tempfile().unwrap()), None);
+    }
 
     /// What's started apart has none of this process's handles, also one
     /// that isn't its stdin, stdout or stderr: PowerShell gives `koil` its

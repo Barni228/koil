@@ -94,7 +94,9 @@
   `startWith` (`loadWindow`: beside the window used last, as New Window
   does; `commandLine` is false there, so `-p` doesn't print to the app's
   stdout), which comes to the front (`raise`, `requestActivate`: macOS
-  left a window that only opened behind the terminal). With `-e`
+  left a window that only opened behind the terminal, and Windows lets
+  only the program in front do that, or one it started, so the command
+  line lets the Koil it asks: `let_to_front`). With `-e`
   (`--existing`, or `--reuse-window`, VS Code's; not `-r`, which is
   `--reveal`), it opens in the window used last instead (`takeRequests`,
   from each window's `onActiveChanged` and as it opens, or if that one
