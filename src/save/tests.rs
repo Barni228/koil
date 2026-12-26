@@ -170,6 +170,31 @@ fn test_write_to_a_locked_file() {
     assert_eq!(vec!["notes.txt"], names(temp.path()));
 }
 
+/// What no file can be called isn't saved, rather than said to be: a device
+/// takes the text and keeps none, a `:` makes a hidden stream of another
+/// file, and a `.` at the end goes away.
+#[cfg(windows)]
+#[test]
+fn test_write_to_no_file() {
+    let temp = tempfile::tempdir().unwrap();
+    for name in ["nul", "aux.txt", "12:30 notes", "x.", "x ", "a?"] {
+        let error = write(&temp.path().join(name), b"new").unwrap_err();
+        assert_eq!("no file here can have its name", error.to_string());
+    }
+    for device in [r"\\.\nul", r"\\.\pipe\koil-none"] {
+        assert!(write(Path::new(device), b"new").is_err());
+    }
+    assert_eq!(Vec::<String>::new(), names(temp.path()));
+    // one that is there can be saved, by its own name
+    let verbatim = PathBuf::from(format!(r"\\?\{}\x.", temp.path().display()));
+    fs::write(temp.path().join("x"), "x's").unwrap();
+    fs::write(&verbatim, "old").unwrap();
+    write(&temp.path().join("x."), b"new").unwrap();
+    assert_eq!("new", fs::read_to_string(&verbatim).unwrap());
+    assert_eq!("x's", fs::read_to_string(temp.path().join("x")).unwrap());
+    fs::remove_file(&verbatim).unwrap();
+}
+
 /// What's saved is the same file to anything else: a link stays one, a hard
 /// link has the new text, and its permissions stay.
 #[cfg(unix)]

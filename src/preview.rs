@@ -20,7 +20,7 @@ use serde::{Deserialize, Serialize};
 use crate::archive::{Archive, is_zip, visible};
 use crate::sizes::{DirSize, Measure, SizeOf, Sizes};
 use crate::stored::Encoding;
-use crate::{cloud, info, listing};
+use crate::{cloud, info, listing, names};
 
 #[cfg(test)]
 mod tests;
@@ -171,7 +171,7 @@ pub fn read(
         return Preview::default();
     }
     // Followed: a link to a folder is a folder, as the listing shows it.
-    let meta = match std::fs::metadata(path) {
+    let meta = match std::fs::metadata(names::exact(path)) {
         Ok(meta) => meta,
         Err(err) => return unreadable(&err),
     };
@@ -329,7 +329,7 @@ fn has_extension(path: &Path, extensions: &[&str]) -> bool {
 /// The first `TEXT_BYTES` of the file at `path`, and whether that's all.
 fn start_of(path: &Path) -> io::Result<(Vec<u8>, bool)> {
     let mut bytes = Vec::new();
-    File::open(path)?
+    File::open(names::exact(path))?
         .take(TEXT_BYTES + 1)
         .read_to_end(&mut bytes)?;
     // Read past what's kept, so it's known whether there was more.

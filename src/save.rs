@@ -10,13 +10,21 @@ use std::path::PathBuf;
 #[cfg(any(target_os = "macos", windows))]
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use crate::names;
+
 #[cfg(test)]
 mod tests;
 
 /// Writes `bytes` to the file at `path` (or that it links to), as
 /// `fs::write` does, but if that fails, the file is as it was, or not there
-/// if it wasn't. Not to a pipe, which would keep Koil waiting for a reader.
+/// if it wasn't. Not to a pipe, which would keep Koil waiting for a reader,
+/// nor to what no file can be called, which Windows takes for something else
+/// (see names.rs), so what's saved would be nowhere.
 pub fn write(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    if !names::can_save(path) {
+        return Err(io::Error::other(names::NO_NAME));
+    }
+    let path = &*names::exact(path);
     #[cfg(unix)]
     {
         use std::os::unix::fs::FileTypeExt;

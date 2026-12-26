@@ -104,6 +104,9 @@
 - `src/save.rs`: writing a file so that a save that fails leaves it as it
   was (`write`, see Saving). Its tests (`src/save/tests.rs`) use a temp
   dir.
+- `src/names.rs`: names Windows can't have or reads as another, and the
+  path that reaches a file called so (`can_be`, `exact`, `can_save`; see
+  Names Windows reads as another). Its tests are in `src/names/tests.rs`.
 - `src/temp.rs`: a window's dirs in the temp dir (`TempDir`), taken away
   as it closes: the scratchpad's file and what's unpacked of zips.
 - `src/preview.rs`: what the preview pane shows of a path (`read`, see

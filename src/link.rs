@@ -8,7 +8,7 @@ use std::path::{Component, Path, PathBuf};
 use koil_core::with_slashes;
 use serde::Serialize;
 
-use crate::syntax;
+use crate::{names, syntax};
 
 #[cfg(test)]
 mod tests;
@@ -210,6 +210,7 @@ pub fn normalized(path: &Path) -> PathBuf {
             }
             // a root's parent is itself
             (Component::ParentDir, Some(Component::RootDir | Component::Prefix(_))) => {}
+            (Component::Normal(name), _) => names::push(&mut parts, name),
             (part, _) => parts.push(part),
         }
     }

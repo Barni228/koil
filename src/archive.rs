@@ -22,6 +22,7 @@ use zip::{ExtraField, ZipArchive};
 use crate::document::Stamp;
 use crate::link;
 use crate::listing::{self, Hidden};
+use crate::names;
 use crate::stored::{self, Stored};
 
 #[cfg(test)]
@@ -413,7 +414,8 @@ pub fn unpack(
     let (mut zips, mut room) = (Zips::default(), Some(BIGGEST));
     let unpacked = places.iter().map(|place| {
         // Where the zip it's in is in `into`, as if it was a folder.
-        let to = path_of(place).ok_or_else(|| cannot("unpack", path, place, NO_NAME.into()))?;
+        let to =
+            path_of(place).ok_or_else(|| cannot("unpack", path, place, names::NO_NAME.into()))?;
         let to = into.join(to);
         unpack_to(&mut zips, path, place, &to, &mut room, stop)?;
         Ok(to)
@@ -443,9 +445,6 @@ pub fn unpack_entry(
     Ok(to)
 }
 
-/// Why something in a zip can't be unpacked: `path_of` gives it no path.
-const NO_NAME: &str = "no file here can have its name";
-
 /// Unpacks what's at `place` (see [`View::at`]) in the zip at `path` to
 /// `to`, a folder with all it has, taking it from `room`, how many bytes
 /// may still be unpacked, if there's a limit. `zips` has it open, if what
@@ -472,7 +471,7 @@ fn unpack_to(
         let (name, size) = (name.clone(), *size);
         let file = match &name[rest.len()..] {
             "" => to.to_path_buf(),
-            inside => to.join(path_of(inside).ok_or_else(|| cannot(&name, NO_NAME.into()))?),
+            inside => to.join(path_of(inside).ok_or_else(|| cannot(&name, names::NO_NAME.into()))?),
         };
         let dir = match name.ends_with('/') {
             true => Some(file.as_path()),
@@ -537,20 +536,10 @@ pub fn place_of(shown: &str) -> Option<(PathBuf, &str)> {
 /// one there: one that goes out of the dir (`../a`, `C:a`), which a zip can
 /// have, or has a name no file on this system can.
 fn path_of(name: &str) -> Option<PathBuf> {
-    let can_be = |part: &str| {
-        let reserved = |c: char| c.is_control() || "<>:\"|?*\\".contains(c);
-        let device = |part: &str| {
-            let stem = part.split('.').next().unwrap_or_default().trim_end();
-            let stem = stem.to_ascii_uppercase();
-            let numbered = stem.strip_prefix("COM").or(stem.strip_prefix("LPT"));
-            ["CON", "PRN", "AUX", "NUL"].contains(&stem.as_str())
-                || numbered.is_some_and(|n| matches!(n.as_bytes(), [b'0'..=b'9']))
-        };
-        let windows = !part.contains(reserved) && !part.ends_with(['.', ' ']) && !device(part);
-        !matches!(part, "" | "." | "..") && !part.contains('\0') && (windows || !cfg!(windows))
-    };
     let parts = name.strip_suffix('/').unwrap_or(name).split('/');
-    parts.map(|part| can_be(part).then_some(part)).collect()
+    parts
+        .map(|part| names::can_be(part).then_some(part))
+        .collect()
 }
 
 /// What Koil shows at `at` (see [`View::at`]) in the zip at `path`, a

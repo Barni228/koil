@@ -15,7 +15,7 @@ use crate::convert::{Coalesced, path_string, paths, to_json};
 use crate::install;
 use crate::stored::{self, Ends, Stored};
 use crate::temp::TempDir;
-use crate::{archive, cli, ffi, listing, remote, save, web};
+use crate::{archive, cli, ffi, listing, names, remote, save, web};
 
 /// Files the editor opens and saves, and the path on the command line.
 #[cxx_qt::bridge]
@@ -482,7 +482,7 @@ pub struct Stamp {
 impl Stamp {
     /// The file `path`'s, or None if it isn't there.
     pub fn of(path: &Path) -> Option<Stamp> {
-        let metadata = std::fs::metadata(path).ok()?;
+        let metadata = std::fs::metadata(names::exact(path)).ok()?;
         Some(Stamp {
             len: metadata.len(),
             modified: metadata.modified().ok(),
@@ -574,7 +574,7 @@ impl FileWatcher {
             return None;
         }
         // Links followed, as the changes name it.
-        let target = std::fs::canonicalize(&path).ok()?;
+        let target = std::fs::canonicalize(names::exact(&path)).ok()?;
         let dir = target.parent()?.to_path_buf();
         let changed = Coalesced::new(thread);
         let handler = move |event: notify::Result<notify::Event>| {
@@ -957,7 +957,7 @@ impl qobject::Document {
     }
 
     fn is_file(&self, path: &QString) -> bool {
-        std::path::Path::new(&path.to_string()).is_file()
+        names::exact(Path::new(&path.to_string())).is_file()
     }
 
     fn is_dir(&self, path: &QString) -> bool {
@@ -1225,6 +1225,15 @@ mod tests {
             read(path),
             Err("Can't open `photo.jpg`: it's 3.0 GB, and Koil opens up to 2.1 GB".to_string())
         );
+    }
+
+    /// Windows takes `x.` for `x`.
+    #[test]
+    fn test_read_no_file() {
+        let temp = tempfile::tempdir().unwrap();
+        std::fs::write(temp.path().join("x"), "x's").unwrap();
+        let other = temp.path().join("x.");
+        assert!(read(other.to_str().unwrap()).is_err());
     }
 
     /// A pipe would keep its reader waiting for good.

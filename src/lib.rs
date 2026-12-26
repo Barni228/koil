@@ -18,6 +18,7 @@ mod instance;
 mod koil;
 mod link;
 mod listing;
+mod names;
 mod pasted;
 mod preview;
 #[cfg(test)]

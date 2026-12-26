@@ -28,6 +28,7 @@ use self::steps::Known;
 pub use self::steps::Steps;
 use crate::archive;
 use crate::link;
+use crate::names;
 use crate::sizes::{DirSize, Measure, SizeOf};
 
 /// The icon of a file devicons has none for (its own is `*`, a glob character).
@@ -1893,7 +1894,7 @@ pub fn file_at(koil: &Koil, location: &str) -> Option<PathBuf> {
     let written = koil
         .current_dir()
         .join(link::home_expanded(Path::new(location)));
-    if !in_drives(&written) && written.is_file() {
+    if !in_drives(&written) && names::exact(&written).is_file() {
         return Some(link::normalized(&written));
     }
     match koil.read_location(location, false) {

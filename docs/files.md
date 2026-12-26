@@ -163,6 +163,20 @@
   read, to put it back, isn't written. Tried on full APFS and HFS+
   images, and exFAT for what it keeps. The file of shortcuts exported is
   saved so too.
+- **Names Windows reads as another** (names.rs): it takes `nul` for a
+  device, `a:b` for a hidden stream of `a`, and drops the dots and spaces at
+  a name's end. So `:sav nul` said it saved, and kept nothing, `:sav 12:30`
+  made an empty `12`, and a file called `x.` (WSL, Git and zips make them)
+  opened the `x` beside it, which `:w` then wrote over. A file is read,
+  written and checked by a verbatim path (`\\?\C:\dir\x.`, `names::exact`)
+  if one of its path's names can't be a file's (`can_be`), in what does it
+  (`stored::open`, `save::write`, `Stamp::of`), so all else has its path as
+  it's shown. A save to such a name is refused, as the listing refuses it
+  (koil-core's `WindowsName`), unless there's a file called so already
+  (`can_save`). The shell takes no verbatim path, so the preview pane's
+  picture of `x.` is still `x`'s. And `PathBuf::push` takes `C:a` for a path
+  on another drive, and puts it in place of all before it: `names::push`
+  doesn't.
 - **`:e`** (`edit` in main.qml, vim's `editRequested`): `:e path` opens a
   file, or lists a dir or pattern, from anywhere (the listing, the path
   field, a file, the scratchpad), so a shortcut of `:e ~/src<CR>` is a
@@ -558,7 +572,8 @@
     ("Unpacking… (Esc to stop)", see Waiting); stopped, or failing, it
     leaves nothing, and the command doesn't run. What a command
     does to them stays there. A name that goes out of that dir (`../a`,
-    `C:a`), or that no file here can have, is an error (`path_of`).
+    `C:a`), or that no file here can have (`names::can_be`), also as it's
+    too long, is an error (`path_of`).
   - A folder in it looks like the listing (Editor's `listing`,
     `linePrefixes`), by the listing's order of names, dirs first as `:set
     dirsfirst` says, but always all of it, also hidden entries, as `g.`

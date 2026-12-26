@@ -7,6 +7,8 @@ use std::fs::{self, File};
 use std::io;
 use std::path::Path;
 
+use crate::names;
+
 #[cfg(test)]
 mod tests;
 
@@ -123,10 +125,12 @@ impl Encoding {
     }
 }
 
-/// Opens the file at `path` to read it, but not a pipe, which would keep
-/// its reader waiting for good, nor a device, which can have no end.
+/// Opens the file at `path` (see `names::exact`) to read it, but not a
+/// pipe, which would keep its reader waiting for good, nor a device, which
+/// can have no end.
 pub fn open(path: &Path) -> io::Result<File> {
-    let kind = fs::metadata(path)?.file_type();
+    let path = names::exact(path);
+    let kind = fs::metadata(&path)?.file_type();
     match kind.is_file() || kind.is_dir() {
         true => File::open(path),
         false => Err(io::Error::other("it's a pipe or a device, not a file")),

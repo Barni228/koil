@@ -411,4 +411,7 @@ fn paths_on_disk() {
     ] {
         assert_eq!(path_of(odd).is_none(), cfg!(windows), "{odd}");
     }
+    // as long as one may be, and longer
+    assert!(path_of(&"n".repeat(255)).is_some());
+    assert_eq!(path_of(&format!("a/{}", "n".repeat(256))), None);
 }
