@@ -2385,6 +2385,8 @@ pub fn expand(
     let cfile_at = |i: usize| chars.get(i..).is_some_and(is_cfile);
     let mut line = String::new();
     let mut quote = Quote::None;
+    // where the quote that's open starts in `line`
+    let mut open = 0;
     let mut i = 0;
     while i < chars.len() {
         let c = chars[i];
@@ -2410,7 +2412,19 @@ pub fn expand(
         };
         if let Some(paths) = paths {
             let modifiers = modifiers(&chars, &mut i);
-            line.push_str(&inserted(&words(paths, &modifiers)?, kind, quote));
+            let words = words(paths, &modifiers)?;
+            let closes = |&c: &char| quote_after(c, kind, quote) == Quote::None;
+            // Several with nothing else in the quotes, `"%"`, don't need them.
+            if quote != Quote::None
+                && words.len() > 1
+                && line[open..].chars().count() == 1
+                && chars.get(i).is_some_and(closes)
+            {
+                line.truncate(open);
+                quote = Quote::None;
+                i += 1;
+            }
+            line.push_str(&inserted(&words, kind, quote));
             continue;
         }
         let escape = match (kind, quote) {
@@ -2426,7 +2440,11 @@ pub fn expand(
             }
             continue;
         }
-        quote = quote_after(c, kind, quote);
+        let after = quote_after(c, kind, quote);
+        if quote == Quote::None && after != quote {
+            open = line.len() - c.len_utf8();
+        }
+        quote = after;
     }
     Ok(line)
 }
@@ -2805,14 +2823,20 @@ fn modifiers(chars: &[char], i: &mut usize) -> Vec<char> {
 /// `words` (paths) put in a command line of `kind`'s, where `quote` is
 /// open: each quoted if it must be. One in quotes is escaped as they need;
 /// several close them, to be words of their own, and open them again
-/// after.
+/// after: apart from those, but in Unix's shells, as elsewhere a quote right
+/// after one that closes is a character (`'''a b'` is `'a b` to PowerShell,
+/// and three `"` do the same to a program cmd runs).
 fn inserted(words: &[String], kind: Kind, quote: Quote) -> String {
     let apart = || (words.iter().map(|w| quoted(w, kind)).collect::<Vec<_>>()).join(" ");
+    let mark = match quote {
+        Quote::Single => '\'',
+        _ => '"',
+    };
+    let blank = if kind.is_unix() { "" } else { " " };
     match (quote, words) {
         (Quote::None, _) => apart(),
         (_, [word]) => written(word, kind, quote),
-        (Quote::Single, _) => format!("'{}'", apart()),
-        (Quote::Double, _) => format!("\"{}\"", apart()),
+        _ => format!("{mark}{blank}{}{blank}{mark}", apart()),
     }
 }
 

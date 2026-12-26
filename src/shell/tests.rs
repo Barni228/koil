@@ -117,7 +117,7 @@ fn test_expand_cfile() {
     let sh = |command| expand(command, Kind::Sh, cwd, Ok(&file), Ok(&cfile));
     assert_eq!(sh("cp <cfile> %:h"), Ok("cp src/x.rs y .".into()));
     assert_eq!(sh("echo <cfile>:t:r"), Ok("echo x y".into()));
-    assert_eq!(sh("echo \"<cfile>\""), Ok("echo \"\"src/x.rs y\"\"".into()));
+    assert_eq!(sh("echo \"<cfile>\""), Ok("echo src/x.rs y".into()));
     // \<cfile> is a <cfile>; anything else with < is as it is
     assert_eq!(
         sh(r"echo \<cfile> <cfil > \<a <CFILE>"),
@@ -148,8 +148,12 @@ fn test_expand_in_quotes() {
     assert_eq!(sh("git add \"%\"", &["a b"]), Ok("git add \"a b\"".into()));
     assert_eq!(sh("echo \"%\"", &["$x`y"]), Ok(r#"echo "\$x\`y""#.into()));
     assert_eq!(sh("echo '%'", &["it's"]), Ok(r"echo 'it'\''s'".into()));
-    // several, each a word: '' 'a b' c ''
-    assert_eq!(sh("echo '%'", &["a b", "c"]), Ok("echo '''a b' c''".into()));
+    // several are each a word, in quotes of their own
+    assert_eq!(sh("echo '%'", &["a b", "c"]), Ok("echo 'a b' c".into()));
+    assert_eq!(
+        sh("echo 'x %'y", &["a b", "c"]),
+        Ok("echo 'x ''a b' c''y".into())
+    );
     // as in vim, a % in quotes is one too
     assert_eq!(sh("printf '%s'", &["a"]), Ok("printf 'as'".into()));
     // a quote that's escaped doesn't open one
@@ -162,7 +166,19 @@ fn test_expand_in_quotes() {
     let cmd = |command, files: &[&str]| expanded(command, Kind::Cmd, files);
     assert_eq!(cmd("type '%'", &["a b"]), Ok("type '\"a b\"'".into()));
     assert_eq!(cmd("type \"%\"", &["a b"]), Ok("type \"a b\"".into()));
+    // where one right after another would be a character
+    let two = &["a & b", "c d"];
+    assert_eq!(cmd("type \"%\"", two), Ok(r#"type "a & b" "c d""#.into()));
+    assert_eq!(
+        cmd("type \"x %\"", two),
+        Ok(r#"type "x " "a & b" "c d" """#.into())
+    );
     let ps = |command, files: &[&str]| expanded(command, Kind::PowerShell, files);
+    assert_eq!(ps("findstr '%'", two), Ok("findstr 'a & b' 'c d'".into()));
+    assert_eq!(
+        ps("findstr 'x %'", two),
+        Ok("findstr 'x ' 'a & b' 'c d' ''".into())
+    );
     assert_eq!(ps("cat '%'", &["it's"]), Ok("cat 'it''s'".into()));
     assert_eq!(ps("cat 'x''%'", &["it's"]), Ok("cat 'x''it''s'".into()));
     assert_eq!(ps("cat \"%\"", &["$a"]), Ok("cat \"`$a\"".into()));
@@ -1512,6 +1528,10 @@ mod running_on_windows {
         let typed = typed("%OS%.txt", Kind::Cmd, Quote::None);
         assert_eq!(run_on(&format!("type {typed}"), &[]), "%OS%.txt");
         assert_eq!(run_on(r"echo \%OS\%", &[]), "Windows_NT");
+        // several in quotes are each a program's argument, as they are
+        let names = &["%TEMP% & echo RAN", "100%.txt"];
+        let ran = run_on("findstr /m . \"%\"", names);
+        assert_eq!(ran, "%TEMP% & echo RAN\n100%.txt");
         run_on("del /q %", &["%CD%", "%OS%.txt"]);
         let left: Vec<_> = (std::fs::read_dir(dir).unwrap())
             .map(|entry| entry.unwrap().file_name())
