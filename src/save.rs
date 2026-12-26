@@ -3,7 +3,7 @@
 //! docs/files.md). Without Qt.
 
 use std::fs::{self, File};
-use std::io::{self, Write};
+use std::io::{self, Seek, Write};
 use std::path::Path;
 #[cfg(any(target_os = "macos", windows))]
 use std::path::PathBuf;
@@ -319,21 +319,44 @@ fn is_full(err: &io::Error) -> bool {
 }
 
 /// Writes the file at `path` itself, and if that fails, what it had again,
-/// for which there's room, as there was before.
+/// for which there's room, as there was before. If what it has can't be
+/// read, to put it back, it isn't written.
 fn in_place(path: &Path, fill: impl Fn(&mut File) -> io::Result<()>) -> io::Result<()> {
     let is_new = path.symlink_metadata().is_err();
     // Only a file's: a device has no end.
-    let was = path.is_file().then(|| fs::read(path).ok()).flatten();
-    let mut file = File::create(path)?;
-    let written = fill(&mut file);
-    drop(file);
+    let was = match path.is_file() {
+        true => Some(fs::read(path)?),
+        false => None,
+    };
+    let written = write_over(opened(path)?, fill);
     if written.is_err() {
         // As far as it can: that it failed is what's told.
         let _ = match was {
-            Some(was) => fs::write(path, was),
+            Some(was) => opened(path).and_then(|f| write_over(f, |file| file.write_all(&was))),
             None if is_new => fs::remove_file(path),
             None => Ok(()),
         };
     }
     written
+}
+
+/// The file at `path`, made if there's none, for [`write_over`]. On Windows
+/// it isn't emptied yet: a program can have locked what it has, which keeps
+/// it from being written, but not from being emptied, and then its text
+/// couldn't be put back.
+fn opened(path: &Path) -> io::Result<File> {
+    let mut options = File::options();
+    options.write(true).create(true).truncate(!cfg!(windows));
+    options.open(path)
+}
+
+/// Has `fill` write `file` (see [`opened`]) in place of what it has, and cuts
+/// it where that ends.
+fn write_over(mut file: File, fill: impl Fn(&mut File) -> io::Result<()>) -> io::Result<()> {
+    fill(&mut file)?;
+    if cfg!(windows) {
+        let end = file.stream_position()?;
+        file.set_len(end)?;
+    }
+    Ok(())
 }

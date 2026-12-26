@@ -151,7 +151,12 @@
   text's. Elsewhere (Linux) it's always in place, as Rust's `fs::copy`
   leaves a file's ACLs. In place, a write that fails puts
   back what the file had, read before: on APFS that can fail too, as even
-  writing over a file takes new room there. Tried on full APFS and HFS+
+  writing over a file takes new room there. On Windows a program can lock
+  what a file has (`LockFileEx`), though it lets others open it: that
+  refuses the write, and often the read, but not emptying the file, so
+  `:w` said it failed and left nothing. So there it isn't emptied first,
+  but written over and then cut (`write_over`), and a file that can't be
+  read, to put it back, isn't written. Tried on full APFS and HFS+
   images, and exFAT for what it keeps. The file of shortcuts exported is
   saved so too.
 - **`:e`** (`edit` in main.qml, vim's `editRequested`): `:e path` opens a

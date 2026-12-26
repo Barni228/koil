@@ -137,6 +137,39 @@ fn test_write_keeps_the_file() {
     );
 }
 
+/// A program can lock what a file has, though it lets others open it, which
+/// neither a read nor a write gets past: then the file stays as it was.
+#[cfg(windows)]
+#[test]
+fn test_write_to_a_locked_file() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let temp = tempfile::tempdir().unwrap();
+    let file = temp.path().join("notes.txt");
+    fs::write(&file, "saved before").unwrap();
+    // FILE_SHARE_READ and FILE_SHARE_WRITE
+    let mut options = fs::OpenOptions::new();
+    let open = options.read(true).write(true).share_mode(1 | 2);
+    for shared in [false, true] {
+        let held = open.open(&file).unwrap();
+        match shared {
+            // against writing alone
+            true => held.lock_shared().unwrap(),
+            false => held.lock().unwrap(),
+        }
+        for new in ["new", "something longer than before"] {
+            assert!(write(&file, new.as_bytes()).is_err());
+        }
+        drop(held);
+        assert_eq!("saved before", fs::read_to_string(&file).unwrap());
+    }
+    // open, but not locked: in place, and no longer than it is now
+    let held = open.open(&file).unwrap();
+    write(&file, b"new").unwrap();
+    drop(held);
+    assert_eq!("new", fs::read_to_string(&file).unwrap());
+    assert_eq!(vec!["notes.txt"], names(temp.path()));
+}
+
 /// What's saved is the same file to anything else: a link stays one, a hard
 /// link has the new text, and its permissions stay.
 #[cfg(unix)]
