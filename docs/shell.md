@@ -116,7 +116,10 @@
   command isn't found, like Homebrew's. Sh and the like run
   with `-c`, cmd.exe
   with `/d /s /c "…"` as a raw argument, PowerShell with
-  `-EncodedCommand`, and Git Bash with its command line always quoted (its
+  `-Command`, quoted (given it encoded, `-EncodedCommand`, it wrote its
+  errors and warnings as XML, `#< CLIXML`, as they go to no console; and a
+  script block of it lost the exit code, and `$input |` before that a
+  program's stdin), and Git Bash with its command line always quoted (its
   runtime globs an argument that isn't), in a process group of its own
   (a session, with a terminal; no console window on Windows, where it
   runs through cmd.exe, for UTF-8, as below). It runs once the copies applying would
@@ -230,8 +233,7 @@
   paths (`found`, as Command looks a program up), as cmd would look in
   the dir it runs in first. cmd runs nothing past its 8191 characters and
   exits with 0 (one of 8155 ran, one of 8355 didn't), so a command line
-  over `UTF8_CONSOLE_LINE` (8000) runs as before, in the OEM code page; a
-  PowerShell command's is longer than it looks, encoded (some 2.7 times).
+  over `UTF8_CONSOLE_LINE` (8000) runs as before, in the OEM code page.
   PowerShell also pipes to a program in UTF-8 (`$OutputEncoding`, ASCII
   in Windows PowerShell: `?`), with no BOM, which Windows PowerShell
   took from `[Console]::InputEncoding`, so that's set too (see

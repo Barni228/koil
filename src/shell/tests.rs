@@ -177,13 +177,6 @@ fn test_msvc_quoted() {
 }
 
 #[test]
-fn test_encoded() {
-    assert_eq!(encoded("a"), "YQA=");
-    assert_eq!(encoded("ab"), "YQBiAA==");
-    assert_eq!(encoded("abc"), "YQBiAGMA");
-}
-
-#[test]
 fn test_as_shown() {
     let shown = |s: &str| as_shown(s.as_bytes().to_vec(), false);
     assert_eq!(shown("a\r\nb\n\n\n"), "a\nb");
@@ -1300,6 +1293,28 @@ mod running_on_windows {
         let long = format!("'ok' # {}", "x".repeat(UTF8_CONSOLE_LINE));
         assert!(in_utf8_console("powershell", &windows_arguments("powershell", &long)).is_none());
         assert_eq!(run("powershell", &long, temp.path(), None).output, "ok");
+    }
+
+    /// What PowerShell says is wrong is text, which it was given as XML,
+    /// and it reads the command as it's written.
+    #[test]
+    fn test_powershell_errors() {
+        let temp = tempfile::tempdir().unwrap();
+        for input in [None, Some("a\n")] {
+            let ran = run("powershell", "Get-Item nope", temp.path(), input);
+            let said = format!("{}{}", ran.output, ran.errors);
+            assert!(said.starts_with("Get-Item : Cannot find path"), "{said}");
+            assert_eq!(ran.code, Some(1));
+        }
+        let ran = run("powershell", "Write-Warning 'é'", temp.path(), None);
+        assert_eq!(ran.output, "WARNING: é");
+        let command = r#"'say "hi" \" \' + "a b""c"; cmd /c exit 3; exit $LASTEXITCODE # x"#;
+        let ran = run("powershell", command, temp.path(), None);
+        assert_eq!(ran.output, r#"say "hi" \" \a b"c"#);
+        assert_eq!(ran.code, Some(3));
+        // a filter's program gets its lines
+        let ran = run("powershell", "findstr z", temp.path(), Some("zé\nb\n"));
+        assert_eq!(ran.output, "zé");
     }
 
     #[test]

@@ -19,7 +19,6 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use cxx_qt_lib::{QByteArray, QByteArrayBase64Options};
 use serde::{Deserialize, Serialize};
 use unicode_width::UnicodeWidthChar;
 
@@ -94,8 +93,8 @@ pub enum Kind {
     Fish,
     /// cmd.exe: `/s /c`, and double quotes.
     Cmd,
-    /// Windows PowerShell and PowerShell 7: the command encoded, and single
-    /// quotes, which curly ones (`’`) are too.
+    /// Windows PowerShell and PowerShell 7: `-Command`, and single quotes,
+    /// which curly ones (`’`) are too.
     PowerShell,
 }
 
@@ -2125,9 +2124,7 @@ fn command(
             command.args(["/d", "/s", "/c", line]);
         }
         Kind::PowerShell => {
-            command
-                .args(POWERSHELL_FLAGS)
-                .arg(encoded(&powershell_script(line)));
+            command.args(POWERSHELL_FLAGS).arg(powershell_script(line));
         }
     }
     command.current_dir(cwd);
@@ -2163,16 +2160,11 @@ fn command(
 
 /// What PowerShell is started with, before its command (see
 /// `powershell_script`).
-const POWERSHELL_FLAGS: [&str; 4] = [
-    "-NoLogo",
-    "-NoProfile",
-    "-NonInteractive",
-    "-EncodedCommand",
-];
+const POWERSHELL_FLAGS: [&str; 4] = ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command"];
 
-/// `line` as PowerShell is given it: encoded, as Windows PowerShell drops
-/// the quotes in a command given as an argument; without the progress
-/// records it writes to stderr when that isn't a console; and piping text
+/// `line` as PowerShell is given it: as text, not encoded, with which it
+/// writes its errors and warnings as XML when stderr isn't a console;
+/// without the progress records it writes there; and piping text
 /// to a program in UTF-8, as the console's code page is (see
 /// `in_utf8_console`), where Windows PowerShell's is ASCII, `?` for the
 /// rest. Its BOM, which Windows PowerShell writes before it, comes from
@@ -2198,7 +2190,8 @@ fn windows_arguments(shell: &str, line: &str) -> String {
         // vim).
         Kind::Cmd => format!("/d /s /c \"{line}\""),
         Kind::PowerShell => {
-            let script = encoded(&powershell_script(line));
+            // Quoted, as it would drop the quotes in it otherwise.
+            let script = msvc_quoted(&powershell_script(line));
             format!("{} {script}", POWERSHELL_FLAGS.join(" "))
         }
     }
@@ -2299,14 +2292,6 @@ fn msvc_quoted(arg: &str) -> String {
     quoted.extend(std::iter::repeat_n('\\', 2 * backslashes));
     quoted.push('"');
     quoted
-}
-
-/// `script` as PowerShell's `-EncodedCommand` takes it: UTF-16LE, in
-/// base64.
-fn encoded(script: &str) -> String {
-    let bytes: Vec<u8> = script.encode_utf16().flat_map(u16::to_le_bytes).collect();
-    let base64 = QByteArray::from(bytes.as_slice()).to_base64(QByteArrayBase64Options::default());
-    String::from_utf8_lossy(base64.as_slice()).into_owned()
 }
 
 /// Which quote a place in a command line is in.
