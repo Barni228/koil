@@ -964,10 +964,10 @@ mod running {
         let pid = started.child.id();
         // Once it's past its `trap`.
         thread::sleep(Duration::from_millis(300));
-        signal(pid, Signal::Interrupt);
+        send(pid, Signal::Interrupt);
         thread::sleep(Duration::from_millis(300));
         let at = Instant::now();
-        signal(pid, Signal::HangUp);
+        send(pid, Signal::HangUp);
         assert_eq!(started.finish(&running, |_| {}).code, None);
         assert!(at.elapsed() < Duration::from_secs(50));
         // and what's closed is stopped, as by Esc
@@ -1595,6 +1595,63 @@ mod running_on_windows {
             .map(|entry| entry.unwrap().file_name())
             .collect();
         assert_eq!(left, ["%TEMP% & echo RAN", "100%.txt", "a"]);
+    }
+
+    /// Stopped, a command ends with all it started, also what Git Bash's
+    /// programs and `start` leave with no parent there, and at once.
+    #[test]
+    fn test_stop() {
+        // What says that a program is this test's: how long it sleeps.
+        let mark = format!("29.{}", std::process::id());
+        let mut commands = vec![(
+            "cmd".to_string(),
+            format!(
+                "cmd /c \"start /b powershell sleep {mark}\" & echo >up & ping -n 30 127.0.0.1"
+            ),
+        )];
+        if let Some(bash) = shells().into_iter().find(|shell| shell.name == "Git Bash") {
+            for command in [
+                format!("touch up; sleep {mark}; echo"),
+                format!("(sleep {mark} &); touch up; sleep {mark} | cat"),
+            ] {
+                commands.push((bash.path.clone(), command));
+            }
+        }
+        thread::scope(|scope| {
+            for (shell, command) in commands {
+                scope.spawn(move || {
+                    let temp = tempfile::tempdir().unwrap();
+                    let request = Request {
+                        shell,
+                        command: command.clone(),
+                        cwd: temp.path().into(),
+                        ..Request::default()
+                    };
+                    let running = Running::default();
+                    let (_, started) = start(&request, &running).unwrap();
+                    let up = temp.path().join("up");
+                    let stopping = running.clone();
+                    let took = thread::spawn(move || {
+                        while !up.exists() {
+                            thread::sleep(Duration::from_millis(20));
+                        }
+                        // What comes after it is up too.
+                        thread::sleep(Duration::from_millis(400));
+                        let at = Instant::now();
+                        stopping.stop();
+                        at.elapsed()
+                    });
+                    assert!(started.finish(&running, |_| {}).stopped, "{command}");
+                    assert!(took.join().unwrap() < Duration::from_millis(100));
+                });
+            }
+        });
+        let command = format!(
+            "(Get-CimInstance Win32_Process | Where-Object {{ $_.ProcessId -ne $PID -and \
+             $_.Name -ne 'cmd.exe' -and $_.CommandLine -like '*{mark}*' }}).CommandLine"
+        );
+        let left = run("powershell", &command, &env::temp_dir(), None);
+        assert_eq!((left.output.as_str(), left.code), ("", Some(0)));
     }
 
     /// A command runs in the dir that's open, also in one cmd.exe can't be

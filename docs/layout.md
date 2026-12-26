@@ -65,8 +65,9 @@
   tests (`src/shell/tests.rs`) run sh on Unix (and each shell there is,
   for names that are hard to quote), and cmd.exe and PowerShell on
   Windows. `src/shell/names.ps1` runs a PowerShell command that has names
-  with brackets, and `src/shell/drive.rs` (Windows only) is the drive
-  letter of a dir that commands can't run in (`Drive`).
+  with brackets, and Windows only are `src/shell/drive.rs`, the drive
+  letter of a dir that commands can't run in (`Drive`), and
+  `src/shell/job.rs`, what stops all a command started (`Job`).
 - `src/sizes.rs`: `Sizes`, which counts the sizes of dirs on its own
   threads and keeps them (see Kept sizes). Its tests
   (`src/sizes/tests.rs`) use a temp dir.

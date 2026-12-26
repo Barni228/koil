@@ -24,6 +24,8 @@ use unicode_width::UnicodeWidthChar;
 
 #[cfg(windows)]
 mod drive;
+#[cfg(windows)]
+mod job;
 
 use crate::{listing, stored};
 
@@ -78,10 +80,6 @@ const READING: &str = "KOIL_RESOLVING_ENVIRONMENT";
 /// What a shell prints that's its own, not the environment it sets up
 /// (where it was, how deep it is), or this read's.
 const NOT_ENVIRONMENT: [&str; 5] = ["PWD", "OLDPWD", "SHLVL", "_", READING];
-
-/// cmd.exe and the shells it starts get no console window.
-#[cfg(windows)]
-const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 /// How a shell reads its command line.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -442,6 +440,21 @@ struct Process {
     /// done.
     #[cfg(windows)]
     drive: Option<drive::Drive>,
+    #[cfg_attr(not(windows), allow(dead_code))]
+    group: Group,
+}
+
+impl Process {
+    /// Sends the command and what it started (its process group, see
+    /// `command`) `signal`. On Windows, ends them (see `Job`), at once.
+    fn signal(&self, signal: Signal) {
+        #[cfg(unix)]
+        send(self.pid, signal);
+        #[cfg(windows)]
+        if signal != Signal::HangUp {
+            self.group.end();
+        }
+    }
 }
 
 impl Running {
@@ -469,18 +482,25 @@ impl Running {
         let pid = match self.lock().as_mut() {
             Some(process) => {
                 process.stopped = true;
+                process.signal(Signal::Interrupt);
                 process.pid
             }
             None => return,
         };
-        signal(pid, Signal::Interrupt);
         let running = self.clone();
         thread::spawn(move || {
             thread::sleep(KILL_AFTER);
-            if running.lock().as_ref().is_some_and(|p| p.pid == pid) {
-                signal(pid, Signal::Kill);
+            if let Some(process) = running.lock().as_ref().filter(|p| p.pid == pid) {
+                process.signal(Signal::Kill);
             }
         });
+    }
+
+    /// Kills the command running, which nothing waits for any more.
+    fn kill(&self) {
+        if let Some(process) = self.lock().take() {
+            process.signal(Signal::Kill);
+        }
     }
 
     /// `stop`, as the window closes: it's told so too, as when a terminal
@@ -489,7 +509,7 @@ impl Running {
     pub fn hang_up(&self) {
         self.stop();
         if let Some(process) = self.lock().as_mut() {
-            signal(process.pid, Signal::HangUp);
+            process.signal(Signal::HangUp);
             // Koil may be gone before it's done.
             #[cfg(windows)]
             drop(process.drive.take());
@@ -497,7 +517,7 @@ impl Running {
     }
 }
 
-/// What `signal` sends.
+/// What `Process::signal` sends.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Signal {
     /// Ctrl-C's.
@@ -507,36 +527,20 @@ enum Signal {
     Kill,
 }
 
-/// Sends the command `pid` and what it started (its process group, see
-/// `command`) `signal`. On Windows, kills its process tree, once.
-fn signal(pid: u32, signal: Signal) {
-    #[cfg(unix)]
-    {
-        let Ok(group) = libc::pid_t::try_from(pid) else {
-            return;
-        };
-        let signal = match signal {
-            Signal::Interrupt => libc::SIGINT,
-            Signal::HangUp => libc::SIGHUP,
-            Signal::Kill => libc::SIGKILL,
-        };
-        // SAFETY: kill only sends a signal; a group that's gone is an error
-        // it returns, which doesn't matter here.
-        unsafe { libc::kill(-group, signal) };
-    }
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        if signal == Signal::HangUp {
-            return;
-        }
-        let _ = Command::new("taskkill")
-            .args(["/T", "/F", "/PID", &pid.to_string()])
-            .creation_flags(CREATE_NO_WINDOW)
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status();
-    }
+/// Sends the process group `pid` leads `signal`.
+#[cfg(unix)]
+fn send(pid: u32, signal: Signal) {
+    let Ok(group) = libc::pid_t::try_from(pid) else {
+        return;
+    };
+    let signal = match signal {
+        Signal::Interrupt => libc::SIGINT,
+        Signal::HangUp => libc::SIGHUP,
+        Signal::Kill => libc::SIGKILL,
+    };
+    // SAFETY: kill only sends a signal; a group that's gone is an error it
+    // returns, which doesn't matter here.
+    unsafe { libc::kill(-group, signal) };
 }
 
 /// Whether commands can write to a terminal of Koil's (see
@@ -563,6 +567,21 @@ fn terminal_environment(columns: u16, rows: u16) -> Vec<(&'static str, String)> 
     vars
 }
 
+/// What holds a command and all it starts: on Windows a job, elsewhere its
+/// process group, which goes by its ID.
+#[cfg(windows)]
+type Group = job::Job;
+#[cfg(not(windows))]
+type Group = ();
+
+/// Starts `command`, and what holds it.
+fn spawn(command: &mut Command) -> io::Result<(Child, Group)> {
+    #[cfg(windows)]
+    return job::Job::spawn(command);
+    #[cfg(not(windows))]
+    Ok((command.spawn()?, ()))
+}
+
 /// Starts `command` with a terminal of Koil's of `columns` by `rows` as
 /// its stdout and stderr (see `open_terminal`), and sends what it writes
 /// there to `sender` (see `read`).
@@ -571,10 +590,10 @@ fn spawn_in_terminal(
     mut command: Command,
     (columns, rows): (u16, u16),
     sender: SyncSender<(usize, Option<Vec<u8>>)>,
-) -> io::Result<Child> {
+) -> io::Result<(Child, Group)> {
     let (ours, theirs) = open_terminal(columns, rows)?;
     command.stdout(theirs.try_clone()?).stderr(theirs);
-    let child = command.spawn()?;
+    let child = spawn(&mut command)?;
     // Its end, without which reading would never end.
     drop(command);
     read(Some(std::fs::File::from(ours)), 0, sender);
@@ -586,7 +605,7 @@ fn spawn_in_terminal(
     _command: Command,
     _size: (u16, u16),
     _sender: SyncSender<(usize, Option<Vec<u8>>)>,
-) -> io::Result<Child> {
+) -> io::Result<(Child, Group)> {
     Err(io::ErrorKind::Unsupported.into())
 }
 
@@ -676,7 +695,7 @@ pub fn start(request: &Request, running: &Running) -> Result<(String, Started), 
     let (cwd, drive) = drive::place(&cwd).map_err(cant)?;
     let mut command = command(&request.shell, &line, &cwd, request.environment, terminal);
     let (sender, output) = mpsc::sync_channel(16);
-    let mut child;
+    let (mut child, group);
     command.stdin(if request.input.is_some() {
         Stdio::piped()
     } else {
@@ -684,18 +703,18 @@ pub fn start(request: &Request, running: &Running) -> Result<(String, Started), 
     });
     if filter {
         command.stdout(Stdio::piped()).stderr(Stdio::piped());
-        child = command.spawn().map_err(cant)?;
+        (child, group) = spawn(&mut command).map_err(cant)?;
         read(child.stdout.take(), 0, sender.clone());
         read(child.stderr.take(), 1, sender);
     } else if let Some(size) = terminal {
-        child = spawn_in_terminal(command, size, sender).map_err(cant)?;
+        (child, group) = spawn_in_terminal(command, size, sender).map_err(cant)?;
     } else {
         // Both through one pipe, so they're in the order they were written.
         let (reader, writer) = io::pipe().map_err(cant)?;
         command
             .stdout(writer.try_clone().map_err(cant)?)
             .stderr(writer);
-        child = command.spawn().map_err(cant)?;
+        (child, group) = spawn(&mut command).map_err(cant)?;
         // Its ends of the pipe, without which reading would never end.
         drop(command);
         read(Some(reader), 0, sender);
@@ -705,6 +724,7 @@ pub fn start(request: &Request, running: &Running) -> Result<(String, Started), 
         stopped: false,
         #[cfg(windows)]
         drive,
+        group,
     });
     if let (Some(input), Some(mut stdin)) = (request.input.clone(), child.stdin.take()) {
         // A command that ends without reading all of it makes this fail,
@@ -754,11 +774,9 @@ impl Started {
     /// the command is killed, and Koil told so: it would wait for good,
     /// taking no keys, with the unsaved changes it has.
     pub fn finish(self, running: &Running, tell: impl FnMut(Output)) -> Ran {
-        let pid = self.child.id();
         let read = AssertUnwindSafe(|| self.read_to_end(running, tell));
         catch_unwind(read).unwrap_or_else(|_| {
-            signal(pid, Signal::Kill);
-            running.end();
+            running.kill();
             Ran {
                 error: "Koil can't read what it writes (a bug in Koil)".to_string(),
                 ..Ran::default()
@@ -2041,7 +2059,10 @@ fn read_environment(
             Ok((_, Some(chunk))) => bytes.extend(chunk),
             Ok((_, None)) | Err(RecvTimeoutError::Disconnected) => break None,
             Err(RecvTimeoutError::Timeout) => {
-                signal(child.id(), Signal::Kill);
+                #[cfg(unix)]
+                send(child.id(), Signal::Kill);
+                #[cfg(not(unix))]
+                let _ = child.kill();
                 break None;
             }
         }
@@ -2172,11 +2193,6 @@ fn command(
             },
             None => command.process_group(0),
         };
-    }
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        command.creation_flags(CREATE_NO_WINDOW);
     }
     command
 }

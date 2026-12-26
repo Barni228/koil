@@ -152,8 +152,12 @@
   edits them, and whose lines making them would show again (`:%!sort`
   with its output rejected, as the text changed). Meanwhile vim waits (`Vim.waiting`,
   "Running (Esc to stop)"): keys do nothing but Esc and Ctrl-C, which stop
-  it (`Running::stop`: SIGINT to the group, SIGKILL a second later;
-  `taskkill /T /F` on Windows), a macro running it waits too (`runChunk`
+  it (`Running::stop`: SIGINT to the group, SIGKILL a second later; on
+  Windows a command runs in a job, `shell/job.rs`, which ends at once with
+  all that was started in it: `taskkill /T` goes by each process's parent,
+  so it left what Git Bash's own programs were, as in `:!sleep 100; echo`,
+  whose parent is gone once they run, and froze the window for 0.3 s. Git
+  Bash has them leave a job that lets it, so this one doesn't), a macro running it waits too (`runChunk`
   stops; `endWait` goes on), and `boxOpen` keeps the menu, drops and syncs
   from changing anything. Its stdout and stderr go to a terminal of
   Koil's (see Terminal below), or else through one pipe (`io::pipe`), in
