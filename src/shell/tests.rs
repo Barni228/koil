@@ -1597,6 +1597,78 @@ mod running_on_windows {
         assert_eq!(left, ["%TEMP% & echo RAN", "100%.txt", "a"]);
     }
 
+    /// A name that Windows reads as another's (`a.`, which is `a` to it) is
+    /// that file as `%`: `del` on `a.` deleted `a`, beside it.
+    #[test]
+    fn test_misread_names() {
+        // A shell, what runs in it, on which names, what that prints, and
+        // which are left of FILES.
+        type Case = (
+            &'static str,
+            &'static str,
+            &'static [&'static str],
+            &'static str,
+            Vec<&'static str>,
+        );
+        const FILES: [&str; 6] = ["a", "a.", "b", "b ", r"x\f", r"x.\f"];
+        let (all, but) = (FILES.to_vec(), |gone: &[&str]| {
+            let left = FILES.iter().filter(|file| !gone.contains(file));
+            left.copied().collect::<Vec<_>>()
+        });
+        let cases: [Case; 15] = [
+            ("cmd", "del %", &["a."], "", but(&["a."])),
+            ("cmd", "del \"%\"", &["b "], "", but(&["b "])),
+            ("cmd", "del %", &["a.", "b "], "", but(&["a.", "b "])),
+            ("cmd", "del %:p", &["a."], "", but(&["a."])),
+            ("cmd", "del %", &["a"], "", but(&["a"])),
+            ("cmd", "type %", &["a."], "a.", all.clone()),
+            ("cmd", "type %", &[r"x.\f"], r"x.\f", all.clone()),
+            ("cmd", "echo %:t", &["a."], "a.", all.clone()),
+            ("powershell", "del %", &["a."], "", but(&["a."])),
+            ("powershell", "rm %", &["a.", "b "], "", but(&["a.", "b "])),
+            ("powershell", "rm '%'", &["b "], "", but(&["b "])),
+            ("powershell", "gc %", &["a."], "a.", all.clone()),
+            ("powershell", "gc \"%\"", &[r"x.\f"], r"x.\f", all.clone()),
+            ("powershell", "cmd /c type %", &["a."], "a.", all.clone()),
+            ("powershell", "echo %:t", &["a."], "a.", all),
+        ];
+        let temp = tempfile::tempdir().unwrap();
+        thread::scope(|scope| {
+            for (n, (shell, command, names, output, left)) in cases.into_iter().enumerate() {
+                let dir = temp.path().join(n.to_string());
+                scope.spawn(move || {
+                    let exact = |name: &str| names::exact(&dir.join(name)).into_owned();
+                    for file in FILES {
+                        std::fs::create_dir_all(exact(file).parent().unwrap()).unwrap();
+                        std::fs::write(exact(file), file).unwrap();
+                    }
+                    let request = Request {
+                        shell: shell.into(),
+                        command: command.into(),
+                        cwd: dir.clone(),
+                        file: Paths {
+                            paths: names.iter().map(|name| dir.join(name)).collect(),
+                            ..Paths::default()
+                        },
+                        ..Request::default()
+                    };
+                    let running = Running::default();
+                    let (_, started) = start(&request, &running).unwrap();
+                    let ran = started.finish(&running, |_| {});
+                    let there = |file: &&str| {
+                        std::fs::read_to_string(exact(file)).is_ok_and(|text| text == *file)
+                    };
+                    let still: Vec<_> = FILES.into_iter().filter(there).collect();
+                    assert_eq!(
+                        (ran.output.as_str(), ran.code, still),
+                        (output, Some(0), left),
+                        "{shell}: {command} on {names:?}"
+                    );
+                });
+            }
+        });
+    }
+
     /// Stopped, a command ends with all it started, also what Git Bash's
     /// programs and `start` leave with no parent there, and at once.
     #[test]

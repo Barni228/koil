@@ -1,8 +1,6 @@
 use std::borrow::Cow;
 use std::io;
 use std::ops::Range;
-#[cfg(windows)]
-use std::path::Component;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::process::{Command, Stdio};
@@ -2078,7 +2076,7 @@ fn reveal(path: &Path) -> io::Result<()> {
         command
     };
     #[cfg(windows)]
-    if !misread(path) && !explorer_reads(path) {
+    if !names::misread(path) && !explorer_reads(path) {
         return shell_select(path);
     }
     #[cfg(not(target_os = "macos"))]
@@ -2108,7 +2106,7 @@ fn open_in_app(path: &Path) -> Result<(), String> {
     }
     // Explorer shows some folder instead of a file it can't be given.
     #[cfg(windows)]
-    if misread(path) || !explorer_reads(path) {
+    if names::misread(path) || !explorer_reads(path) {
         return shell_open(path).map_err(|why| format!("Can't open “{shown}”: {why}"));
     }
     // Explorer exits with 1 whatever happened (and asks which app itself),
@@ -2250,23 +2248,13 @@ pub fn named(apps: &[App], name: &str) -> Vec<App> {
 #[cfg(windows)]
 fn for_explorer(path: &Path) -> String {
     let text = path.to_string_lossy().replace('/', "\\");
-    if misread(path) {
+    if names::misread(path) {
         return text;
     }
     match text.strip_prefix(r"\\?\UNC\") {
         Some(rest) => format!(r"\\{rest}"),
         None => text.strip_prefix(r"\\?\").unwrap_or(&text).to_string(),
     }
-}
-
-/// Whether one of `path`'s names can't be written without a `\\?\` before
-/// it (see [`names::can_be`]).
-#[cfg(windows)]
-fn misread(path: &Path) -> bool {
-    path.components().any(|part| match part {
-        Component::Normal(name) => !names::can_be(&name.to_string_lossy()),
-        _ => false,
-    })
 }
 
 /// Whether Explorer shows and opens the file at `path` when it's given it:

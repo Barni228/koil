@@ -27,7 +27,7 @@ mod drive;
 #[cfg(windows)]
 mod job;
 
-use crate::{listing, stored};
+use crate::{listing, names, stored};
 
 /// How much of a command's output (stdout and stderr together) is kept to
 /// show, its last lines: how many of them, of how many bytes together, and
@@ -2969,6 +2969,9 @@ fn written(word: &str, kind: Kind, quote: Quote) -> String {
 /// between its parts, but for cmd.exe and PowerShell on Windows, `\`. A
 /// relative path that starts with `-` starts with `./`, so it isn't read
 /// as an option, as does one that would be the home dir (see `is_home`).
+/// For those two, one that Windows reads as another is whole and verbatim
+/// (`\\?\C:\dir\a.`): `del a.` deleted `a`. Not only a name (`%:t`), or an
+/// extension.
 fn word(file: &Path, cwd: &Path, kind: Kind, modifiers: &[char]) -> String {
     let slashes = |path: &Path| match cfg!(windows) {
         true => path.to_string_lossy().replace('\\', "/"),
@@ -2987,8 +2990,15 @@ fn word(file: &Path, cwd: &Path, kind: Kind, modifiers: &[char]) -> String {
         word = format!("./{word}");
     }
     // A URL (`<cfile>` on one) keeps its `/`s.
-    match cfg!(windows) && !kind.is_unix() && !full.contains("://") {
-        true => word.replace('/', "\\"),
+    if !cfg!(windows) || kind.is_unix() || full.contains("://") {
+        return word;
+    }
+    let word = word.replace('/', "\\");
+    let is_path = !matches!(modifiers.last(), Some('t' | 'e'));
+    match is_path && names::misread(Path::new(&word)) {
+        true => names::exact(&cwd.join(&word))
+            .to_string_lossy()
+            .into_owned(),
         false => word,
     }
 }

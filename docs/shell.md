@@ -49,6 +49,14 @@
   `del /q "%CD%"`, on a file called that, deleted all of the dir's. So a
   name with more than one `%` has them written as a variable that holds
   one (`PERCENT`, `%KOIL_PERCENT%`), as cmd fills them in only once.
+  Windows drops a dot or a space at a name's end, so `del %` on `a.`
+  deleted `a` in cmd, for good, and `type %` and PowerShell's
+  `Get-Content %` showed it. So for those two a path with such a name in it
+  (or `aux`: `names::misread`) is written whole and verbatim,
+  `\\?\C:\dir\a.`, which is read as it is (`word`). Some programs may not
+  take one, and then say so. `%:t` stays the name alone, and Git Bash
+  reads the name right. A name typed by hand, or by Tab, is the shell's to
+  read: `del a.` deletes `a` in any cmd.
   PowerShell's own commands also take a path as a pattern, quoted or not:
   `Remove-Item 'a[1].txt'` deleted `a1.txt`, beside it. So a name with
   brackets is written as PowerShell's own Tab does (``'a`[1`].txt'``,

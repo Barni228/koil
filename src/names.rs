@@ -42,15 +42,22 @@ fn on_windows(name: &str) -> bool {
     !name.contains(reserved) && !name.ends_with(['.', ' ']) && !device
 }
 
-/// `path` as Windows takes it for the file that's called so, not for
-/// another, or a device: verbatim if any of its names can't be one (see
-/// [`can_be`]). As it is anywhere else, or if it isn't whole (`a.txt`).
-pub fn exact(path: &Path) -> Cow<'_, Path> {
+/// Whether Windows takes `path` for another, or a device, unless it's
+/// verbatim: one of its names can't be one there (see [`can_be`]). Never
+/// anywhere else.
+pub fn misread(path: &Path) -> bool {
     let odd = |part: Component| match part {
         Component::Normal(name) => name.to_str().is_some_and(|name| !can_be(name)),
         _ => false,
     };
-    if !cfg!(windows) || !path.has_root() || !path.components().any(odd) {
+    cfg!(windows) && path.components().any(odd)
+}
+
+/// `path` as Windows takes it for the file that's called so, not for
+/// another, or a device: verbatim if it'd be (see [`misread`]). As it is
+/// anywhere else, or if it isn't whole (`a.txt`).
+pub fn exact(path: &Path) -> Cow<'_, Path> {
+    if !path.has_root() || !misread(path) {
         return Cow::Borrowed(path);
     }
     let whole = link::normalized(path);
