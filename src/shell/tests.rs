@@ -197,6 +197,46 @@ fn test_expand_powershell_names() {
     }
 }
 
+/// cmd fills in variables in quotes too, so a name that could be one's has
+/// its `%`s written by a variable that holds one.
+#[test]
+fn test_expand_cmd_variables() {
+    let cmd = |command, files: &[&str]| expanded(command, Kind::Cmd, files).unwrap();
+    assert_eq!(
+        cmd("del %", &["%CD%"]),
+        "del \"%KOIL_PERCENT%CD%KOIL_PERCENT%\""
+    );
+    assert_eq!(
+        cmd("type \"x %\"", &["%OS% a"]),
+        "type \"x %KOIL_PERCENT%OS%KOIL_PERCENT% a\""
+    );
+    // one alone can't, and the user's own are as they are
+    assert_eq!(
+        cmd(r"type % \%OS\%", &["100%.txt"]),
+        "type \"100%.txt\" %OS%"
+    );
+    assert_eq!(
+        expanded("cat %", Kind::Sh, &["%CD%"]),
+        Ok("cat '%CD%'".into())
+    );
+    // as Tab writes it, which it reads back as the name
+    for (name, quote, written) in [
+        ("%OS%", Quote::None, r"\%KOIL_PERCENT\%OS\%KOIL_PERCENT\%"),
+        (
+            "%OS% a/",
+            Quote::Double,
+            r"\%KOIL_PERCENT\%OS\%KOIL_PERCENT\% a/",
+        ),
+        ("100%", Quote::None, r"100\%"),
+    ] {
+        assert_eq!(typed(name, Kind::Cmd, quote), written);
+        let open = if quote == Quote::Double { "\"" } else { "" };
+        let (word, _, _) = word_before(&format!("type {open}{written}"), Kind::Cmd);
+        let read: String = word.iter().map(|&(c, _, _)| c).collect();
+        assert_eq!(read, name);
+    }
+}
+
 #[test]
 fn test_msvc_quoted() {
     assert_eq!(msvc_quoted("ls"), r#""ls""#);
@@ -1437,6 +1477,46 @@ mod running_on_windows {
         let command = "$input | ForEach-Object { \"$_ $((gc 'x`[1`]'))\" }";
         let ran = run("powershell", command, temp.path(), Some("a\nb\n"));
         assert_eq!(ran.output, "a X\nb X");
+    }
+
+    /// A file named as a variable is, isn't what that holds: `del` on
+    /// `%CD%` deleted all the dir's files.
+    #[test]
+    fn test_cmd_variables() {
+        let temp = tempfile::tempdir().unwrap();
+        let dir = temp.path();
+        for name in ["a", "100%.txt", "%CD%", "%OS%.txt", "%TEMP% & echo RAN"] {
+            std::fs::write(dir.join(name), name).unwrap();
+        }
+        let run_on = |command: &str, names: &[&str]| {
+            let request = Request {
+                shell: "cmd".into(),
+                command: command.into(),
+                cwd: dir.into(),
+                file: Paths {
+                    paths: names.iter().map(|name| dir.join(name)).collect(),
+                    ..Paths::default()
+                },
+                ..Request::default()
+            };
+            let running = Running::default();
+            let (_, started) = start(&request, &running).unwrap();
+            started.finish(&running, |_| {}).output
+        };
+        assert_eq!(run_on("type %", &["%OS%.txt"]), "%OS%.txt");
+        assert_eq!(run_on("type \"%\"", &["100%.txt"]), "100%.txt");
+        assert_eq!(
+            run_on("type %", &["%TEMP% & echo RAN"]),
+            "%TEMP% & echo RAN"
+        );
+        let typed = typed("%OS%.txt", Kind::Cmd, Quote::None);
+        assert_eq!(run_on(&format!("type {typed}"), &[]), "%OS%.txt");
+        assert_eq!(run_on(r"echo \%OS\%", &[]), "Windows_NT");
+        run_on("del /q %", &["%CD%", "%OS%.txt"]);
+        let left: Vec<_> = (std::fs::read_dir(dir).unwrap())
+            .map(|entry| entry.unwrap().file_name())
+            .collect();
+        assert_eq!(left, ["%TEMP% & echo RAN", "100%.txt", "a"]);
     }
 
     /// A command runs in the dir that's open, also in one cmd.exe can't be

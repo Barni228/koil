@@ -45,6 +45,10 @@
   reads an `!` and a line break in quotes too, and PowerShell takes a curly
   quote for a straight one, as in `John’s notes.txt`. `test_shells` tries
   hard names in each Unix shell there is.
+  cmd.exe fills in variables in quotes too, where nothing escapes a `%`:
+  `del /q "%CD%"`, on a file called that, deleted all of the dir's. So a
+  name with more than one `%` has them written as a variable that holds
+  one (`PERCENT`, `%KOIL_PERCENT%`), as cmd fills them in only once.
   PowerShell's own commands also take a path as a pattern, quoted or not:
   `Remove-Item 'a[1].txt'` deleted `a1.txt`, beside it. So a name with
   brackets is written as PowerShell's own Tab does (``'a`[1`].txt'``,

@@ -2141,8 +2141,14 @@ fn command(
             command.args(POWERSHELL_FLAGS).arg(powershell_script(line));
         }
     }
-    if Kind::of(shell) == Kind::PowerShell && has_pattern_escape(line) {
-        command.env(POWERSHELL_LINE, line);
+    match Kind::of(shell) {
+        Kind::PowerShell if has_pattern_escape(line) => {
+            command.env(POWERSHELL_LINE, line);
+        }
+        Kind::Cmd if line.contains(PERCENT) => {
+            command.env(PERCENT.trim_matches('%'), "%");
+        }
+        _ => {}
     }
     command.current_dir(cwd);
     if let Some((columns, rows)) = terminal {
@@ -2522,7 +2528,23 @@ fn word_before(command: &str, kind: Kind) -> (Vec<Typed>, Quote, bool) {
         at += c.len_utf16();
         i += 1;
     }
+    // A name's `%`, as `typed` writes it for cmd.
+    let is_percent = |part: &[Typed]| part.iter().map(|&(c, _, _)| c).eq(PERCENT.chars());
+    while let Some(at) = word.windows(PERCENT.len()).position(is_percent) {
+        word.drain(at + 1..at + PERCENT.len());
+    }
     (word, quote, first)
+}
+
+/// How a `%` of a name that cmd could take for a variable (`%CD%`) is
+/// written: as a variable that holds one, as cmd fills them in in quotes
+/// too, where nothing escapes a `%`, but only once.
+const PERCENT: &str = "%KOIL_PERCENT%";
+
+/// Whether `kind`'s shell could take a part of `name` for a variable, so
+/// its `%`s are written as `PERCENT`.
+fn has_variable(name: &str, kind: Kind) -> bool {
+    kind == Kind::Cmd && name.matches('%').count() > 1
 }
 
 /// `name` (one Tab completes to) written where `quote` is open in `kind`'s
@@ -2553,9 +2575,14 @@ fn typed_start(name: &str, kind: Kind, quote: Quote, whole: bool) -> String {
         typed.push('"');
         quote = Quote::Double;
     }
+    let variable = has_variable(name, kind);
     let chars: Vec<char> = name.chars().collect();
     for (i, &c) in chars.iter().enumerate() {
         match (kind, quote, c) {
+            (_, _, '%') if variable => {
+                typed.push_str(&PERCENT.replace('%', r"\%"));
+                continue;
+            }
             (_, _, '%') => typed.push('\\'),
             (_, Quote::Single | Quote::Double, '<') if is_cfile(&chars[i..]) => typed.push('\\'),
             (_, Quote::None, c)
@@ -2783,7 +2810,7 @@ fn inserted(words: &[String], kind: Kind, quote: Quote) -> String {
     let apart = || (words.iter().map(|w| quoted(w, kind)).collect::<Vec<_>>()).join(" ");
     match (quote, words) {
         (Quote::None, _) => apart(),
-        (_, [word]) => word.chars().map(|c| in_quote(c, kind, quote)).collect(),
+        (_, [word]) => written(word, kind, quote),
         (Quote::Single, _) => format!("'{}'", apart()),
         (Quote::Double, _) => format!("\"{}\"", apart()),
     }
@@ -2799,8 +2826,17 @@ pub fn quoted(word: &str, kind: Kind) -> String {
         Kind::Cmd => ('"', Quote::Double),
         _ => ('\'', Quote::Single),
     };
-    let word: String = word.chars().map(|c| in_quote(c, kind, quote)).collect();
-    format!("{mark}{word}{mark}")
+    format!("{mark}{}{mark}", written(word, kind, quote))
+}
+
+/// `word` where `quote` is open (a `Quote::Single` or `Double`) in `kind`'s
+/// command line, to be itself.
+fn written(word: &str, kind: Kind, quote: Quote) -> String {
+    let written: String = word.chars().map(|c| in_quote(c, kind, quote)).collect();
+    match has_variable(word, kind) {
+        true => written.replace('%', PERCENT),
+        false => written,
+    }
 }
 
 /// How `%` writes `file` (an absolute path, or a URL for `<cfile>`) in a
