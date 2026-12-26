@@ -108,7 +108,9 @@
   path that reaches a file called so (`can_be`, `exact`, `can_save`; see
   Names Windows reads as another). Its tests are in `src/names/tests.rs`.
 - `src/temp.rs`: a window's dirs in the temp dir (`TempDir`), taken away
-  as it closes: the scratchpad's file and what's unpacked of zips.
+  as it closes: the scratchpad's file and what's unpacked of zips; and
+  those that other Koils left (`take_leftovers`, and `is_leftover`, which
+  save.rs asks too). Its tests are in `src/temp/tests.rs`.
 - `src/preview.rs`: what the preview pane shows of a path (`read`, see
   Preview): a text file's first lines, a folder's entries as its listing
   would have them, what a zip has (`archive`), or that its picture shows

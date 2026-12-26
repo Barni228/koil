@@ -10,6 +10,8 @@ use std::path::PathBuf;
 #[cfg(any(target_os = "macos", windows))]
 use std::time::{SystemTime, UNIX_EPOCH};
 
+#[cfg(any(target_os = "macos", windows))]
+use crate::temp::{is_leftover, runs};
 use crate::{names, stored};
 
 #[cfg(test)]
@@ -272,54 +274,10 @@ fn take_leftovers(dir: &Path) {
         let Ok(meta) = item.metadata() else {
             continue;
         };
-        if meta.is_file() && is_leftover(&name.to_string_lossy(), now - changed(&meta), runs) {
+        if meta.is_file() && is_leftover(NEW, &name.to_string_lossy(), now - changed(&meta), runs) {
             let _ = fs::remove_file(item.path());
         }
     }
-}
-
-/// Whether a program with this pid runs.
-#[cfg(target_os = "macos")]
-fn runs(pid: u32) -> bool {
-    // SAFETY: signal 0 is only a check, which nothing is sent for.
-    let sent = unsafe { libc::kill(pid as i32, 0) } == 0;
-    sent || io::Error::last_os_error().raw_os_error() != Some(libc::ESRCH)
-}
-
-/// Whether a program with this pid runs.
-#[cfg(windows)]
-fn runs(pid: u32) -> bool {
-    use windows_sys::Win32::Foundation::{CloseHandle, ERROR_INVALID_PARAMETER};
-    use windows_sys::Win32::System::Threading::{OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION};
-    // SAFETY: the handle is closed, and nothing is done with it.
-    unsafe {
-        let program = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
-        if program.is_null() {
-            // What it says when there's none, not one it may not open.
-            return io::Error::last_os_error().raw_os_error()
-                != Some(ERROR_INVALID_PARAMETER as i32);
-        }
-        CloseHandle(program);
-    }
-    true
-}
-
-/// Whether the file `name`, last changed `age` seconds ago, is one a Koil
-/// that was killed left: one of `replace`'s, whose Koil doesn't run. On a
-/// share it can be another computer's, which `runs` doesn't know of, but
-/// none writes a file for an hour.
-#[cfg(any(target_os = "macos", windows))]
-fn is_leftover(name: &str, age: i64, runs: impl Fn(u32) -> bool) -> bool {
-    const LONGEST: i64 = 60 * 60;
-    let rest = name.strip_prefix(NEW).and_then(|rest| rest.split_once('-'));
-    let Some((pid, number)) = rest else {
-        return false;
-    };
-    let digits = |text: &str| !text.is_empty() && text.bytes().all(|b| b.is_ascii_digit());
-    digits(pid)
-        && digits(number)
-        && age > LONGEST
-        && pid.parse().is_ok_and(|pid| pid > 0 && !runs(pid))
 }
 
 /// Whether writing failed as there's no room for it.

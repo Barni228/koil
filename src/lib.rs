@@ -88,6 +88,7 @@ pub fn run() {
         args.path = Some(welcome.to_string_lossy().into_owned());
     }
     *cli::ARGS.lock().unwrap() = args;
+    temp::take_leftovers();
 
     // Qt's caches (QML's compiled code, the graphics pipeline's) in memory,
     // not in the home dir that the browser keeps (see web/pre.js).

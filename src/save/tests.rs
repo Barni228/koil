@@ -292,21 +292,6 @@ fn test_write_keeps_what_macos_does() {
 #[cfg(any(target_os = "macos", windows))]
 #[test]
 fn test_leftovers() {
-    let (day, now) = (24 * 60 * 60, 5);
-    let none = |_: u32| false;
-    assert!(is_leftover(".koil-123-456789", day, none));
-    assert!(!is_leftover(".koil-123-456789", now, none));
-    assert!(!is_leftover(".koil-123-456789", day, |pid| pid == 123));
-    for other in [
-        ".koil-notes",
-        ".koil-1-",
-        ".koil--1",
-        ".koil-1-2.txt",
-        "x.koil-1-2",
-    ] {
-        assert!(!is_leftover(other, day, none), "{other}");
-    }
-
     // One that was just made stays, as another computer's can.
     let temp = tempfile::tempdir().unwrap();
     let file = temp.path().join("notes.txt");
@@ -316,9 +301,8 @@ fn test_leftovers() {
     assert_eq!(vec![".koil-999999999-1", "notes.txt"], names(temp.path()));
 
     // This one's Koil runs, and that one's doesn't.
-    assert!(runs(std::process::id()));
-    assert!(!runs(999_999_999));
-    let day_ago = std::time::SystemTime::now() - std::time::Duration::from_secs(day as u64);
+    let day = std::time::Duration::from_secs(24 * 60 * 60);
+    let day_ago = std::time::SystemTime::now() - day;
     for name in [
         ".koil-999999999-1",
         &format!(".koil-{}-1", std::process::id()),

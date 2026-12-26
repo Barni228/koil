@@ -569,7 +569,11 @@
     `Koil.unpackZip`, `archive::unpack`), a folder with all it has, up
     to 100 MB together, in a dir of its own for each command (an app one
     opened may still have the last one's) in Koil's temp dir, where what's
-    pasted is, taken away as the window closes. It's on the work's thread
+    pasted is, taken away as the window closes. What can't be then (Windows
+    deletes no file a program still has open), and what a Koil that was
+    killed left, the next Koil takes away as it starts
+    (`temp::take_leftovers`), once it's an hour old and no Koil with its pid
+    runs. It's on the work's thread
     ("Unpacking… (Esc to stop)", see Waiting); stopped, or failing, it
     leaves nothing, and the command doesn't run. What a command
     does to them stays there. A name that goes out of that dir (`../a`,
