@@ -592,10 +592,12 @@
   aren't. Nothing from outside replaces vim's text while it's open: the
   listing's sync and a file's reload wait (`syncListing`, `checkFile`),
   and showing the listing again (a `:set sort` there) comes back to it,
-  as it does to the path field. On Windows and Linux, Ctrl+F is Find,
-  but not in the command line, where Find has no use: there the editor
-  takes it before the menu's shortcut (`Keys.onShortcutOverride`, as
-  `Vim.takesShortcut` says), so Ctrl-F opens the window everywhere.
+  as it does to the path field. On Windows and Linux, Ctrl+F is Find and
+  Ctrl+H Replace, but not in the command line, where they have no use (and
+  closed it, so what was typed was gone): there the editor takes them
+  before the menu's shortcuts (`Keys.onShortcutOverride`, as
+  `Vim.takesShortcut` says), so Ctrl-F opens the window everywhere, and
+  Ctrl-H is Backspace, as vim's. While typing in the text, Replace wins.
 - **Command-line completion** (Command-line completion in Vim.qml,
   `commandLineCompletions`): Tab in a `:` command completes the word
   before the cursor, reading the line as `commandLineParts` does: a

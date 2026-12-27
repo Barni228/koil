@@ -237,6 +237,21 @@ TestCase {
         signalName: "activated"
     }
 
+    // And its Replace, on <C-h>'s (see test_ctrlHReplaces).
+    Shortcut {
+        id: replaceShortcut
+
+        enabled: false
+        sequence: tc.isMac ? "Meta+H" : "Ctrl+H"
+    }
+
+    SignalSpy {
+        id: replaces
+
+        target: replaceShortcut
+        signalName: "activated"
+    }
+
     // Another buffer (as Koil's path field is), see switchTo.
     TextArea {
         id: other
@@ -822,6 +837,7 @@ TestCase {
         restoreVim();
         vim.clipboard = clipboard;
         findShortcut.enabled = false;
+        replaceShortcut.enabled = false;
         (wrapView.contentItem as Flickable).contentY = 0;
         (wrapView.contentItem as Flickable).bottomMargin = 0;
         narrow.height = 30;
@@ -7699,6 +7715,24 @@ TestCase {
         loadListing("M  one\nC  two");
         keys("A<C-h><Esc>j0i<C-h><C-h><Esc>");
         compare(render(), "<M:h1>  ontwo");
+    }
+
+    // Off macOS, Ctrl+H is the menu's Replace, but in the command line, where
+    // it's Backspace, as everywhere on macOS.
+    function test_ctrlHReplaces() {
+        load("one");
+        replaceShortcut.enabled = true;
+        replaces.clear();
+        keys("<C-h>i<C-h><Esc>");
+        compare(replaces.count, 2);
+        compare(editor.text, "one");
+        for (const line of [":s/one/x", "/on", "?on", "d/on"]) {
+            keys(line + "<C-h>");
+            compare(vim.commandLine, line.replace("d", "").slice(0, -1));
+            keys("<Esc>");
+        }
+        compare(replaces.count, 2);
+        compare(editor.text, "one");
     }
 
     // A finger's drag scrolls the view and moves nothing in it, its tap puts

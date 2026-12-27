@@ -1742,11 +1742,12 @@ QtObject {
     }
 
     // Whether vim takes the key `event` before a shortcut of the window
-    // would (its editor accepts the ShortcutOverride): Ctrl-F in the
-    // command line, which is Find on Windows and Linux, where Find has no
-    // use, so it opens the command-line window there too.
+    // would (its editor accepts the ShortcutOverride): Ctrl-F and Ctrl-H
+    // in the command line, which are Find and Replace on Windows and
+    // Linux. Those have no use there, and closed it, so there too the keys
+    // open the command-line window and delete a character.
     function takesShortcut(event) {
-        return commandLine !== "" && tokenFor(event) === "<C-f>";
+        return commandLine !== "" && ["<C-f>", "<C-h>"].includes(tokenFor(event));
     }
 
     // A key of the window's own (see commandWindow): Enter runs the line

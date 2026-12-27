@@ -896,8 +896,8 @@ function sections(help) {
             tags: ["ctrl", "control", "ctrl-a", "ctrl-x", "ctrl-e", "ctrl-y", "ctrl-d", "ctrl-u", "ctrl-f",
                 "ctrl-b", "ctrl-h", "ctrl-r", "ctrl-c", "ctrl-n", "ctrl-p", "ctrl-w", "ctrl-o"],
             intro: isMac ? "The `Ctrl` key, not `⌘`."
-                : "On Windows, `Ctrl+F` is Find (but in the command line), and `Ctrl+V` pastes while typing or "
-                    + "in the command line.",
+                : "On Windows, `Ctrl+F` is Find and `Ctrl+H` Replace (but in the command line), and `Ctrl+V` "
+                    + "pastes while typing or in the command line.",
             rows: [
                 ["`Ctrl-D`  `Ctrl-U`", "Down or up half a page."],
                 ["`Ctrl-F`  `Ctrl-B`", "Down or up a page. `Ctrl-F` in the command line opens the "
@@ -916,7 +916,8 @@ function sections(help) {
                 ...(closesOnCtrlW ? [["`Ctrl-W`", "Close the window, asking about unsaved changes first, as its "
                     + "close button does. `Ctrl+Shift+W` too."]] : []),
                 ["`Ctrl-B`  `Ctrl-E`", "In the command line: go to the start or the end."],
-                ["`Ctrl-H`", "While typing, also in the command line: `Backspace`."]
+                ["`Ctrl-H`", isMac ? "While typing, also in the command line: `Backspace`."
+                    : "In the command line: `Backspace`."]
             ]
         },
         {
