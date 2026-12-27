@@ -7750,6 +7750,19 @@ TestCase {
         compare(render(), "<M:h1>  a\n<C:h2>  two");
     }
 
+    // What's typed in place of a selection that is the same text leaves
+    // nothing selected, which the next key would replace.
+    function test_sameOverSelection() {
+        load("one\ntwo");
+        keys("A<S-Right><CR>x<Esc>");
+        compare(editor.text, "one\nxtwo");
+        load("one two");
+        clipboard.text = "one";
+        clipboard.data = "";
+        keys("i<S-Right><S-Right><S-Right><C-v>x<Esc>");
+        compare(editor.text, "onex two");
+    }
+
     // A finger's drag scrolls the view and moves nothing in it, its tap puts
     // the cursor there, and two select the word.
     function test_touch() {

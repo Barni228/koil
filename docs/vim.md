@@ -257,7 +257,9 @@
   (`showCursor`), since an edit can move the editor's cursor to where vim's
   goes, and setting it there doesn't scroll (`100000dk` from the end of a
   long text left the view blank); a key that changes nothing leaves the
-  view alone, even off the cursor. A batch and a change (an undo step)
+  view alone, even off the cursor (but if it typed over a selection what
+  was selected, as Enter over a line break, nothing is selected after:
+  the batch's `touched`). A batch and a change (an undo step)
   keep how much of their text's start and end no edit touched
   (`unchanged`, which `replaceRange` narrows; the editor's own edits,
   typing, make a change's unknown), so `diff` compares only what's

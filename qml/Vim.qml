@@ -6311,7 +6311,7 @@ QtObject {
     function newBatch() {
         const t = editorText();
         level = "";
-        return { text: t, cursor: cursor, anchor: anchor, mode: mode, same: unchanged(t) };
+        return { text: t, cursor: cursor, anchor: anchor, mode: mode, same: unchanged(t), touched: false };
     }
 
     // Runs fn (a key) in a batch.
@@ -6358,8 +6358,17 @@ QtObject {
         // Compared only where vim edited it (see unchanged): `!==` hashes
         // all of two texts that aren't the same string.
         const b = batch, old = editorText(), d = diff(old, b.text, [], [], b.same), edited = !!d;
-        if (!edited && b.cursor === cursor && b.anchor === anchor && b.mode === mode)
+        if (!edited && b.cursor === cursor && b.anchor === anchor && b.mode === mode) {
+            // What was typed in place of a selection was the same text (a
+            // line break by Enter): it isn't selected any more, or the next
+            // key would replace it.
+            if (b.touched && mode === "insert") {
+                syncing = true;
+                editor.deselect();
+                syncing = false;
+            }
             return;
+        }
         batch = null;
         const view = flickable && { x: flickable.contentX, y: flickable.contentY };
         // Where the view was, as far as the text still reaches: put back
@@ -6403,6 +6412,7 @@ QtObject {
         syncing = false;
         b.text = editorText();
         b.same = unchanged(b.text);
+        b.touched = false;
         b.cursor = cursor;
         b.anchor = anchor;
         b.mode = mode;
@@ -6456,6 +6466,7 @@ QtObject {
         if (batch) {
             const t = batch.text;
             batch.text = t.slice(0, start) + text + t.slice(end);
+            batch.touched = true;
             Txt.carryLines(t, batch.text, start, end, text);
         } else {
             syncing = true;
