@@ -58,7 +58,10 @@
   name's start clears the icon (the ID goes, so the entry is new), then
   joins the line to the one above (`X` and `dh` there only clear the icon,
   as vim's don't join lines, and leave the registers alone); Enter there
-  puts the new line above, so the name keeps its ID. Whole lines (`dd`, `yy`, `V`) keep their
+  puts the new line above, so the name keeps its ID. Enter over what's
+  selected takes its place, as elsewhere (`breakSelected`), and if that goes
+  over lines, the one it ends in keeps its prefix, as a line break is still
+  before it: what's left of its name is a rename, not a new file. Whole lines (`dd`, `yy`, `V`) keep their
   prefixes, `cc` keeps its line's (a rename), `>>` indents after it, and
   text that starts with an icon and two spaces pastes as lines
   (`pastesLines`; above the cursor's line in insert mode). Search and the

@@ -7750,6 +7750,32 @@ TestCase {
         compare(render(), "<M:h1>  a\n<C:h2>  two");
     }
 
+    // Enter in the listing's insert mode takes the place of what's selected,
+    // as elsewhere, and a line the selection ends in stays its entry's.
+    function test_enterOverSelection_data() {
+        return [
+            { tag: "in a name", keys: "li<S-Right><CR>x", after: "<M:h1>  o\n   xe\n<C:h2>  two" },
+            // which keeps its icon, as Enter at a name's start has it
+            { tag: "a name's start", keys: "i<S-Right><S-Right><CR>x", after: "   \n<M:h1>  xe\n<C:h2>  two" },
+            { tag: "a name's end", keys: "A<S-Left><CR>x", after: "<M:h1>  on\n   x\n<C:h2>  two" },
+            { tag: "a whole name", keys: "A<S-Left><S-Left><S-Left><CR>x", after: "<M:h1>  \n   x\n<C:h2>  two" },
+            { tag: "a line's end", keys: "A<S-Right><CR>x", after: "<M:h1>  one\n<C:h2>  xtwo" },
+            { tag: "into the next name", keys: "li<S-Down><CR>x", after: "<M:h1>  o\n<C:h2>  xwo" },
+            { tag: "back from it", keys: "jli<S-Up><CR>x", after: "<M:h1>  o\n<C:h2>  xwo" },
+            { tag: "to the next name's end", keys: "A<Left><S-Down><S-Right><CR>x", after: "<M:h1>  on\n   x" },
+            { tag: "Shift+Enter", keys: "A<S-Left><S-CR>x", after: "<M:h1>  on\n   x\n<C:h2>  two" }
+        ];
+    }
+    function test_enterOverSelection(data) {
+        loadListing("M  one\nC  two");
+        keys(data.keys);
+        compare(render(), data.after);
+        keys("<Esc>u");
+        compare(render(), "<M:h1>  one\n<C:h2>  two");
+        keys("<C-r>");
+        compare(render(), data.after);
+    }
+
     // What's typed in place of a selection that is the same text leaves
     // nothing selected, which the next key would replace.
     function test_sameOverSelection() {

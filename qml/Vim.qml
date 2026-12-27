@@ -1522,6 +1522,11 @@ QtObject {
             replaceRange(from, to, "");
             setCursor(from);
         }
+        // Enter in the listing, in place of what's selected.
+        if (own === "<CR>" && to > from) {
+            breakSelected(from, to);
+            return true;
+        }
         // A macro has no event for the editor to handle, and the editor
         // knows only one cursor, so vim does it. Shift+Enter too, which the
         // editor would make a line separator rather than a line break,
@@ -1677,6 +1682,22 @@ QtObject {
                 || event.matches(StandardKey.DeleteEndOfWord))
             return p === Txt.lineEnd(t, p) ? "<Del>" : null;
         return null;
+    }
+
+    // Puts a line break in place of [from, to) in the listing. If that has
+    // one already, the line it ends in keeps its prefix, and so what's left
+    // of its name stays its entry's (a rename, not a new file).
+    function breakSelected(from, to) {
+        const t = bufferText(), ls = Txt.lineStart(t, to);
+        if (ls <= from || to === Txt.lineEnd(t, to)) {
+            replaceRange(from, to, "");
+            setCursor(from);
+            typeKey("<CR>");
+            return;
+        }
+        const ends = replaceRanges([{ start: from, end: ls - 1, text: "" },
+            { start: Math.min(prefixEnd(t, ls), to), end: to, text: "" }]);
+        setCursor(ends[1]);
     }
 
     // Moves the insert-mode cursors like the editor does for these keys.
