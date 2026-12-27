@@ -475,8 +475,9 @@ QtObject {
     // overlap are one for (see mergeSelections); and those of them that go
     // by nothing else, so on ones that touch they're one edit too (see
     // atOnce).
-    readonly property var visualChanges: visualFixed.concat(["p", "P", "surround"])
-    readonly property var visualFixed: ["d", "x", "<Del>", "c", "s", "~", "g~", "u", "gu", "U", "gU", "g?", "r"]
+    readonly property var visualChanges: visualFixed.concat(["p", "P"])
+    readonly property var visualFixed: ["d", "x", "<Del>", "c", "s", "~", "g~", "u", "gu", "U", "gU", "g?", "r",
+        "surround"]
     readonly property var visualOperators: ({ d: "d", x: "d", "<Del>": "d", c: "c", s: "c", y: "y", X: "D", D: "D",
         C: "C", R: "C", Y: "Y" })
     // While lines are marked, the keys that act on them, as they act on a
@@ -5226,6 +5227,15 @@ QtObject {
         case "gU":
         case "g?":
             return plannedOperator(t, lo, "g" + a[a.length - 1], chars, stay, lineAt);
+        case "surround": {
+            // On lines of its own (gS), a pair indents what's in it by the
+            // lines around it, which the one before can have changed.
+            if (cmd.surround.g)
+                return null;
+            const end = t[hi] === "\n" ? hi : chars.end; // as surroundSelection
+            return { start: lo, end: end, edit: true, at: at, parts: wrapEdits(t, { start: lo, end: lo },
+                { start: end, end: end }, surroundPair(cmd.surround, ""), false, false) };
+        }
         case "r": {
             if (cmd.ch === "\n")
                 return stay;
@@ -8424,7 +8434,9 @@ QtObject {
     // surroundWith around each of `spans` ({ left, right }, in order and
     // apart: the marked lines' runs), as one edit, and one reindent.
     function surroundAll(t, spans, pair, lines, indented) {
-        const groups = spans.map(s => wrapEdits(t, s.left, s.right, pair, lines, indented));
+        // Read once, as it goes through all the text.
+        const unit = lines || indented ? Txt.indentUnit(t) : "";
+        const groups = spans.map(s => wrapEdits(t, s.left, s.right, pair, lines, indented, unit));
         const ends = replaceAll([].concat(...groups)), open = pair.open.trim();
         if (!indented || !pair.close || !/[(\[{]$/.test(open) && !(/^<[A-Za-z][^>]*>$/.test(open) && !open.endsWith("/>")))
             return;
@@ -8457,11 +8469,11 @@ QtObject {
     // right empty, at their starts), and the pair goes on lines of its own
     // above and below them, at the first one's indent. With `indented`, it
     // goes on lines of its own unless it's there already, and what's
-    // between one level deeper (as > indents). A space of the pair's
-    // inside goes on a line of its own, and next to a line break.
-    function wrapEdits(t, left, right, pair, lines, indented) {
+    // between one level deeper (as > indents: by `unit`, see
+    // Txt.indentUnit). A space of the pair's inside goes on a line of its
+    // own, and next to a line break.
+    function wrapEdits(t, left, right, pair, lines, indented, unit) {
         const ls = Txt.lineStart(t, left.start), lead = t.slice(prefixEnd(t, ls), indentEnd(t, ls));
-        const unit = Txt.indentUnit(t);
         // Whether what's between goes on to another line, and only blanks
         // are after the open's place or before the close's on their lines.
         const apart = Txt.lineEnd(t, left.end) < right.start;
@@ -8515,8 +8527,9 @@ QtObject {
     // lines (mode "marked", after their tag was asked for) are marked
     // again for it, so it unmarks them as executeMarked does.
     function surroundSelection(sel, s) {
-        // With extra selections (see Multiple selections), around each, one
-        // at a time, in visual mode again if its tag was asked for.
+        // With extra selections (see Multiple selections), around each, as
+        // one edit if it can be, in visual mode again if its tag was asked
+        // for.
         if (sel.selections) {
             if (!isVisual) {
                 const n = bufferText().length;
@@ -8526,6 +8539,8 @@ QtObject {
                 setCursors(sel.selections.map(c => Object.assign({}, c,
                     { pos: Math.min(c.pos, n), anchor: Math.min(c.anchor, n) })));
             }
+            if (atOnce({ action: "surround", count: 0, surround: s }))
+                return;
             atEveryCursor(() => {
                 const one = { mode: mode, anchor: anchor, cursor: cursor };
                 setMode("normal");

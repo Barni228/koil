@@ -152,8 +152,11 @@
   selections, all one at a time for those few; now 0.4). Those that touch
   stay apart, but `d` deletes them together (`deletedSpans`). The edits
   (`visualEdit`: `d`, `c`, `y`, `x`, `s`, `X`, `D`, `C`, `R`, `Y`, `>`,
-  `<`, the case changes, `r`, `J`, `gJ`, `I`, `A`, `p`, `P`) are one edit through `atOnce` (`plannedVisual`, as
-  `plannedEdit` for normal mode: the same ranges `visualEdit` takes, `p`
+  `<`, the case changes, `r`, `J`, `gJ`, `I`, `A`, `p`, `P`, and `S`,
+  whose tag is asked for once: `visualState` keeps the extra ones in
+  lastVisual's `selections`, which `surroundSelection` goes back to) are
+  one edit through `atOnce` (`plannedVisual`, as `plannedEdit`
+  for normal mode: the same ranges `visualEdit` takes, `p`
   with each cursor's own registers, its unnamed one then holding what was
   selected, and `I` and `A` that `.` doesn't repeat, `noDot`), leaving
   what one at a time leaves (`test_selectionsAtOnce` compares them), each
@@ -164,12 +167,10 @@
   `mode` and `anchor`, before its step, and whose edits move both ends of
   the others) are selections that touch (or overlap, for what leaves them
   so, as `>`), as cursors' edits, but not for what goes by nothing after
-  them (`visualFixed`: `d`, `c`, the case changes, `r`), `=` and `g=`,
-  surround (whose tag is asked once: `visualState` keeps
-  the extra ones in lastVisual's `selections`, which `surroundSelection`
-  goes back to), and `c`, `I` and `A` on a listing line without a prefix.
-  `m`, `@` and `Q` take the lines of them all (`selectedLines`), back at
-  one cursor, and `ga` and `gA` the matches in them all, as does Find in
+  them (`visualFixed`: `d`, `c`, the case changes, `r`, `S)`), `=` and
+  `g=`, `gS`, whose pair on lines of its own indents what's in it, and
+  `c`, `I` and `A` on a listing line without a prefix. `m`, `@` and `Q`
+  take the lines of them all (`selectedLines`), back at one cursor, and `ga` and `gA` the matches in them all, as does Find in
   Selection (`selectionScope`, with those that overlap as one span). `:`,
   `!`, `gf` and `gx` are the main one's: `'<,'>` is one range, and while
   `:` is typed only the main one is drawn. `gv` brings

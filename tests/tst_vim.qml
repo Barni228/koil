@@ -2092,6 +2092,13 @@ TestCase {
         vim.chunkTime = 10000;
         // Others that overlap go one at a time.
         same("abc def ghi", [0, 1, 8], ["ved", "veU", "vecZ<Esc>"]);
+        // Surrounds, on ones that touch too, to a line's end, over lines,
+        // and with a tag, asked for once.
+        const surrounds = ["S)", "S(", "S\"", "Stb<CR>", "Stbr/<CR>", "Sta href='x'<CR>"].map(k => "ve" + k);
+        same("abc Def\n  ghi\n\nJkl mno", [4, 0, 10, 14, 19], surrounds.concat("vjS)", "vj$S}", "vj0S(", "v$S)"));
+        same("abc def ghi", [4, 0, 3, 7, 8], surrounds.concat("vS)", "veS "));
+        same("Mab cd\nCef", [2, 5, 10, 0, 8], ["veS)", "vS]"]);
+        same("a👍🏽🇺🇦e\u0301b", [0, 1, 5, 9, 11], ["vS)"]);
         // On lines next to each other, and the last one.
         same("a1\nb2\nc3", [0, 3, 6], ["vD", "vX", "vY", "vCZ<Esc>", "v>", "vJ", "vlp"]);
         // Icons, with what they hide.
@@ -2101,12 +2108,12 @@ TestCase {
         const t = editor.text, at = ks => vim.plannedVisual(t, { anchor: 0, pos: 2 },
             vim.parse(Array.from(ks), true, false).cmd);
         for (const ks of ["d", "c", "y", "x", "s", "X", "D", "C", "R", "Y", "~", "u", "U", "g~", "gu", "gU", "g?", ">",
-            "<", "r*", "J", "gJ", "I", "A", "p", "P"])
+            "<", "r*", "J", "gJ", "I", "A", "p", "P", "S)"])
             verify(at(ks) !== null, ks);
-        for (const ks of ["=", "g="])
+        for (const ks of ["=", "g=", "gS)"])
             compare(at(ks), null, ks);
         // The listing, from the names.
-        same("M  ab cd\nC  ef", [4, 7, 14], ["vx", "veU", "vecZ<Esc>", "veIZ<Esc>", "vD", "vep"], true);
+        same("M  ab cd\nC  ef", [4, 7, 14], ["vx", "veU", "vecZ<Esc>", "veIZ<Esc>", "vD", "vep", "veS)", "v$S)", "vjStb<CR>"], true);
         same("M  abc\nC  def\nM  gh", [3, 4, 5, 10, 11, 12, 17], ["vd", "vx", "v$d", "ved"], true);
         // A name and its line break, selected side by side, go with their
         // own icon, as one selection of both: the next entry stays.
@@ -2176,6 +2183,14 @@ TestCase {
         verify(!vim.running);
         compare(editor.text, "AB CD EF");
         compare(vim.cursors.length, 2);
+        load("ab cd ef");
+        keys("/\\w+<CR>gAS)");
+        verify(!vim.running);
+        compare(editor.text, "(ab) (cd) (ef)");
+        load("ab cd ef");
+        keys("/\\w+<CR>gASti<CR>");
+        verify(!vim.running);
+        compare(editor.text, "<i>ab</i> <i>cd</i> <i>ef</i>");
         vim.chunkTime = 10000;
     }
 
