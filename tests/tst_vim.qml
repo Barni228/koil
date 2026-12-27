@@ -915,6 +915,16 @@ TestCase {
             ["one\n", "jclx<Esc>", "one\n|x"],
             ["one\n", "chx<Esc>", "|xone\n"],
             ["one", "$de", "o|n"],
+            // Repeating t and T: past a match right beside, but not with a
+            // count
+            ["x a x a x a x a", "tx;", "x a x a| x a x a"],
+            ["x a x a x a x a", "tx2;", "x a x a| x a x a"],
+            ["x a x a x a x a", "tx3;", "x a x a x a| x a"],
+            ["x a x a x a x a", "fx2;", "x a x a x a |x a"],
+            ["1 a 1 a 1 a 1 a", "$T1;", "1 a 1 a 1| a 1 a"],
+            ["1 a 1 a 1 a 1 a", "$T12;", "1 a 1 a 1| a 1 a"],
+            ["1 a 1 a 1 a 1 a", "$T1d2;", "1 a 1 a 1| a"],
+            ["x a x a x a x a", "2tx,2,", "x| a x a x a x a"],
             // Registers
             ["one\ntwo\nthree", "\"addjdd\"2p", "two\n|one"],
             ["one\ntwo", "\"ayydd\"1p", "two\n|one"],

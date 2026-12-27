@@ -664,11 +664,13 @@ function starAt(t, p) {
 
 function findChar(t, p, kind, ch, count, repeat) {
     const ls = lineStart(t, p), le = lineEnd(t, p);
+    // Repeating "t" skips a match right next to the cursor, where it would
+    // stay, but with a count that's the first one, as vim's.
+    const skips = repeat && count === 1;
     let q = p;
     if (kind === "f" || kind === "t") {
         for (let i = 0; i < count; i++) {
-            // Repeating "t" skips a match right next to the cursor.
-            const from = kind === "t" && repeat && i === 0 && t[q + 1] === ch ? q + 2 : q + 1;
+            const from = kind === "t" && skips && t[q + 1] === ch ? q + 2 : q + 1;
             const idx = t.indexOf(ch, from);
             if (idx < 0 || idx >= le)
                 return null;
@@ -677,7 +679,7 @@ function findChar(t, p, kind, ch, count, repeat) {
         return { pos: kind === "t" ? charStart(t, q - 1) : q, type: "inclusive" };
     }
     for (let i = 0; i < count; i++) {
-        const from = kind === "T" && repeat && i === 0 && t[q - 1] === ch ? q - 2 : q - 1;
+        const from = kind === "T" && skips && t[q - 1] === ch ? q - 2 : q - 1;
         if (from < ls)
             return null;
         const idx = t.lastIndexOf(ch, from);
