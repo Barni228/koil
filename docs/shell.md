@@ -240,7 +240,10 @@
   a filter's output, which are text (`as_shown`); a filter's stderr in
   the box has them. A failure
   ("shell returned 1") is an error, which stops a macro. What it starts
-  with `&` keeps its output open, which is read only `AFTER_EXIT` longer.
+  with `&` keeps its output open, which is read only `AFTER_EXIT` longer,
+  counted from when it's being read, if the command was done before (a
+  quick one showed nothing on a busy computer, as its thread started
+  later than that: `test_read_late`).
   Koil quitting stops it, or its window closing (`SystemRust`'s `Drop`,
   `Running::hang_up`), with a terminal's SIGHUP too, as Koil may be gone
   by the time it would kill one that ignores SIGINT. The Settings window's

@@ -250,6 +250,41 @@ fn test_expand_powershell_list() {
 
 /// cmd fills in variables in quotes too, so a name that could be one's has
 /// its `%`s written by a variable that holds one.
+/// What a command wrote is kept, however long after it ended Koil gets to
+/// read it: on a busy computer (Windows' CI), a quick one showed nothing.
+#[test]
+fn test_read_late() {
+    for filter in [false, true] {
+        // It ends at once, with nothing to run.
+        let child = Command::new(default_shell())
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        let (sender, output) = mpsc::sync_channel(16);
+        thread::spawn(move || {
+            if filter {
+                read(Some(&b"wrong"[..]), 1, sender.clone());
+            }
+            thread::sleep(AFTER_EXIT * 2);
+            read(Some(&b"late"[..]), 0, sender);
+        });
+        let started = Started {
+            child,
+            output,
+            filter,
+            keep_cr: false,
+            scratchpad: false,
+            size: (COLUMNS, ROWS),
+            pace: Pace::default(),
+        };
+        let ran = started.finish(&Running::default(), |_| {});
+        let errors = if filter { "wrong" } else { "" };
+        assert_eq!((ran.output.as_str(), ran.errors.as_str()), ("late", errors));
+    }
+}
+
 #[test]
 fn test_expand_cmd_variables() {
     let cmd = |command, files: &[&str]| expanded(command, Kind::Cmd, files).unwrap();
@@ -1575,7 +1610,9 @@ mod running_on_windows {
             };
             let running = Running::default();
             let (_, started) = start(&request, &running).unwrap();
-            started.finish(&running, |_| {}).output
+            let ran = started.finish(&running, |_| {});
+            assert_eq!((ran.code, ran.error.as_str()), (Some(0), ""), "{command}");
+            ran.output
         };
         assert_eq!(run_on("type %", &["%OS%.txt"]), "%OS%.txt");
         assert_eq!(run_on("type \"%\"", &["100%.txt"]), "100%.txt");

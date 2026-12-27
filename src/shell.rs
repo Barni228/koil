@@ -744,13 +744,17 @@ pub fn start(request: &Request, running: &Running) -> Result<(String, Started), 
 }
 
 /// Sends what `reader` reads to `sender`, as `stream`'s, from another
-/// thread, then `None` once it's done.
+/// thread: nothing first, as it starts to read (see `read_to_end`), and
+/// `None` once it's done.
 fn read(
     reader: Option<impl Read + Send + 'static>,
     stream: usize,
     sender: SyncSender<(usize, Option<Vec<u8>>)>,
 ) {
     thread::spawn(move || {
+        if sender.send((stream, Some(Vec::new()))).is_err() {
+            return;
+        }
         if let Some(mut reader) = reader {
             let mut buffer = vec![0; 64 << 10];
             while let Ok(n @ 1..) = reader.read(&mut buffer) {
@@ -797,6 +801,11 @@ impl Started {
         let mut binary = Binary::default();
         let mut full_screen = false;
         let mut open = if self.filter { 2 } else { 1 };
+        // How many of them aren't being read yet. On a busy computer, the
+        // thread that reads one can start over AFTER_EXIT later than the
+        // command ends, so until then it isn't looked at for having ended:
+        // what it wrote was lost.
+        let mut unread = open;
         let mut ended: Option<Instant> = None;
         let mut status = None;
         while open > 0 {
@@ -809,6 +818,7 @@ impl Started {
                 None => POLL,
             };
             match self.output.recv_timeout(wait) {
+                Ok((_, Some(bytes))) if bytes.is_empty() => unread -= 1,
                 Ok((0, Some(bytes))) => {
                     let was = binary.found;
                     binary.add(&bytes);
@@ -839,6 +849,7 @@ impl Started {
                 running.stop();
             }
             if ended.is_none()
+                && unread == 0
                 && let Ok(Some(s)) = self.child.try_wait()
             {
                 status = Some(s);
