@@ -156,7 +156,11 @@
   time (`atEveryCursor`, which in visual mode puts each selection back,
   `mode` and `anchor`, before its step, and whose edits move both ends of
   the others) are selections that overlap or touch, as cursors' edits,
-  `=` and `g=`, surround (whose tag is asked once: `visualState` keeps
+  but not for `d` and `x`, which delete what's selected, once
+  (`deletedSpans`): a few of 4,000 that overlapped (`gAaw`) had them all
+  go one at a time, 15 s, and now 0.4, and the end of one that lost some
+  of its text to the next was left on the character after, which went
+  too. Then `=` and `g=`, surround (whose tag is asked once: `visualState` keeps
   the extra ones in lastVisual's `selections`, which `surroundSelection`
   goes back to), and `c`, `I` and `A` on a listing line without a prefix.
   `m`, `@` and `Q` take the lines of them all (`selectedLines`), back at

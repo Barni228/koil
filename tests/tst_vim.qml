@@ -2053,10 +2053,44 @@ TestCase {
         const list = ["ve~", "veU", "veu", "veg?", "veg~", "ved", "vex", "ve<Del>", "vecZ<Esc>", "vesZ<Esc>",
             "vey", "ve\"ay", "veY", "veD", "veX", "veCZ<Esc>", "veRZ<Esc>", "ver*", "ver<CR>", "ve>", "ve3>", "vj>",
             "vjJ", "vjgJ", "vJ", "veIZ<Esc>", "veAZ<Esc>", "vep", "yiwwvep", "yiwwveP", "yyjvep", "ve=", "veS)",
-            "vjd", "vjy"];
+            "vjy"];
         // One on an empty line, one at the end; the main one between.
         same("abc Def\n  ghi\n\nJkl mno", [4, 0, 10, 14, 19], list);
-        // Selections that overlap go one at a time.
+        // d on ones that touch, which is one edit too: next to each other,
+        // to a line's end and over it, of one character, with an icon.
+        const deletes = ["ved", "vex", "ve<Del>", "vd", "vjd"];
+        same("abc def ghi", [0, 3, 4, 7, 8], deletes);
+        same("abcdef\nab\n\ncd", [0, 1, 2, 3, 4, 5, 7, 8, 11, 12], ["vd", "vx"]);
+        same("one\ntwo\nthree", [3, 0, 4, 8], ["v$d", "v$x", "ved"]);
+        same("MaCb cd", [0, 1, 2, 3, 4, 5], ["vd", "v<Del>"]);
+        same("a👍🏽🇺🇦e\u0301b", [0, 1, 5, 9, 11], ["vd", "vx"]);
+        load("ab cd ef");
+        vim.chunkTime = 0;
+        keys("/\\w+\\s*<CR>gAd");
+        verify(!vim.running);
+        compare(editor.text, "");
+        // And on ones that overlap, whose text goes once, and no more, each
+        // still in its cursor's register.
+        const left = (spec, at, ks) => {
+            load(spec);
+            vim.setCursor(at[0]);
+            for (const p of at.slice(1))
+                vim.toggleCursor(p);
+            keys(ks);
+            verify(!vim.running);
+            return render();
+        };
+        compare(left("one two three four", [0, 4], "veed"), " four");
+        compare(vim.registers["\""].text, "one two");
+        compare(vim.cursor, 0);
+        compare(vim.cursors.length, 0);
+        compare(left("one two three four five", [4, 0, 19], "veex"), " four ");
+        compare(vim.registers["\""].text, "two three");
+        compare(left("ab\ncd\nef", [0, 1], "vjd"), "\nef");
+        compare(left("abcdef gh", [0, 1, 2], "vlld"), "f gh");
+        compare(left("abc Def\n  ghi\n\nJkl mno", [4, 0, 10, 14, 19], "vjd"), "abc  kl no");
+        vim.chunkTime = 10000;
+        // Others that overlap go one at a time.
         same("abc def ghi", [0, 1, 8], ["ved", "veU", "vecZ<Esc>"]);
         // On lines next to each other, and the last one.
         same("a1\nb2\nc3", [0, 3, 6], ["vD", "vX", "vY", "vCZ<Esc>", "v>", "vJ", "vlp"]);
@@ -2073,6 +2107,12 @@ TestCase {
             compare(at(ks), null, ks);
         // The listing, from the names.
         same("M  ab cd\nC  ef", [4, 7, 14], ["vx", "veU", "vecZ<Esc>", "veIZ<Esc>", "vD", "vep"], true);
+        same("M  abc\nC  def\nM  gh", [3, 4, 5, 10, 11, 12, 17], ["vd", "vx", "v$d", "ved"], true);
+        // A name and its line break, selected side by side, go with their
+        // own icon, as one selection of both: the next entry stays.
+        loadListing("M  one\nC  two\nM  x");
+        keys("gg/one|\\n<CR>gAd");
+        compare(render(), "<C:h2>  twox");
     }
 
     // A search from many cursors (n, N, gn, gN at each) finds what it

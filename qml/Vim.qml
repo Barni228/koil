@@ -4825,7 +4825,10 @@ QtObject {
             }
             break;
         }
-        for (let i = 1; i < sorted.length; i++) {
+        // Selections that d deletes can overlap and touch: what's selected
+        // goes, once.
+        const deleted = visual && ["d", "x", "<Del>"].includes(cmd.action) ? deletedSpans(t, sorted) : null;
+        for (let i = 1; i < sorted.length && !deleted; i++) {
             const x = sorted[i - 1], y = sorted[i];
             if ((x.edit || y.edit) && (y.start < x.end || y.start === x.end && !(x.lines && y.lines)))
                 return false;
@@ -4845,8 +4848,8 @@ QtObject {
         const flashed = sorted.filter(x => x.flash).map(x => x.flash);
         if (flashed.length)
             flashYank(cmd.reg, flashed);
-        const edits = [];
-        for (const x of sorted) {
+        const edits = deleted || [];
+        for (const x of deleted ? [] : sorted) {
             if (x.edit)
                 Array.prototype.push.apply(edits, x.parts || [x]);
         }
@@ -4861,10 +4864,15 @@ QtObject {
         // mode, a selection is a cursor again, which goes on from its column
         // there, as the main one does (see execute), unless toLine kept it.
         const u = bufferText(), kept = sorted.some(x => x.toLine);
-        let shift = 0, mainPos = main, failed = false;
+        let shift = 0, mainPos = main, failed = false, next = 0;
         for (const x of sorted) {
-            const p = x.at(u, x.start + shift);
-            for (const e of x.edit ? x.parts || [x] : [])
+            // One of `deleted` can be of several selections, which all go
+            // where it was.
+            while (deleted && next < deleted.length && deleted[next].end <= x.start)
+                shift += edited(deleted[next++]);
+            const within = deleted && next < deleted.length && deleted[next].start < x.start;
+            const p = x.at(u, (within ? deleted[next].start : x.start) + shift);
+            for (const e of x.edit && !deleted ? x.parts || [x] : [])
                 shift += edited(e);
             failed = failed || !!x.failed;
             if (x.c.main)
@@ -4893,6 +4901,46 @@ QtObject {
         if (failed)
             macroFails(); // as at each cursor it failed at
         return true;
+    }
+
+    // The edits that delete what the selections of `plans` (atOnce's, in
+    // order) have of t: those that overlap or touch are one, so what's
+    // selected twice goes once (one at a time, the end of the one before
+    // was left on the character after, which went too), and in the listing
+    // a name and its line break go as one selection of both would, with
+    // their own entry (the next one had its name joined to that one's icon).
+    function deletedSpans(t, plans) {
+        const spans = [];
+        for (const x of plans) {
+            if (!x.edit)
+                continue;
+            const start = Math.min(x.c.anchor, x.c.pos), end = Txt.charEnd(t, Math.max(x.c.anchor, x.c.pos));
+            const before = spans[spans.length - 1];
+            if (before && start <= before.end)
+                before.end = Math.max(before.end, end);
+            else
+                spans.push({ start: start, end: end, text: "" });
+        }
+        if (!linePrefixes)
+            return spans;
+        // With the prefixes that go too, as withPrefixes has them: a line
+        // break takes the next line's, which is the one after those that go
+        // whole, so from the last one back.
+        const edits = [];
+        for (const x of spans.reverse()) {
+            if (t[x.end - 1] === "\n") {
+                const ls = Txt.lineStart(t, x.start);
+                if (x.start === prefixEnd(t, ls)) {
+                    x.start = ls;
+                } else {
+                    while (edits.length && edits[edits.length - 1].start === x.end)
+                        x.end = edits.pop().end;
+                    x.end = prefixEnd(t, x.end);
+                }
+            }
+            edits.push(x);
+        }
+        return edits.reverse();
     }
 
     // How much longer the edit e ({ start, end, text }) makes the text.
