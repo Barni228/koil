@@ -464,6 +464,11 @@ mod bridge {
         #[cxx_name = "scrollToCursorInQml"]
         unsafe fn scroll_to_cursor_in_qml(text_area: *mut QObject);
 
+        /// Has a TextArea get an emoji from Windows' emoji panel as a key
+        /// (see native.h).
+        #[cxx_name = "typePairsAsKeys"]
+        unsafe fn type_pairs_as_keys(text_area: *mut QObject);
+
         /// Why `pattern` isn't a regular expression (PCRE2's), or empty
         /// (see native.h).
         #[cxx_name = "regexError"]

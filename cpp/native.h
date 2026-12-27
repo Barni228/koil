@@ -320,6 +320,15 @@ QString wholeText(QObject* textEdit);
 // setLineFormat): its QML does it instead.
 void scrollToCursorInQml(QObject* textArea);
 
+// Gives a TextArea a character of two UTF-16 units (an emoji) as a key,
+// which its Keys handler gets with the character as its text, as it does
+// one of a single unit. Windows' emoji panel and text expanders type both,
+// but Qt has the first as an input method's text, which a read-only
+// TextArea ignores (vim's, but while it inserts) and Keys never sees: `r`
+// and an emoji waited on, and `:s/a/` and one deleted the a. Not what's
+// composed (Japanese, Chinese) nor what replaces text.
+void typePairsAsKeys(QObject* textArea);
+
 // Colors Koil's listing in a TextEdit's document (a QQuickTextDocument):
 // the icon at a line's start in its color (`iconColors` alternates icons and
 // colors), or in `pendingIconColor` on a pending entry's line (see

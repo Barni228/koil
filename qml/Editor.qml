@@ -1388,6 +1388,7 @@ Item {
                 // scrolls to it.
                 if (!view.pathField)
                     view.system.scrollToCursorInQml(editor);
+                view.system.typePairsAsKeys(editor);
             }
 
             // positionToRectangle and positionAt, in a long line too, which

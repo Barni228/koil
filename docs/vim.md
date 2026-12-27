@@ -212,6 +212,17 @@
   keys with. `:normal!`'s frame is `plain`, whose keys no shortcut takes
   (`plainKey`, in `commandFor`), as no mapping takes vim's; a macro they
   run isn't, as vim's `@` maps its keys.
+- **Emoji typed** (`typePairsAsKeys` in native.cpp): vim reads what's
+  typed from the key events' text, so it has all that Windows' emoji panel
+  (Win+.) and text expanders type, but for a character of two UTF-16
+  units, which Qt gives as an input method's text, not as a key. An editor
+  that's read-only (vim's, but while it inserts) ignores that: `r` and an
+  emoji waited on for the next key, and `:s/a/` and one deleted the a. So a
+  filter on each editor gives it such a character as a key, and vim types
+  it itself in insert mode too (`insertKey`), where `.`, macros and extra
+  cursors went without it. What an input method composes (Japanese,
+  Chinese) is still the editor's alone, so vim's keys and command line
+  can't be typed with one.
 - **Unknown keys** (`badKeys` in Vim.qml): keys vim has no command of
   (`parse`'s `bad`, in `feed`, and in `runKey` a key only a shortcut
   takes, `shortcutOnly`, and `<D-BS>` outside typing) are an error on

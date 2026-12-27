@@ -1515,11 +1515,18 @@ QtObject {
             setCursor(from);
             return true;
         }
+        // An emoji, which the editor types only as an input method's text
+        // (see typePairsAsKeys in native.h).
+        const pair = tok.length > 1 && !isSpecial(tok);
+        if (pair && to > from && !cursors.length) {
+            replaceRange(from, to, "");
+            setCursor(from);
+        }
         // A macro has no event for the editor to handle, and the editor
         // knows only one cursor, so vim does it. Shift+Enter too, which the
         // editor would make a line separator rather than a line break,
         // Cmd+Backspace, and the keys that must keep the prefixes.
-        if (!event || own || tok === "<D-BS>" || cursors.length && (move || typed)
+        if (!event || own || pair || tok === "<D-BS>" || cursors.length && (move || typed)
                 || tok === "<CR>" && event.modifiers & Qt.ShiftModifier) {
             if (move)
                 insertMove(tok);

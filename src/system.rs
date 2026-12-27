@@ -514,6 +514,11 @@ pub mod qobject {
         #[qinvokable]
         unsafe fn scroll_to_cursor_in_qml(self: &System, text_area: *mut QObject);
 
+        /// Has a TextArea get an emoji from Windows' emoji panel as a key,
+        /// as other characters come (see native.h).
+        #[qinvokable]
+        unsafe fn type_pairs_as_keys(self: &System, text_area: *mut QObject);
+
         /// Colors Koil's listing in a TextEdit's `textDocument`: each icon in
         /// `icon_colors` (icons and colors, alternating), or a pending
         /// entry's in `pending_icon_color`, the names of files that can be
@@ -1129,6 +1134,7 @@ impl qobject::System {
         take_text_change(text_document, with_text: bool) -> QStringList;
         whole_text(text_edit) -> QString;
         scroll_to_cursor_in_qml(text_area);
+        type_pairs_as_keys(text_area);
         set_listing_colors(
             text_document, icon_colors: &QStringList, pending_icon_color: &QString,
             executable_color: &QString, directory_color: &QString

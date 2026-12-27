@@ -646,6 +646,7 @@ TestCase {
                 function setPathColors() {}
                 function followTextLength() {}
                 function watchTextChanges() {}
+                function typePairsAsKeys() {}
             }
         }
     }
@@ -741,6 +742,7 @@ TestCase {
                 function setTextEntryLines() {}
                 function followTextLength() {}
                 function watchTextChanges() {}
+                function typePairsAsKeys() {}
                 function scrollToCursorInQml() {}
             }
         }
@@ -4455,6 +4457,27 @@ TestCase {
             wait(20);
             tryVerify(inView, 1000, width + " by " + height + ": " + view.textArea.cursorRectangle.y + ", " + f.contentY);
         }
+    }
+
+    // An emoji typed as Windows' emoji panel does it, which System gives as
+    // a key with both its units (see typePairsAsKeys in native.h): vim's as
+    // any other character, also in insert mode, for `.` and extra cursors.
+    function test_emojiKeys_data() {
+        return [
+            { tag: "r", text: "abc", keys: ["r", "🙂"], after: "🙂bc" },
+            { tag: "f", text: "ab🙂c", keys: ["f", "🙂", "x"], after: "abc" },
+            { tag: "R", text: "abc", keys: ["R", "🙂", "🙂", "<Esc>"], after: "🙂🙂c" },
+            { tag: ":s", text: "abc", keys: [":", "s", "/", "b", "/", "🙂", "/", "<CR>"], after: "a🙂c" },
+            { tag: "/", text: "a 🙂", keys: ["/", "🙂", "<CR>", "x"], after: "a " },
+            { tag: "i and .", text: "abc", keys: ["i", "🙂", "<Esc>", "."], after: "🙂🙂abc" },
+            { tag: "at cursors", text: "ab\nab", keys: ["<C-v>", "j", "I", "🙂", "<Esc>"], after: "🙂ab\n🙂ab" }
+        ];
+    }
+    function test_emojiKeys(data) {
+        load(data.text);
+        for (const key of data.keys)
+            vim.runKey(key, { key: 0, modifiers: Qt.NoModifier, text: key, matches: () => false });
+        compare(editor.text, data.after);
     }
 
     // The options Tab shows are all in the window: as many as fit, under

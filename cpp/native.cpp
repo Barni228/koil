@@ -219,6 +219,31 @@ private:
   bool dropping = false;
 };
 
+// Has an item get a character of two UTF-16 units as a key press and its
+// release, rather than as an input method's text (see typePairsAsKeys).
+class PairFilter : public QObject
+{
+public:
+  using QObject::QObject;
+
+  bool eventFilter(QObject* watched, QEvent* event) override
+  {
+    if (event->type() != QEvent::InputMethod)
+      return false;
+    const auto* input = static_cast<QInputMethodEvent*>(event);
+    const QString text = input->commitString();
+    if (text.size() != 2 || !text.at(0).isHighSurrogate() || !text.at(1).isLowSurrogate() ||
+        !input->preeditString().isEmpty() || input->replacementLength() != 0 ||
+        watched->property("inputMethodComposing").toBool())
+      return false;
+    for (const auto type : { QEvent::KeyPress, QEvent::KeyRelease }) {
+      QKeyEvent key(type, 0, Qt::NoModifier, text);
+      QCoreApplication::sendEvent(watched, &key);
+    }
+    return true;
+  }
+};
+
 #ifdef Q_OS_MACOS
 // Has Cmd+Backspace in a TextInput delete back to its start (see
 // useLineDeleteKey). An application's filter, as the key goes to the item
@@ -2766,6 +2791,13 @@ scrollToCursorInQml(QObject* textArea)
   // doesn't lay out (see TextLayout), however far into it the cursor is.
   if (textArea)
     QObject::disconnect(textArea, SIGNAL(cursorRectangleChanged()), textArea, nullptr);
+}
+
+void
+typePairsAsKeys(QObject* textArea)
+{
+  if (textArea)
+    textArea->installEventFilter(new PairFilter(textArea));
 }
 
 void
