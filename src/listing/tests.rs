@@ -433,10 +433,37 @@ fn test_looks() {
     let infos: HashMap<_, _> = ids.iter().map(|id| (id.clone(), above.clone())).collect();
     assert_eq!(pasted.infos, infos);
     assert_eq!(pasted.executable, [ids[1].clone()]);
+    // where they're from is known without the disk
+    let from = PastedLooks {
+        infos,
+        ..PastedLooks::default()
+    };
+    assert_eq!(pasted_from(&koil, &ids), from);
     assert_eq!(
         pasted_looks(&koil, &["x".to_string(), "99999".to_string()]),
         PastedLooks::default()
     );
+}
+
+/// Where what's pasted is from is known without the disk, which a share may
+/// not answer: also once it's gone.
+#[test]
+fn test_pasted_from() {
+    let (temp, mut koil) = koil();
+    let settings = koil.settings().clone();
+    let rendered = render(&koil);
+    let line = (rendered.names.iter()).position(|name| name == "file.rs");
+    let ids = [rendered.hidden[line.unwrap()].text.clone()];
+    let dir = show_path(koil.current_dir());
+    assert_eq!(pasted_from(&koil, &ids), PastedLooks::default());
+    assert!(navigate(&mut koil, &format!("{dir}/dir"), &settings, None).ok);
+    fs::remove_file(temp.path().join("file.rs")).unwrap();
+    let infos = HashMap::from([(ids[0].clone(), slashed(dir, true))]);
+    let from = PastedLooks {
+        infos,
+        ..PastedLooks::default()
+    };
+    assert_eq!(pasted_from(&koil, &ids), from);
 }
 
 /// A dir with enough entries to read them on threads (see `read_all`):

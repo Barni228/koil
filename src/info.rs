@@ -146,6 +146,10 @@ enum Value {
 }
 
 impl Entry {
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
     /// The dir whose size it shows, if it's one (a link to one isn't
     /// counted, as the counts don't follow links).
     pub fn dir(&self) -> Option<&Path> {
@@ -331,6 +335,17 @@ pub fn read(path: &Path) -> Entry {
 }
 
 /// A row of text.
+/// What `K` shows of `path` while it's read, as a share's server may take
+/// long to say what's there, or never do.
+pub fn reading(path: &Path) -> Info {
+    let entry = Entry {
+        path: path.to_path_buf(),
+        heading: path_text(&show_path(path), Kind::Plain),
+        rows: vec![row("Kind", Text::of("Reading…", Kind::Muted))],
+    };
+    entry.show(|_| None, Measure::default())
+}
+
 fn row(label: &'static str, text: Text) -> Row {
     let value = Value::Text(text);
     Row { label, value }

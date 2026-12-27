@@ -110,6 +110,18 @@ pub mod qobject {
         #[qsignal]
         fn skips_found(self: Pin<&mut Koil>, skips: QString);
 
+        /// What `info` was asked for last, of `path`, which it couldn't give
+        /// at once, as it gives it, on the GUI thread; not once it's closed
+        /// (see `info_closed`).
+        #[qsignal]
+        fn info_read(self: Pin<&mut Koil>, path: QString, info: QString);
+
+        /// What `pasted_looks` was asked for last, of the IDs `ids` (a line
+        /// each), which it couldn't give at once, as it gives it, on the GUI
+        /// thread.
+        #[qsignal]
+        fn pasted_looked(self: Pin<&mut Koil>, ids: QString, looks: QString);
+
         /// What `read_preview` read of `path`: a `preview::Preview`, as
         /// JSON, on the GUI thread.
         #[qsignal]
@@ -429,7 +441,9 @@ pub mod qobject {
         /// What the scratchpad shows of the entries pasted in it, whose
         /// IDs are `ids` (see `listing::pasted_looks`): `{ infos, links,
         /// executable }`, the first two by ID, as the editor takes the
-        /// listing's, and the IDs of the files that can be run.
+        /// listing's, and the IDs of the files that can be run. Of those from
+        /// a share that doesn't say at once, only the first, and then
+        /// `pasted_looked` gives them.
         #[qinvokable]
         fn pasted_looks(self: &Koil, ids: &QStringList) -> QString;
 
@@ -441,7 +455,9 @@ pub mod qobject {
         /// K: everything there is to know of what's at `path` (see
         /// info.rs), as `{ text, counting }`. A dir's size is counted, by
         /// what the listing's dirs are (see `measure`), and with
-        /// `counting` it isn't done yet: `info_again` shows it again.
+        /// `counting` it isn't done yet: `info_again` shows it again. What's
+        /// on a share that doesn't say at once is only said to be read, and
+        /// `info_read` gives it.
         #[qinvokable]
         fn info(self: Pin<&mut Koil>, path: &QString) -> QString;
 
@@ -655,6 +671,11 @@ pub struct KoilRust {
     sized: Vec<Id>,
     /// What K showed last (see `info`), while its dir's size is counted.
     inspected: Option<info::Entry>,
+    /// Reads what K shows of what's on a share, each apart, as its server
+    /// may not answer, and how many times it was asked for, or closed: only
+    /// the last one is given.
+    infos: Newest<Option<PathBuf>, 1>,
+    infos_asked: u64,
     /// Reads the previews (see `read_preview`), those on a share apart (by
     /// where it's mounted), as its server may not answer, and what stops
     /// reading the last one, as it isn't waited for any more.
@@ -756,6 +777,8 @@ impl DerefMut for Current {
 enum Typed {
     Problems,
     Path,
+    /// What the scratchpad shows of what's pasted in it.
+    Pasted,
 }
 
 /// How long `sync` waits for what it reads, as Qt's thread does, without
@@ -1141,6 +1164,26 @@ impl KoilRust {
             || remote::is_network(dir)
             || (locations.iter())
                 .any(|location| !location.is_empty() && remote::is_network(&written(location)))
+    }
+
+    /// Whether one of `ids` stands for what's on a share (see
+    /// `remote::is_network`), as one pasted from there does.
+    fn any_remote(&self, ids: impl Iterator<Item = Id>) -> bool {
+        remote::any_network(ids.filter_map(|id| self.koil.path_of(id)))
+    }
+
+    /// Has `entry` be what K shows (see `info`), and counts its size if
+    /// it's a dir, instead of the one's before. True if the dirs counted
+    /// changed.
+    fn inspect(&mut self, entry: Option<info::Entry>) -> bool {
+        // The dir counted before stops, unless it's this one.
+        let dir = |entry: &Option<info::Entry>| entry.as_ref().is_some_and(|e| e.dir().is_some());
+        let wanted = dir(&self.inspected) || dir(&entry);
+        self.inspected = entry;
+        if wanted {
+            self.want_sizes(self.sized_dirs());
+        }
+        wanted
     }
 
     fn settings(&self) -> Settings {
@@ -1676,7 +1719,10 @@ impl qobject::Koil {
         let (text, hidden) = (text.to_string(), read_hidden(hidden));
         let this = self.checks + 1;
         self.as_mut().rust_mut().checks = this;
-        if !self.reads_remote(&[]) {
+        // Those pasted: the others are the open dir's.
+        let ids = hidden.iter().filter_map(|h| h.text.parse().ok().map(Id));
+        let pasted = ids.filter(|&id| !self.koil.is_listed(id));
+        if !self.reads_remote(&[]) && !self.any_remote(pasted) {
             return to_json(&listing::check(&self.koil, &text, &hidden));
         }
         let (koil, thread) = (self.koil.clone(), self.qt_thread());
@@ -1865,7 +1911,17 @@ impl qobject::Koil {
 
     fn pasted_looks(&self, ids: &QStringList) -> QString {
         let ids: Vec<String> = ids.iter().map(ToString::to_string).collect();
-        to_json(&listing::pasted_looks(&self.koil, &ids))
+        if !self.any_remote(listing::known(&ids)) {
+            return to_json(&listing::pasted_looks(&self.koil, &ids));
+        }
+        let (koil, thread, asked) = (self.koil.shared(), self.qt_thread(), ids.clone());
+        let job = move || listing::pasted_looks(&koil, &asked);
+        let key = QString::from(ids.join("\n").as_str());
+        let give = move |looks| {
+            let _ = thread.queue(move |koil| koil.pasted_looked(key, to_json(&looks)));
+        };
+        let looks = (self.typed).run_for(BLOCKS_FOR, Typed::Pasted, job, give);
+        to_json(&looks.unwrap_or_else(|| listing::pasted_from(&self.koil, &ids)))
     }
 
     fn current_dir(&self) -> QString {
@@ -1931,17 +1987,29 @@ impl qobject::Koil {
     }
 
     fn info(mut self: Pin<&mut Self>, path: &QString) -> QString {
-        let entry = info::read(Path::new(&path.to_string()));
-        let mut rust = self.as_mut().rust_mut();
-        // The dir counted before stops, unless it's this one.
-        let wanted =
-            rust.inspected.as_ref().and_then(info::Entry::dir).is_some() || entry.dir().is_some();
-        rust.inspected = Some(entry);
-        if wanted {
-            rust.want_sizes(rust.sized_dirs());
+        let path = PathBuf::from(path.to_string());
+        let this = self.infos_asked + 1;
+        self.as_mut().rust_mut().infos_asked = this;
+        let share = remote::share_of(&path);
+        if share.is_none() {
+            return self.inspect(Some(info::read(&path)));
         }
-        let info = rust.show_inspected();
-        self.give_info(info, wanted)
+        let (thread, read) = (self.qt_thread(), path.clone());
+        let give = move |entry: info::Entry| {
+            let _ = thread.queue(move |mut koil| {
+                if koil.infos_asked == this {
+                    let path = path_string(entry.path());
+                    let info = koil.as_mut().inspect(Some(entry));
+                    koil.info_read(path, info);
+                }
+            });
+        };
+        let entry = (self.infos).run_for(BLOCKS_FOR, share, move || info::read(&read), give);
+        if entry.is_some() {
+            return self.inspect(entry);
+        }
+        self.inspect(None);
+        to_json(&info::reading(&path))
     }
 
     fn info_again(self: Pin<&mut Self>) -> QString {
@@ -1950,6 +2018,7 @@ impl qobject::Koil {
     }
 
     fn info_closed(mut self: Pin<&mut Self>) {
+        self.as_mut().rust_mut().infos_asked += 1;
         if self.as_mut().rust_mut().stop_inspecting() {
             self.watch();
         }
@@ -1989,6 +2058,14 @@ impl qobject::Koil {
     fn stop_preview(&self) {
         let stop = self.preview_stop.lock().unwrap();
         stop.store(true, Ordering::Relaxed);
+    }
+
+    /// Has `entry` be what K shows (see `KoilRust::inspect`), and gives it
+    /// as `info` does.
+    fn inspect(mut self: Pin<&mut Self>, entry: Option<info::Entry>) -> QString {
+        let wanted = self.as_mut().rust_mut().inspect(entry);
+        let info = self.show_inspected();
+        self.give_info(info, wanted)
     }
 
     /// `info` as QML takes it, once its dir isn't counted any more if it's

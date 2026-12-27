@@ -22,6 +22,18 @@ fn row(text: &str, label: &str) -> Option<String> {
     Some(line[label.len()..].trim().to_string())
 }
 
+/// What's still read, as on a share that doesn't answer, is said to be, under
+/// its path, and nothing is counted.
+#[test]
+fn still_reading() {
+    let path = tempfile::tempdir().unwrap().path().join("not there");
+    let info = reading(&path);
+    let heading = info.text.lines().next().unwrap();
+    assert!(heading.ends_with("/not there"), "{heading}");
+    assert_eq!(row(&info.text, "Kind").as_deref(), Some("Reading…"));
+    assert!(!info.counting);
+}
+
 #[test]
 fn a_file() {
     let dir = tempfile::tempdir().unwrap();

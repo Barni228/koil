@@ -383,7 +383,8 @@
   can't say, as it's the name the entry gets where it's pasted (a path
   written there would move it to that path). They're read from disk as
   the scratchpad is shown, after a shell command, and after an edit
-  that brings other IDs (a paste), not watched. An ID means the same path all session, so
+  that brings other IDs (a paste), not watched; from a share, on a thread
+  (see Waiting). An ID means the same path all session, so
   one pasted back after its file is gone is an error (`NotOnDisk` in
   koil-core), not another file. Edits don't make it modified, `:w`,
   `Space Space` and Cmd+S only say it isn't saved, `:wq` and `ZZ` quit as

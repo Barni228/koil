@@ -907,11 +907,7 @@ ApplicationWindow {
             ids[h.text] = true;
         const list = Object.keys(ids).sort(), key = list.join("\n");
         if (again || key !== scratchLooks.ids) {
-            const looks = list.length ? JSON.parse(koil.pastedLooks(list)) : { infos: {}, links: {}, executable: [] };
-            const runs = {};
-            for (const id of looks.executable)
-                runs[id] = true;
-            scratchLooks = { ids: key, infos: looks.infos, links: looks.links, executable: runs };
+            takeScratchLooks(key, list.length ? JSON.parse(koil.pastedLooks(list)) : { infos: {}, links: {}, executable: [] });
         }
         const icons = vim.indentIcons(editorView.textArea.latest.text);
         if (icons.length || entryLines.length)
@@ -919,6 +915,24 @@ ApplicationWindow {
         const runs = icons.filter(i => scratchLooks.executable[i.hidden.text]).map(i => i.line);
         if (runs.length || executableLines.length)
             executableLines = runs;
+    }
+
+    // Takes what the entries with the IDs `ids` (a line each) look like (see
+    // Koil.pastedLooks).
+    function takeScratchLooks(ids, looks) {
+        const runs = {};
+        for (const id of looks.executable)
+            runs[id] = true;
+        scratchLooks = { ids: ids, infos: looks.infos, links: looks.links, executable: runs };
+    }
+
+    // What entries pasted from a share look like, which it took a while to
+    // say (see Koil.pastedLooked), if they're still those.
+    function scratchLooked(ids, looks) {
+        if (!scratchpad || ids !== scratchLooks.ids)
+            return;
+        takeScratchLooks(ids, JSON.parse(looks));
+        updateScratchLooks(false);
     }
 
     // Keeps what the scratchpad has as it's left (anything else shown in
@@ -2465,11 +2479,13 @@ ApplicationWindow {
     // and in a file, the file (what % stands for in a shell command); in
     // the scratchpad, what's under the cursor, as gf takes it (what <cfile>
     // stands for); or else "", once the status line says why there's none.
+    // Nor if the user stopped waiting for a share to say it's there, as what
+    // shows it asks too, which nothing could stop (see kindAt).
     function entryPath() {
         const entry = entryOnDisk();
         if (entry.message)
             vim.showError(entry.message);
-        return entry.path;
+        return entry.path && kindAt(entry.path) === null ? "" : entry.path;
     }
 
     // What entryPath gives, as { path, message }: `message` says why
@@ -2655,6 +2671,16 @@ ApplicationWindow {
         infoTimer.running = info.counting;
     }
 
+    // What's known of `path`, which was still read as K's box showed it
+    // (see Koil.info: a share's server that takes a while).
+    function infoRead(path, info) {
+        if (!infoBox.shown || path !== infoBox.path)
+            return;
+        const read = JSON.parse(info);
+        infoBox.show(read);
+        infoTimer.running = read.counting;
+    }
+
     // Space p and :preview (and View > Preview): shows the preview pane
     // beside the listing and the scratchpad, or hides it, in this window
     // (see Preview). Not saved: a window opens without it, as it takes
@@ -2796,7 +2822,7 @@ ApplicationWindow {
             return;
         quickLookSpot = spot;
         const entry = entryOnDisk();
-        if (entry.path)
+        if (entry.path && kindAt(entry.path) !== null)
             system.quickLook(entry.path, vim.previewer);
     }
 
@@ -5163,6 +5189,8 @@ ApplicationWindow {
         onChangedOnDisk: root.diskChanged = true
         onSynced: root.syncDone()
         onPreviewRead: (path, preview) => root.previewRead(path, preview)
+        onInfoRead: (path, info) => root.infoRead(path, info)
+        onPastedLooked: (ids, looks) => root.scratchLooked(ids, looks)
         onChecked: problems => root.listingChecked(problems)
         onPathColored: (line, syntax) => {
             if (root.listing && line === root.pathLine)

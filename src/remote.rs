@@ -26,7 +26,12 @@ pub fn any_network<'a>(paths: impl IntoIterator<Item = &'a Path>) -> bool {
         (paths.into_iter()).any(|path| mount_of_path(&mounts, path).is_some_and(|m| m.network))
     }
     #[cfg(not(unix))]
-    paths.into_iter().any(is_network)
+    {
+        // Each drive once, as thousands can be of one.
+        let roots = paths.into_iter().filter_map(|path| path.ancestors().last());
+        let roots: std::collections::BTreeSet<&Path> = roots.collect();
+        roots.into_iter().any(is_network)
+    }
 }
 
 /// The mount `path` is under: the longest it starts with.

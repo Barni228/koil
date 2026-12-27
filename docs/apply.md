@@ -292,9 +292,20 @@
   `pathColored`; `checking` meanwhile, for `sortCounted`). Measured with
   the server paused (`docker pause`) and smbfs's cache run out (30 s):
   `-` from a file froze for 15 s in `render`'s `looks`, and so did the
-  check after a key, and `pathSyntax` after both. What isn't on the
-  thread still waits there: a file's reading and saving, `K`, the list to
-  apply (`actions`).
+  check after a key, and `pathSyntax` after both. So does a check of a
+  listing with entries pasted from a share, wherever that's open (its IDs
+  that aren't listed there, `any_remote`: a paste into a folder of this
+  computer froze it), and what the scratchpad shows of those
+  (`pasted_looks`, then `pastedLooked`; until then only the dirs they're
+  from, `pasted_from`). `K` can't wait either, as its box follows the
+  cursor: it says "Reading…" until what's read on a thread comes
+  (`infoRead`, dropped once it's closed or asked for something else:
+  `infos_asked`). Space r, Space o, Space O and Space P ask what's there
+  first as Enter does (`entryPath`, by `kindAt`), as what shows it
+  (Explorer, `gone` in system.rs) asks again on Qt's thread. Windows has
+  no cache for any of it, so each froze every window for as long as the
+  server hung, over 72 s. What isn't on the thread still waits there: a
+  file's reading and saving, the list to apply (`actions`).
 - **Changes on disk** (koil-core's `Koil::sync`; read its CLAUDE.md): the
   listing shows what changes on disk as it happens, keeping the user's
   edits. `Koil.watch()` (after every `showListing`, sync and answer) has a

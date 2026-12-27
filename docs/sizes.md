@@ -55,8 +55,8 @@
   room (`importantCapacity` in finder_mac.mm, Foundation's
   `NSURLVolumeAvailableCapacityForImportantUsageKey`, as statfs leaves
   that out), which it says is purgeable (`68 GB (10 GB purgeable)`, as
-  Finder's Get Info). A network share that doesn't answer keeps K waiting
-  as reading any dir there does. Of a folder that isn't downloaded (see
+  Finder's Get Info). What's on a network share is read on a thread, and K
+  says "Reading…" until it comes (see Waiting). Of a folder that isn't downloaded (see
   Preview) it only says so, as what it has would be fetched. A dir's size
   (not a link's: the counts don't follow links) is counted by `Sizes`, by
   the listing's measure (`measure`, as it counts by one at a time; by the

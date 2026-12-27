@@ -477,14 +477,23 @@ pub struct PastedLooks {
 /// and the line's text is the name it gets where it's pasted, so it
 /// can't say.
 pub fn pasted_looks(koil: &Koil, ids: &[String]) -> PastedLooks {
-    let ids: Vec<Id> = ids
-        .iter()
-        .filter_map(|id| id.parse().ok().map(Id))
-        .collect();
-    let looks = looks(koil, ids.iter().copied());
+    pasted_as(koil, ids, looks(koil, known(ids)))
+}
+
+/// What of [`pasted_looks`] needn't be read from disk: where they're from.
+pub fn pasted_from(koil: &Koil, ids: &[String]) -> PastedLooks {
+    pasted_as(koil, ids, Looks::default())
+}
+
+/// `ids` as koil-core has them, those that are any.
+pub fn known(ids: &[String]) -> impl Iterator<Item = Id> {
+    ids.iter().filter_map(|id| id.parse().ok().map(Id))
+}
+
+fn pasted_as(koil: &Koil, ids: &[String], looks: Looks) -> PastedLooks {
     let mut infos = HashMap::new();
-    for id in &ids {
-        let path = koil.path_of(*id);
+    for id in known(ids) {
+        let path = koil.path_of(id);
         let dir = path.and_then(Path::parent);
         if let Some(from) = path.and_then(archive::came_from) {
             // The folder of the zip it's in, not where it's unpacked.
