@@ -11,8 +11,9 @@ import QtQuick.Controls
 // completion), a word a row, once there's more than one or one is picked
 // without being put in. Or with `statusLine`, the command line's (see
 // Command-line completion), a name a row in its part's color, or a dir
-// or file of :e's path as the path field's are, over the status line. Above the part if there's no room under it. A click takes
-// one. It lives in the window's overlay so the editor doesn't clip it.
+// or file of :e's path as the path field's are, over the status line. Above
+// the part if there's no room under it, and as many rows as fit. A click
+// takes one. It lives in the window's overlay so the editor doesn't clip it.
 Item {
     id: list
 
@@ -31,10 +32,21 @@ Item {
     // Names alone, without icons: but a path's.
     readonly property bool plain: words || statusLine !== null && !(options.length && options[0].icon)
     readonly property bool shown: completion !== null && (statusLine !== null || editor.vim.completionListed)
-    // How many rows show at once; more scroll.
+    // How many rows show at once, if they fit; more scroll.
     readonly property int maxRows: 10
     readonly property real inset: 4 * theme.zoom
     readonly property real gap: 2 * theme.zoom
+    // The room under the part being written and over it, and whether the
+    // list is under it: if it fits there, or fits over it no better.
+    readonly property real roomUnder: (parent ? parent.height : 0) - anchorRect.y - anchorRect.height - gap
+    readonly property real roomOver: anchorRect.y - gap
+    readonly property real wanted: Math.min(options.length, maxRows) * editor.lineHeight + 2 * inset
+    readonly property bool under: roomUnder >= wanted || roomOver < wanted && roomUnder >= roomOver
+    // The rows that fit there. All of them, wherever it was, went past the
+    // window's edge: the command line's in a small window were all out of
+    // it, while Tab went through them.
+    readonly property int shownRows: Math.max(1, Math.min(options.length, maxRows,
+        Math.floor(((under ? roomUnder : roomOver) - 2 * inset) / editor.lineHeight)))
     // Where a row's name starts, after its icon and two spaces (words have
     // none).
     readonly property real nameX: 2 * inset + (plain ? 0 : 3 * editor.charWidth)
@@ -61,8 +73,7 @@ Item {
     width: frame.width
     height: frame.height
     x: Math.max(8, Math.min(anchorRect.x - nameX, (parent ? parent.width : 0) - width - 8))
-    y: anchorRect.y + anchorRect.height + gap + height > (parent ? parent.height : 0) && anchorRect.y - gap - height >= 0
-        ? anchorRect.y - gap - height : anchorRect.y + anchorRect.height + gap
+    y: under ? anchorRect.y + anchorRect.height + gap : anchorRect.y - gap - height
     onCompletionChanged: Qt.callLater(place)
 
     Connections {
@@ -97,7 +108,7 @@ Item {
             x: list.inset
             y: list.inset
             width: parent.width - 2 * list.inset
-            height: Math.min(count, list.maxRows) * list.editor.lineHeight
+            height: list.shownRows * list.editor.lineHeight
             model: list.options
             clip: true
             boundsBehavior: Flickable.StopAtBounds

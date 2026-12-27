@@ -647,7 +647,7 @@
   icon, a dir's in the dirs' color, its names lined up
   with the word, `StatusLine.commandCell`, and over the status line, as
   there's no room under it, and above all of a command line that wraps,
-  so they hide none of it): Tab and Shift+Tab, Down and Up, Ctrl-N and
+  so they hide none of it, as many as fit in the window): Tab and Shift+Tab, Down and Up, Ctrl-N and
   Ctrl-P go through them, Enter takes one (then another runs the
   command), Esc closes them and leaves the line open, typing and
   Backspace narrow them and go on to the next word's (a blank after

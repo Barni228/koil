@@ -490,7 +490,9 @@
   order (`fill`, `has_in_order`: `myt` fills in `my_t` of `my_tests` and
   `my_tools`, but `ts` nothing, which would lose its `s`). Otherwise vim
   shows them (`vim.completion`, drawn by `CompletionList` in the window's
-  overlay, a row per dir as its listing line, the names under the part): Tab
+  overlay, a row per dir as its listing line, the names under the part, ten
+  at most, or over it if they don't fit there, or as many as fit on the
+  side with more room, so none is past the window's edge): Tab
   and Shift+Tab (`<S-Tab>`, which elsewhere only a shortcut takes, see
   Shortcuts; also Down and Up, Ctrl-N and Ctrl-P, which otherwise complete
   words, see Word completion) pick the next or previous one, Enter takes it

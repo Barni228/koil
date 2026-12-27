@@ -574,6 +574,17 @@ TestCase {
         theme: theme
     }
 
+    Component {
+        id: completionListComponent
+
+        CompletionList {}
+    }
+    Component {
+        id: plainItem
+
+        Item {}
+    }
+
     // Another, for a test that sets what it can't put back.
     Component {
         id: confirmComponent
@@ -4414,6 +4425,42 @@ TestCase {
             return others() < right - left;
         });
         verify(others() > 5, others() + " of " + (right - left));
+    }
+
+    // The options Tab shows are all in the window: as many as fit, under
+    // the word if they do, else over it, else where more do.
+    function test_completionRoom_data() {
+        // The window's height and the word's place, in rows; then the rows
+        // shown, and whether they're over it.
+        return [
+            { tag: "under it", rows: 30, at: 5, shown: 10, over: false },
+            { tag: "over it", rows: 30, at: 28, shown: 10, over: true },
+            { tag: "the command line", rows: 8, at: 7, shown: 6, over: true },
+            { tag: "more room under it", rows: 12, at: 3, shown: 7, over: false },
+            { tag: "more room over it", rows: 12, at: 7, shown: 6, over: true },
+            { tag: "few options", rows: 12, at: 7, shown: 3, over: false, options: 3 },
+            { tag: "hardly any room", rows: 2, at: 1, shown: 1, over: true }
+        ];
+    }
+    function test_completionRoom(data) {
+        const h = 20;
+        const room = createTemporaryObject(plainItem, tc, { width: 300, height: data.rows * h });
+        const options = Array.from({ length: data.options || 28 }, (_, i) => ({ name: "option" + i }));
+        const list = createTemporaryObject(completionListComponent, tc, {
+            parent: room,
+            theme: theme,
+            editor: { vim: { commandCompletion: { start: 0, options: options, index: 0 } }, flickable: null, lineHeight: h,
+                charWidth: 8, textBaseline: 15 },
+            statusLine: { commandCell: () => Qt.rect(10, data.at * h, 8, h) }
+        });
+        tryVerify(() => list.anchorRect.height === h);
+        const rows = Math.round((list.height - 2 * list.inset) / h);
+        compare([rows, list.y < data.at * h], [data.shown, data.over]);
+        if (data.rows > 2) {
+            verify(list.y >= 0, list.y);
+            verify(list.y + list.height <= room.height, list.y + list.height);
+        }
+        verify(data.over ? list.y + list.height <= data.at * h : list.y >= (data.at + 1) * h);
     }
 
     // The parts of the command line that are colored, as "text:kind".
