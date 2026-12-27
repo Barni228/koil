@@ -106,6 +106,40 @@ fn says_what_it_missed() {
     wait_for(&told, &root.join("after"), CREATED);
 }
 
+/// A dir on a share that's gone for a while, as when its server is off, is
+/// watched again once it's back, and all of it told as missed. Nothing without
+/// `KOIL_TEST_SHARE`.
+#[test]
+fn watches_a_share_again() {
+    let Some(share) = std::env::var_os("KOIL_TEST_SHARE") else {
+        return;
+    };
+    let temp = tempfile::tempdir_in(share).unwrap();
+    let dir = temp.path().join("dir");
+    fs::create_dir(&dir).unwrap();
+    let (tell, told) = mpsc::channel();
+    let mut watch = DirWatch::new(move |event| tell.send(event.unwrap()).unwrap_or(()));
+    let dirs = Dirs::from([(dir.clone(), false)]);
+    assert_eq!(watch.set(&dirs), BTreeSet::new());
+    fs::remove_dir(&dir).unwrap();
+    // Told as it's gone, and again once it's back.
+    let gone = |events: Vec<Event>| assert!(events.is_empty(), "{events:?}");
+    gone(wait_for(&told, &dir, EventKind::Other));
+    fs::create_dir(&dir).unwrap();
+    gone(wait_for(&told, &dir, EventKind::Other));
+    assert!(!watch.is_broken());
+    fs::write(dir.join("after"), "").unwrap();
+    wait_for(&told, &dir.join("after"), CREATED);
+    // One that isn't asked for any more isn't looked for.
+    fs::remove_file(dir.join("after")).unwrap();
+    fs::remove_dir(&dir).unwrap();
+    wait_for(&told, &dir, EventKind::Other);
+    assert_eq!(watch.set(&Dirs::new()), BTreeSet::new());
+    fs::create_dir(&dir).unwrap();
+    let more = told.recv_timeout(Duration::from_millis(500));
+    assert!(more.is_err(), "{more:?}");
+}
+
 /// Where the drives' roots are, and the dirs in them, is what's opened.
 #[test]
 fn opens_the_top() {

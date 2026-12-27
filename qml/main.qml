@@ -267,6 +267,9 @@ ApplicationWindow {
     // whether it has read it; and from when on it may read it again.
     property var syncing: null
     property bool syncRead: false
+    // Why it couldn't be read, as the status line said, until it can (a share
+    // that was out of reach for a moment).
+    property string syncFailed: ""
     property double syncAfter: 0
     // Whether the user is halfway through something, under which the
     // listing mustn't change: typing a name (it could become another
@@ -1943,6 +1946,9 @@ ApplicationWindow {
             vim.showError(r.message);
         else if (r.message)
             vim.showMessage(r.message);
+        else if (syncFailed !== "" && vim.message === syncFailed)
+            vim.showMessage("");
+        syncFailed = r.failed ? vim.message : "";
         askConflicts(r.questions);
     }
 

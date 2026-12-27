@@ -329,7 +329,13 @@
   so, and the listing is read again (and its sizes, see Stale sizes). A
   share's folder is opened itself, as before, so one above it still can't
   be renamed while Koil shows it: other computers may write all over a
-  share. The watcher's thread
+  share. Once its server is gone, so is the watch, and after a moment
+  without Wi-Fi the listing stayed as it was, with an error from then: so
+  the watcher's thread opens the folder again every 5 s until it can
+  (`found_again`; a try takes Windows some 6 s while the server is off,
+  and it connects again some 25 s after it's back), and then says that
+  anything may have changed, which has the listing read again and takes
+  the error away (`syncFailed`). The watcher's thread
   skips reads, writes (unless sorted by a size or a date, see Sorting) and
   events `Watched::affects` says can't matter (`Filter::matters`), but
   not a `chmod` that makes a file listed one that can be run, or one that

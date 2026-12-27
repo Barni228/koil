@@ -223,14 +223,10 @@ impl Watched {
         handler: Arc<Handler>,
         wanted: Arc<Mutex<Wanted>>,
     ) -> io::Result<Watched> {
-        let file = OpenOptions::new()
-            .access_mode(FILE_LIST_DIRECTORY)
-            .custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OVERLAPPED)
-            .open(dir)?;
+        let file = open(dir)?;
         let (stop, ready) = (Arc::new(Signal::new()?), Signal::new()?);
-        let reader = Reader {
+        let mut reader = Reader {
             dir: dir.to_path_buf(),
-            file,
             all,
             ready,
             stop: stop.clone(),
@@ -238,13 +234,33 @@ impl Watched {
         };
         // Once it's asked for what changes, so nothing after this is missed.
         let (starts, started) = mpsc::channel();
-        let thread = (thread::Builder::new().name("watch".into()))
-            .spawn(move || reader.run(&starts, &wanted, |event| handler(Ok(event))))?;
-        started.recv().map_err(io::Error::other)??;
+        let watches = move || {
+            let tell = |event| handler(Ok(event));
+            let mut gone = reader.run(file, &wanted, tell, |asked| drop(starts.send(asked)));
+            // A share's server that's off, or out of reach for a moment, takes
+            // the watch with it.
+            while gone && remote::is_network(&reader.dir) {
+                let Some(file) = reader.found_again() else {
+                    return;
+                };
+                let dir = reader.dir.clone();
+                gone = reader.run(file, &wanted, tell, |asked| {
+                    if asked.is_ok() {
+                        tell(missed(&dir));
+                    }
+                });
+            }
+        };
+        let thread = (thread::Builder::new().name("watch".into())).spawn(watches)?;
+        if let Err(why) = started.recv().map_err(io::Error::other).flatten() {
+            stop.set();
+            return Err(why);
+        }
         Ok(Watched { stop, thread })
     }
 
-    /// Whether it ended by itself, as its dir is gone.
+    /// Whether it ended by itself, as its dir is gone. One on a share doesn't:
+    /// it's looked for until it's back (see `Reader::found_again`).
     fn is_over(&self) -> bool {
         self.thread.is_finished()
     }
@@ -275,6 +291,27 @@ impl Signal {
         // SAFETY: the handle is open while this is.
         unsafe { SetEvent(self.0.as_raw_handle()) };
     }
+
+    /// Waits for it, `ms` at most: whether it was set.
+    fn waited(&self, ms: u32) -> bool {
+        // SAFETY: the handle is open while this is.
+        (unsafe { WaitForSingleObject(self.0.as_raw_handle(), ms) }) == WAIT_OBJECT_0
+    }
+}
+
+/// Opens `dir` to read what changes in it.
+fn open(dir: &Path) -> io::Result<File> {
+    OpenOptions::new()
+        .access_mode(FILE_LIST_DIRECTORY)
+        .custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OVERLAPPED)
+        .open(dir)
+}
+
+/// What's told once what changed in `dir` may have been missed: all that's in
+/// it.
+fn missed(dir: &Path) -> Event {
+    let event = Event::new(EventKind::Other).add_path(dir.to_path_buf());
+    event.set_flag(Flag::Rescan)
 }
 
 /// How many bytes of changes there's room for while those before are told:
@@ -287,10 +324,13 @@ const ROOM_ON_SHARE: usize = 64 * 1024;
 /// at once: woken for each took half as long again (see docs/apply.md).
 const REST: u32 = 30;
 
+/// How long it waits before it looks again for a dir on a share that's gone,
+/// in ms: each look can take Windows some 6 s more.
+const LOOKS_AGAIN: u32 = if cfg!(test) { 100 } else { 5000 };
+
 /// Reads what changes in a dir.
 struct Reader {
     dir: PathBuf,
-    file: File,
     all: bool,
     /// Set once something changed.
     ready: Signal,
@@ -307,10 +347,22 @@ impl Reader {
         overlapped
     }
 
-    /// Asks Windows for what changes next, which it writes in `buffer`, then
-    /// sets `ready`: both, and `overlapped`, stay where they are until then
-    /// (`run` waits for it, also once it's stopped).
-    fn ask(&mut self, overlapped: &mut OVERLAPPED) -> io::Result<()> {
+    /// The dir, open again once it's there, or None once it's stopped.
+    fn found_again(&self) -> Option<File> {
+        loop {
+            if self.stop.waited(LOOKS_AGAIN) {
+                return None;
+            }
+            if let Ok(file) = open(&self.dir) {
+                return (!self.stop.waited(0)).then_some(file);
+            }
+        }
+    }
+
+    /// Asks Windows for what changes next in the dir `file`, which it writes in
+    /// `buffer`, then sets `ready`: both, and `overlapped`, stay where they are
+    /// until then (`run` waits for it, also once it's stopped).
+    fn ask(&mut self, file: &File, overlapped: &mut OVERLAPPED) -> io::Result<()> {
         const CHANGES: u32 = FILE_NOTIFY_CHANGE_FILE_NAME
             | FILE_NOTIFY_CHANGE_DIR_NAME
             | FILE_NOTIFY_CHANGE_ATTRIBUTES
@@ -326,7 +378,7 @@ impl Reader {
         // bytes; what's written stays valid until it's done, as said above.
         let asked = unsafe {
             ReadDirectoryChangesW(
-                self.file.as_raw_handle(),
+                file.as_raw_handle(),
                 self.buffer.as_mut_ptr().cast(),
                 room as u32,
                 i32::from(self.all),
@@ -342,34 +394,34 @@ impl Reader {
         }
     }
 
-    /// Tells what changes, until it's stopped or the dir is gone, once it told
-    /// `starts` whether it can. All on one thread, as Windows takes what one
-    /// asked for back when it ends.
+    /// Tells what changes in the dir `file`, until it's stopped or the dir is
+    /// gone, once it told `starts` whether it can. True if it's gone. All on
+    /// one thread, as Windows takes what one asked for back when it ends.
     fn run(
-        mut self,
-        starts: &mpsc::Sender<io::Result<()>>,
+        &mut self,
+        file: File,
         wanted: &Mutex<Wanted>,
         tell: impl Fn(Event),
-    ) {
+        starts: impl FnOnce(io::Result<()>),
+    ) -> bool {
         let at: Vec<u16> = wide(&self.dir).chain([SEPARATOR]).collect();
         let mut overlapped = self.overlapped();
         let overlapped = &mut overlapped;
-        let asked = self.ask(overlapped);
+        let asked = self.ask(&file, overlapped);
         let failed = asked.is_err();
-        let _ = starts.send(asked);
+        starts(asked);
         if failed {
-            return;
+            return true;
         }
-        // What changed may have been missed: all that's in the dir.
-        let missed = |dir: &Path| {
-            let event = Event::new(EventKind::Other).add_path(dir.to_path_buf());
-            tell(event.set_flag(Flag::Rescan));
+        let gone = |dir: &Path| {
+            tell(missed(dir));
+            true
         };
         loop {
             let handles = [self.stop.0.as_raw_handle(), self.ready.0.as_raw_handle()];
             // SAFETY: both handles are open while `self` is.
             let set = unsafe { WaitForMultipleObjects(2, handles.as_ptr(), 0, INFINITE) };
-            let handle = self.file.as_raw_handle();
+            let handle = file.as_raw_handle();
             let stopped = set == WAIT_OBJECT_0;
             let mut read = 0;
             // SAFETY: `overlapped` is of what was asked for last, which is
@@ -381,7 +433,7 @@ impl Reader {
                 GetOverlappedResult(handle, overlapped, &mut read, i32::from(stopped)) != 0
             };
             if stopped {
-                return;
+                return false;
             }
             // Asked for again once these are told: Windows keeps what
             // changes meanwhile, as far as there's room.
@@ -392,20 +444,18 @@ impl Reader {
                     events.into_iter().for_each(&tell);
                 }
                 // More changed than there was room for.
-                true => missed(&self.dir),
+                true => tell(missed(&self.dir)),
                 false if io::Error::last_os_error().raw_os_error() == Some(NOT_ALL) => {
-                    missed(&self.dir);
+                    tell(missed(&self.dir));
                 }
-                false => return missed(&self.dir),
+                false => return gone(&self.dir),
             }
-            // SAFETY: the handle is open while `self` is.
-            let stopped = unsafe { WaitForSingleObject(self.stop.0.as_raw_handle(), REST) };
-            if stopped == WAIT_OBJECT_0 {
-                return;
+            if self.stop.waited(REST) {
+                return false;
             }
             *overlapped = self.overlapped();
-            if self.ask(overlapped).is_err() {
-                return missed(&self.dir);
+            if self.ask(&file, overlapped).is_err() {
+                return gone(&self.dir);
             }
         }
     }
