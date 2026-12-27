@@ -7735,6 +7735,21 @@ TestCase {
         compare(editor.text, "one");
     }
 
+    // Backspace with Shift still held takes all of a character of several
+    // code points too, not the last of them.
+    function test_shiftBackspace() {
+        for (const c of ["👍🏽", "🇺🇦", "👨‍👩‍👧", "❤️", "ก็", "e\u0301", "か\u3099", "\u1112\u1161\u11ab", "🙂", "é"]) {
+            load("a" + c + "b");
+            keys("$i<S-BS>");
+            compare(editor.text, "ab");
+            keys("<S-BS><Esc>");
+            compare(editor.text, "b");
+        }
+        loadListing("M  a👍🏽\nC  two");
+        keys("A<S-BS>");
+        compare(render(), "<M:h1>  a\n<C:h2>  two");
+    }
+
     // A finger's drag scrolls the view and moves nothing in it, its tap puts
     // the cursor there, and two select the word.
     function test_touch() {

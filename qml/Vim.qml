@@ -1554,8 +1554,10 @@ QtObject {
         if (typed || move)
             indentedAt = -1;
         // The editor's backspace deletes one code point, which would leave
-        // most of an emoji (or of an icon hiding text) behind.
-        if (tok === "<BS>" && event.modifiers === Qt.NoModifier && editor.selectionStart === editor.selectionEnd) {
+        // most of an emoji (or of an icon hiding text) behind. With Shift
+        // too, which is often still held after a capital.
+        if (tok === "<BS>" && (event.modifiers & ~Qt.ShiftModifier) === 0
+                && editor.selectionStart === editor.selectionEnd) {
             typeKey(tok);
             return true;
         }

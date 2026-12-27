@@ -564,7 +564,8 @@
     Koil reads back (`validHidden` checks it first: any app can write the
     clipboard; see Clipboard for `session`).
   - Qt's native Backspace deletes one code point, so vim handles Backspace in
-    insert mode, and cursor steps go through `Txt.charStart`/`charEnd` (never
+    insert mode (with Shift too, often still held after a capital), and
+    cursor steps go through `Txt.charStart`/`charEnd` (never
     `±1`), which treat an emoji with its modifiers as one character, as Qt
     does. Columns count characters (`Txt.column`, `Txt.atColumn`).
   - Resting the mouse on an icon (a `HoverHandler`) or `gh` (with nothing
