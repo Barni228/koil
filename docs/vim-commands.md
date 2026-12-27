@@ -64,8 +64,14 @@
   together up to there each take the one before them (`dLines`). There
   it does better than one at a time: the cursors meet on the line left,
   where one at a time, the one that went first was left past that line's
-  end. Otherwise it does what one at a time does, which the tests check
-  by turning it off (`cursorsAtOnce`). A motion that fails at a cursor
+  end. It also does better where a command reads past what it changes
+  (`dE` over lines takes them whole if only blanks would be left after it,
+  `dip` looks for the paragraph's end, `>?a` for a match): each cursor
+  does what it would alone, on the text as it is, where one at a time it
+  reads what the next one's edit left. `dip` on a paragraph and on the
+  blank line after it took the next paragraph too, which no cursor was on.
+  Otherwise it does what one at a time does, which the tests check by
+  turning it off (`cursorsAtOnce`). A motion that fails at a cursor
   leaves it there, as one at a time, and fails the macro once. What it
   can't plan goes one cursor at a time (`atEveryCursor`): `=`, surround,
   a block's `p`, `r` with a line break, `X` at a

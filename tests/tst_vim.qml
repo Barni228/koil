@@ -1804,6 +1804,17 @@ TestCase {
         compare(editor.text, "a1");
         compare(vim.cursor, 0);
         compare(vim.cursors, []);
+        // What a command reads past its range is the text as it is, not what
+        // the next cursor's edit leaves: one at a time, dip took b2 too, and
+        // dE the whole lines, as only a blank was left after a.
+        for (const [text, at, ks, want] of [["a1\n\nb2", [0, 3], "dip", "b2"],
+                ["foo\n    \n  a b", [4, 13], "dE", "foo\n "]]) {
+            load(text);
+            vim.setCursor(at[0]);
+            vim.toggleCursor(at[1]);
+            keys(ks);
+            compare(editor.text, want, ks);
+        }
         // Two on one line: dd at each, one at a time, takes the next line.
         same("a1 x\nb2\nc3", [0, 3, 8], ["dd", "yy", ">>", "p", "o<Esc>"]);
         // J joins at each, lines next to each other too; <C-a> and <C-x>

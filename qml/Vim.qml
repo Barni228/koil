@@ -4833,7 +4833,9 @@ QtObject {
     // its range's end (cw and e whether a word goes on, aw where the next
     // one starts), and one at a time, the one before would read the next
     // one's edit. Not lines that touch, for dd (or g~~), which doesn't read
-    // past them, and whose lines going leaves the next one's as it was.
+    // past them, and whose lines going leaves the next one's as it was. What
+    // reads further than its range (dE over lines, dip, a search) goes by the
+    // text as it is, so each cursor does what it would alone.
     function atOnce(cmd) {
         if (!cursorsAtOnce)
             return false;
