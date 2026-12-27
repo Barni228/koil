@@ -1277,6 +1277,9 @@ Item {
             selectedTextColor: color
             readOnly: true // vim starts in normal mode
             focus: true
+            // Not the style's menu (Qt 6.11's), whose Undo is Qt's, not
+            // vim's (see Mouse in docs/editor.md).
+            ContextMenu.menu: null
             onTextChanged: {
                 let expected = latest && latest.expected;
                 const known = !!expected && expected.length === length;

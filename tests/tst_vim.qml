@@ -12349,6 +12349,18 @@ TestCase {
         }
     }
 
+    // A right click opens no menu: Qt's own (6.11's and later) edits without
+    // vim.
+    function test_rightClick() {
+        const view = clickable("one two"), area = view.textArea, at = spotOf(view, 5);
+        for (let i = 0; i < 2; i++) {
+            mouseClick(area, at.x, at.y, Qt.RightButton);
+            compare(area.ContextMenu.menu, null);
+        }
+        compare(area.cursorPosition, 0);
+        compare(area.text, "one two");
+    }
+
     // Two clicks take a word, three a line with its line break, and a drag
     // from them goes on by those; Shift+click selects from the cursor, or
     // as far as there from the selection's other end.

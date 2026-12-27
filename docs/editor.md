@@ -244,6 +244,12 @@
   which puts the cursor there as it's let go, and one tapped twice selects
   the word. They were left to the TextArea, which did nothing with a tap,
   and in the browser kept most drags from the view.
+  A right click does nothing, nor does the Menu key: since 6.11, Qt's
+  styles give a TextArea a menu of its own (so `ContextMenu.menu` is null
+  here), whose Undo undid Qt's last edit without vim knowing. In a
+  listing, `u` after it then put what it took back in the wrong place, and
+  `file-000001.txt` was `file-0000001.txt`, which an apply would have
+  renamed it to.
 - **Measured lines** (`TextLayout` in native.cpp): Qt laying out each line
   (shaping it through HarfBuzz, which asks CoreText for each glyph's index
   and advance apart) took 6 s of opening a dir of 260,000 files, 23 µs a
