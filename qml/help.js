@@ -387,7 +387,8 @@ function sections(help) {
                     + "`k` move the cursor over the titles, through an unfolded section's text first. A "
                     + "search (`/`) unfolds the section it goes to."],
                 ["`zR`  `zM`", "In the help: unfold every section, or fold them all."],
-                ["`↑`  `↓`", "In the command line: earlier and later commands (or searches)."],
+                ["`↑`  `↓`", "In the command line: earlier and later commands (or searches), also those left "
+                    + "with `Esc`."],
                 ["`Tab`", "In the command line: complete a command's name, `:set`'s and `:settings`' options "
                     + "and their values (`:set sort=<Tab>`), a `:h` topic, a file or folder after `:e`, or in a `:!` "
                     + "command a program on your `PATH` or a file or folder (escaped for the shell), as far as "

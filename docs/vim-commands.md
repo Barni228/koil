@@ -584,7 +584,11 @@
   the line there as Enter in the command line would, history and all,
   or opens the command line with it. That's done within the key, as the
   path field's Tab is (`outside`), so a macro goes on in that editor.
-  The window's edits are its own: the history changes only by what runs.
+  The window's edits are its own: the history changes only by what runs,
+  and by what's left in the command line with Esc or Ctrl-C, as vim's: a
+  line typed in vain can be had back with Up. But not one with only what
+  Koil put in it (`commandGiven`: `:'<,'>` from visual mode, or a line
+  taken there from the window), which vim keeps too: Up then gave that.
   What would leave its buffer is refused with vim's E11 (`runEx`'s
   `commandWindowRefuses`: a shell command, `:_`, the `exCommands` that
   `leaves`, as `:w`, `:e`, `:qa`, and Koil's keys, `:apply`), and `ZZ`,

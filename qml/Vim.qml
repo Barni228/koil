@@ -39,6 +39,9 @@ QtObject {
     // Index in commandLine that the command-line cursor sits on (1 or more;
     // index 0 holds the ":", "/" or "?").
     property int commandCursor: 1
+    // What the command line had as it opened (":", or ":'<,'>"), see
+    // commandLineKey's Esc.
+    property string commandGiven: ""
     // The other end of the command line's selection, an index like
     // commandCursor, or -1: what's selected is between the two (see
     // commandLineEdit), [commandSelectionStart, commandSelectionEnd).
@@ -1735,6 +1738,7 @@ QtObject {
     // With `text` typed already (a range), and the cursor after it.
     function openCommandLine(kind, text) {
         commandLine = kind + (text || "");
+        commandGiven = commandLine;
         commandCursor = commandLine.length;
         commandAnchor = -1;
     }
@@ -2028,7 +2032,12 @@ QtObject {
             return true;
         }
         if (tok === "<Esc>" || tok === "<C-c>") {
+            // It's in the history too, as vim's, but not with only what
+            // Koil put in it ("'<,'>"), nor what :g runs (as for Enter).
+            const line = commandLine;
             commandLine = "";
+            if (line !== commandGiven && !globalRun())
+                addToHistory(line);
         } else if (tok === "<CR>") {
             // Before closing the line drops it.
             const line = commandLine, operator = searchOperator;

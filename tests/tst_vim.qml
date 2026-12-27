@@ -7806,6 +7806,29 @@ TestCase {
         verify(vim.handleKey({ key: Qt.Key_Q, modifiers: altGr, text: "Q", matches: () => false }));
     }
 
+    // A command or search left with Esc or Ctrl-C is in the history too, as
+    // vim's, but not a line with only what Koil put in it.
+    function test_historyOfLeft() {
+        load("one\ntwo");
+        vim.history = { ":": [], "/": [], "<": [] };
+        keys(":foo<Esc>:bar<C-c>/two<Esc>?on<Esc>d/x<Esc>");
+        compare(vim.history[":"], ["foo", "bar"]);
+        compare(vim.history["/"], ["two", "on", "x"]);
+        // once, as the newest
+        keys(":<Up><Up><Esc>");
+        compare(vim.history[":"], ["bar", "foo"]);
+        keys(":<Up>");
+        compare(vim.commandLine, ":foo");
+        keys("<Esc>:<Esc>:x<BS><Esc>:x<BS><BS>V:<Esc><Esc>2:<Esc>");
+        compare(vim.history[":"], ["bar", "foo"]);
+        keys("V:s/a<Esc><Esc>");
+        compare(vim.history[":"], ["bar", "foo", "'<,'>s/a"]);
+        // not what :g runs, as with Enter
+        keys(":g/one/norm :zap<C-v><Esc><CR>");
+        compare(vim.history[":"].filter(line => line === "zap"), []);
+        compare(editor.text, "one\ntwo");
+    }
+
     // A finger's drag scrolls the view and moves nothing in it, its tap puts
     // the cursor there, and two select the word.
     function test_touch() {
