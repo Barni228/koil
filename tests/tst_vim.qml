@@ -801,6 +801,7 @@ TestCase {
         help.close();
         tryVerify(() => !confirm.visible && !help.visible);
         help.system = null;
+        theme.zoom = 1;
         help.lastPattern = "";
         help.searchHistory = [];
         if (vim.running)
@@ -12236,6 +12237,34 @@ last"), area = view.textArea;
         compare(found("."), ["a", family, flag, " ", "b"]);
         compare(found("\u200d"), [family]);
         compare(found("a."), ["a" + family]);
+    }
+
+    // A place past the text's end, as one from the text before can be, is
+    // its end, and nothing to warn of.
+    function test_rectPastEnd() {
+        failOnWarning(/out of range/);
+        const view = clickable("one two"), area = view.textArea;
+        compare(area.rectAt(74), area.rectAt(7));
+        verify(area.rectAt(74).x > area.rectAt(0).x);
+    }
+
+    // The editor with another font and size at once, as a start with both
+    // saved has it, and the closed help zoomed by a lot.
+    function test_noBindingLoops() {
+        failOnWarning(/Binding loop/);
+        const view = createTemporaryObject(spelledComponent, tc.Window.contentItem, { theme: theme, findBar: findBar });
+        const families = Qt.fontFamilies();
+        for (const [family, size] of [[families[0] || "Consolas", 23], [families[families.length - 1] || "Menlo", 9]]) {
+            view.vim.fontFamily = family;
+            view.vim.fontSize = size;
+            wait(0);
+        }
+        const box = createTemporaryObject(narrowHelpComponent, tc, { theme: theme });
+        for (const zoom of [0.5, 1.6, 0.6, 1.9, 0.5, 1.7, 0.6, 1]) {
+            theme.zoom = zoom;
+            box.width = 300 * zoom + 40;
+            wait(0);
+        }
     }
 
     // The words underlined: those in view, but not the one being typed.

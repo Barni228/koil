@@ -353,6 +353,13 @@
   `showListing` gives the new grid (the notes' room) before it places the
   view, then shows the cursor, whose line a sort can move with the rows
   above it while its place stays.
+- **Sizes that go round**: the TextArea is as tall as its text alone
+  (`implicitHeight`), not the style's, which takes a placeholder's height
+  too: that had a new font before the text was laid out in it, which was a
+  binding loop at each start with a font and a size saved. And what's in
+  the help is as wide as the box's own width says (`innerWidth`), not its
+  content's, which Qt sets with the height: its title wrapped otherwise
+  while the height was worked out.
 - **Resizing** (`keepCursor` in Editor.qml): the cursor stays in view as
   the view's size changes, if it was (`settled`, noted once the view
   settles, as the lines may be laid out for the new width by the time it's

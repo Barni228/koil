@@ -1266,6 +1266,10 @@ Item {
             // there, all of it was at the view's right edge (see Text layout
             // in docs/editor.md).
             horizontalAlignment: TextEdit.AlignLeft
+            // The text's alone, not the style's, which takes a placeholder's
+            // too: that one had a new font before the text was laid out in
+            // it, which was a binding loop.
+            implicitHeight: contentHeight + topPadding + bottomPadding
             wrapMode: TextEdit.NoWrap // see applyWrapMode
             selectByMouse: true
             // The selection is drawn below (see `selection`), not by Qt.
@@ -1396,8 +1400,10 @@ Item {
             // grid, a column a character.
             function rectAt(pos) {
                 const spot = view.longSpot(pos);
+                // One past the text's end, as one of the text before can be
+                // until what asks has the new one's, is at its end.
                 if (!spot)
-                    return positionToRectangle(pos);
+                    return positionToRectangle(Math.min(pos, length));
                 return Qt.rect(leftPadding + spot.column * view.charWidth, view.textTop + spot.row * view.lineHeight, 1, view.lineHeight);
             }
             function posAt(x, y) {

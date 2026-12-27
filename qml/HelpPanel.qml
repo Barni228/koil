@@ -924,6 +924,10 @@ ModalBox {
     // text.
     readonly property real maxHeight: parent ? parent.height - 48 * zoom : 500
     readonly property real framePad: output ? 8 * zoom : 0
+    // How wide what's in it is, by its own width, not its content's, which
+    // Qt gives a new one only as it sets the height: a title that wrapped
+    // otherwise then changed the height while it was being worked out.
+    readonly property real innerWidth: width - 2 * padding
 
     width: Math.min(parent ? parent.width - 48 * zoom : 700, 760 * zoom)
     height: Math.min(maxHeight,
@@ -1152,7 +1156,7 @@ ModalBox {
         Item {
             id: header
 
-            width: parent.width
+            width: help.innerWidth
             height: title.height + 12 * help.zoom
 
             HelpText {
@@ -1232,7 +1236,7 @@ ModalBox {
         Rectangle {
             anchors.top: header.bottom
             anchors.bottom: footer.top
-            width: parent.width
+            width: help.innerWidth
             visible: help.output
             radius: 4 * help.zoom
             color: help.theme.base
@@ -1249,7 +1253,7 @@ ModalBox {
             anchors.bottomMargin: help.framePad
             x: help.framePad
             // Its scroll bar clear of the frame's border.
-            width: parent.width - x - (help.output ? 2 * help.zoom : 0)
+            width: help.innerWidth - x - (help.output ? 2 * help.zoom : 0)
             contentWidth: width
             contentHeight: body.height
             focus: true
@@ -1604,7 +1608,7 @@ ModalBox {
             id: footer
 
             anchors.bottom: searchLine.top
-            width: parent.width
+            width: help.innerWidth
             height: visible ? footerHint.height + 10 * help.zoom : 0
             visible: help.output
 
@@ -1627,7 +1631,7 @@ ModalBox {
             id: searchLine
 
             anchors.bottom: parent.bottom
-            width: parent.width
+            width: help.innerWidth
             height: visible ? searchPrefix.height + 6 * help.zoom : 0
             visible: help.searchKind !== "" || help.searchShown
 
