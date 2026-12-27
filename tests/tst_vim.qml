@@ -4935,6 +4935,66 @@ TestCase {
         compare(editor.text, "ab\nab\nab");
     }
 
+    // :g with only :d deletes its lines as one edit, and leaves all as one
+    // at a time does, which it is with a range (:g/x/.d).
+    function test_globalDelete() {
+        const run = (spec, listing, before, command, after) => {
+            if (listing)
+                loadListing(spec);
+            else
+                load(spec);
+            vim.registers = { "a": { text: "old", linewise: false, hidden: [], blockwise: false } };
+            vim.lastVisual = null;
+            keys(before + command);
+            const r = { text: render(), cursor: vim.cursor, message: vim.message, registers: vim.registers,
+                marked: vim.marked, visual: vim.lastVisual, steps: vim.undoStack.length, last: vim.undoStack.slice(-1) };
+            keys(after);
+            r.after = [render(), vim.cursor, vim.mode, vim.anchor];
+            keys("<Esc>u");
+            r.undone = [render(), vim.cursor, vim.lastVisual];
+            return JSON.stringify(r);
+        };
+        const same = (spec, commands, listing) => {
+            for (const [g, reg] of commands) {
+                // The cursor's column after it, and what gv selects: from
+                // one line that goes to another, and one that stays.
+                for (const [before, after] of [["", "j"], ["jlvj$<Esc>gg", "gv"], ["Gv0<Esc>", "gvk"]]) {
+                    compare(run(spec, listing, before, ":" + g + "/d" + reg + "<CR>", after),
+                        run(spec, listing, before, ":" + g + "/.d" + reg + "<CR>", after),
+                        before + ":" + g + "/d" + reg + " on " + spec);
+                }
+            }
+        };
+        same("a1\nb\n  a2\nc a\nab", [["g/a", ""], ["v/a", " x"], ["2,4g/a", ""], ["g/b$", ""], ["g/zz", ""]]);
+        same("a\n\n\nab\nb\n", [["g/^$", ""], ["g/^", " _"], ["v/^$", ""], ["g/b", " \""]]);
+        same("ab", [["g/a", ""]]);
+        same("a1\na2\na3\na4\na5\na6\na7\na8\na9\nb\na10\na11", [["g/a", ""], ["g/a", " A"], ["g/a", " x"]]);
+        same("Mab\nCb a\nb", [["g/a", " A"]]);
+        same("M  ab\nC  b\nM  a", [["g/a", ""], ["g/^b", " A"], ["g/^a", ""]], true);
+        // At once, even if a run would go on after the key.
+        vim.chunkTime = 0;
+        load("a1\nb\na2\nc\na3");
+        keys(":g/a/delete x<CR>");
+        verify(!vim.running);
+        compare(editor.text, "b\nc");
+        compare(vim.message, "3 fewer lines");
+        vim.chunkTime = 10000;
+        // In a macro, it's done before the macro goes on, and all one step.
+        load("a1\nb\na2\nc");
+        vim.registers["q"] = { text: "", keys: [..."x:g/a/d", "<CR>", "x"], linewise: false, hidden: [] };
+        keys("j@q");
+        compare(editor.text, "\n");
+        keys("u");
+        compare(editor.text, "a1\nb\na2\nc");
+        // Refused where the text can't be changed.
+        load("a1\nb\na2");
+        vim.locked = "it's a test";
+        keys(":g/a/d<CR>");
+        compare(editor.text, "a1\nb\na2");
+        verify(vim.message.startsWith("E21"));
+        vim.locked = "";
+    }
+
     // :d deletes the cursor's line, a range's, or `count` from its last,
     // into a register, as one change, the cursor on the line after them.
     function test_deleteCommand() {

@@ -9378,10 +9378,80 @@ QtObject {
             showMessage(counted(starts.length, "line", "lines") + " marked");
             return;
         }
+        const counts = { lines: n, subs: 0, subLines: 0, matches: 0, matchLines: 0 };
+        // Only :d, and nothing it would have to go line by line for.
+        const d = /^d(?:e|el|ele|elet|elete)?(?:\s+([a-zA-Z"_+*\-]))?$/.exec(g.command);
+        if (d && !unchangeable && !cursors.length && !findScope) {
+            deleteEach(t, starts, d[1] || null);
+            globalDone(counts);
+            return;
+        }
         // Its keys as :normal!'s, which no shortcut takes.
         runKeys([":"].concat(Array.from(g.command), ["<CR>"]), 1, ":g", { starts: starts, count: 1,
-            total: starts.length, due: true, global: { lines: n, subs: 0, subLines: 0, matches: 0, matchLines: 0 } },
-            false, true);
+            total: starts.length, due: true, global: counts }, false, true);
+    }
+
+    // Deletes the lines of t (the buffer's text) that start at `starts`
+    // (sorted) into `reg`, as :d on each of them would, one after another,
+    // but as one edit (:g/x/d): each goes in the register alone, so "1 to
+    // "9 have the last nine, and the cursor goes where the last one was.
+    function deleteEach(t, starts, reg) {
+        const last = starts[starts.length - 1], late = starts.slice(-9), early = starts.slice(0, -9);
+        const put = lines => {
+            const x = linesText(t, markedBlocks(t, lines));
+            setRegister(reg, x.text, true, false, x.entries);
+        };
+        setCursor(clampNormal(t, starts[0]));
+        beginChange();
+        // An uppercase register gets all of them, the others the last ones.
+        if (early.length && reg && /^[A-Z]$/.test(reg))
+            put(early);
+        for (const ls of late)
+            put([ls]);
+        const at = clampNormal(t, last), edits = removals(t, markedBlocks(t, starts));
+        catchUpVisual(t);
+        const visual = lastVisual && lastVisual.mode !== "marked" ? visualPastLines(lastVisual, t, starts, edits)
+            : lastVisual;
+        replaceRanges(edits);
+        // Not where the edit from the first line to the last one took it.
+        lastVisual = visual;
+        const u = bufferText();
+        wantCol = Txt.column(t, at);
+        toLine(u, Math.min(movedPast(at, edits), u.length));
+        commitChange(); // during a run, with it (see commitChange)
+    }
+
+    // Where a selection `v` (see lastVisual) of t is once the lines at
+    // `starts` are deleted one after another (`edits`, all together), as
+    // movedVisual has it: from a line that goes, on the line after it, at
+    // its column if that's as long, or from the last one, on the line
+    // before (at its end, from an empty one).
+    function visualPastLines(v, t, starts, edits) {
+        const at = q => {
+            const p = Math.min(q, t.length);
+            let ls = Txt.lineStart(t, p), col = p - ls;
+            while (has(starts, ls)) {
+                const le = Txt.lineEnd(t, ls);
+                if (le < t.length) {
+                    ls = le + 1;
+                } else {
+                    if (ls === le)
+                        col = Infinity;
+                    // Those before it that go are gone by then.
+                    while (has(starts, ls)) {
+                        if (ls === 0)
+                            return 0;
+                        ls = Txt.lineStart(t, ls - 1);
+                    }
+                }
+                col = Math.min(col, Txt.lineEnd(t, ls) - ls);
+            }
+            return movedPast(ls + col, edits);
+        };
+        const r = Object.assign({}, v, { anchor: at(v.anchor), cursor: at(v.cursor) });
+        if (v.selections)
+            r.selections = v.selections.map(c => Object.assign({}, c, { pos: at(c.pos), anchor: at(c.anchor) }));
+        return r;
     }
 
     // Those of `starts` (lines' starts in t, sorted) that a match of

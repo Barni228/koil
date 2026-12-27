@@ -488,7 +488,17 @@
   error stops it only on its line (`macroFails`, as for `:normal`):
   vim's stops at the first error, but there a motion that fails isn't
   one, and here it is, so `:g/x/norm f;x` would stop at the first line
-  without a `;`. `:s` with `c` can't ask in it (the run's own keys come
+  without a `;`. With only `:d` (and a register), it's one edit instead
+  (`deleteEach`): each edit of a run makes the whole text again, so
+  `:g/index/d` took 9 s for 4,000 of 20,000 lines, and now 0.2, and in a
+  listing of 5,000 entries 3.8 s, and now 0.1. It leaves what line by line
+  does, which the tests check against `:g/x/.d`, whose range has it go
+  line by line: each line goes in the register alone, so `"1` to `"9` have
+  the last nine and `:g/x/d A` collects them all, the cursor goes where
+  the last one was, and what `gv` selects moves line by line
+  (`visualPastLines`), as the one edit has all from the first to the last
+  in it. Not with other cursors or Find in Selection, whose places move
+  with each edit. `:s` with `c` can't ask in it (the run's own keys come
   next), so it's an error that says to mark the lines and `:s` on them.
   A `:g` in a `:g` is E147, as in vim. Its pattern becomes the last
   search's but, as `:s`'s, isn't highlighted. `:d` (`deleteCommand`):
