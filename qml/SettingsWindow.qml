@@ -336,12 +336,9 @@ Window {
     readonly property int fitWidth: Math.ceil(content.implicitWidth + 2 * content.x)
     readonly property int fitHeight: Math.ceil(content.implicitHeight + 2 * content.y)
 
-    width: fitWidth
-    height: fitHeight
-    minimumWidth: fitWidth
-    maximumWidth: fitWidth
-    minimumHeight: fitHeight
-    maximumHeight: fitHeight
+    onFitWidthChanged: theme.fitWindow(win, fitWidth, fitHeight)
+    onFitHeightChanged: theme.fitWindow(win, fitWidth, fitHeight)
+    Component.onCompleted: theme.fitWindow(win, fitWidth, fitHeight)
 
     // Only while this window has the keys: a Shortcut takes its window as
     // active while any of the main window's has them (see

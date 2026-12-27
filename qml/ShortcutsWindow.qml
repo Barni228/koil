@@ -636,12 +636,9 @@ Window {
     readonly property int fitWidth: Math.ceil(480 * zoom)
     readonly property int fitHeight: Math.ceil(pages.implicitHeight + 2 * pages.y)
 
-    width: fitWidth
-    height: fitHeight
-    minimumWidth: fitWidth
-    maximumWidth: fitWidth
-    minimumHeight: fitHeight
-    maximumHeight: fitHeight
+    onFitWidthChanged: theme.fitWindow(win, fitWidth, fitHeight)
+    onFitHeightChanged: theme.fitWindow(win, fitWidth, fitHeight)
+    Component.onCompleted: theme.fitWindow(win, fitWidth, fitHeight)
 
     // Not in the key box, which takes Cmd+W as a shortcut's key.
     Shortcut {

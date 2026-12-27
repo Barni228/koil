@@ -15,6 +15,21 @@ QtObject {
     readonly property int dialogFlags: Qt.platform.os === "windows"
         ? Qt.Dialog | Qt.WindowTitleHint | Qt.WindowSystemMenuHint | Qt.WindowCloseButtonHint : Qt.Dialog
 
+    // Gives `window`, which the user can't resize, its size: with bindings,
+    // a zoom set its width, its height and the least and most of each one
+    // after the other, a resize each, some past the limits as they were,
+    // which Windows refused.
+    function fitWindow(window, width, height) {
+        window.minimumWidth = Math.min(window.minimumWidth, width);
+        window.minimumHeight = Math.min(window.minimumHeight, height);
+        window.maximumWidth = Math.max(window.maximumWidth, width);
+        window.maximumHeight = Math.max(window.maximumHeight, height);
+        window.width = width;
+        window.height = height;
+        window.minimumWidth = window.maximumWidth = width;
+        window.minimumHeight = window.maximumHeight = height;
+    }
+
     // How much bigger than by default the text is. Every text in the app
     // follows the zoom (Cmd+ and Cmd-), not just the editor's, so new UI
     // must scale its sizes by it too.

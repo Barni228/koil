@@ -174,7 +174,32 @@ TestCase {
         document: doc
     }
 
+    // The window's size follows the zoom, and is never out of its own
+    // limits, not even between two of its steps: Windows refuses that.
+    function test_zoomSize() {
+        let bad = 0;
+        const check = () => {
+            if (win.width < win.minimumWidth || win.width > win.maximumWidth
+                    || win.height < win.minimumHeight || win.height > win.maximumHeight)
+                bad++;
+        };
+        const changes = [win.widthChanged, win.heightChanged, win.minimumWidthChanged, win.maximumWidthChanged,
+            win.minimumHeightChanged, win.maximumHeightChanged];
+        for (const s of changes)
+            s.connect(check);
+        for (const zoom of [1.3, 0.8, 1]) {
+            theme.zoom = zoom;
+            tryVerify(() => win.width === win.fitWidth && win.height === win.fitHeight);
+            compare([win.minimumWidth, win.maximumWidth, win.minimumHeight, win.maximumHeight],
+                [win.fitWidth, win.fitWidth, win.fitHeight, win.fitHeight]);
+        }
+        for (const s of changes)
+            s.disconnect(check);
+        compare(bad, 0);
+    }
+
     function init() {
+        theme.zoom = 1;
         app.skipsFound = 0;
         app.skipsStopped = 0;
         win.restoreDefaults();

@@ -81,7 +81,10 @@
   `prefers-color-scheme`, now and as it changes
   (`System.followBrowserColorScheme`, in web.cpp), which makes every
   palette match. The
-  Settings window's size follows the zoom, so it isn't resizable. Its
+  Settings window's size follows the zoom, so it isn't resizable
+  (`theme.fitWindow`, the Shortcuts window's too, which sets its size and
+  its limits in an order that never has it past them: Windows refused each
+  such step of a zoom, with a warning). Its
   settings scroll (`scroller`, a `WheelFlickable`, as a drag selects in a
   field) past
   `maxListHeight` (440 at zoom 1, and never past the screen), with Restore
