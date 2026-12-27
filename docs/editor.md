@@ -438,7 +438,8 @@
   (`System.monospaceFamilies`), since visual block and the overlays count
   columns. A font counts if its Latin text has one width, not by
   `QFontDatabase::isFixedPitch`, which leaves out Nerd Fonts with wide icons
-  and is slower. Either way it loads every font (a few hundred ms), so
+  and is slower. Koil's own is in it once, by `nerdFontFamily`'s name:
+  Windows lists both names it has. Either way it loads every font (a few hundred ms), so
   `root.fontFamilies` is filled on first use (`loadFontFamilies`: the Settings
   font list, or `:set gfn` via `vim.fontFamiliesNeeded`). The Settings font
   picker is a field that searches, with the list in a `Popup.Window` (so the

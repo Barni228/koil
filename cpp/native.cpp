@@ -3009,8 +3009,13 @@ QStringList
 monospaceFamilies()
 {
   QStringList families;
+  // The font useNerdFont added has two names, both of which Windows lists:
+  // only the one nerdFontFamily gives.
+  const QString own = nerdFontFamily();
+  const QStringList names = QFontDatabase::applicationFontFamilies(nerdFontId);
   for (const auto& family : QFontDatabase::families())
-    if (!QFontDatabase::isPrivateFamily(family) && hasFixedWidthText(family))
+    if (!QFontDatabase::isPrivateFamily(family) && (family == own || !names.contains(family)) &&
+        hasFixedWidthText(family))
       families.append(family);
   return families;
 }
