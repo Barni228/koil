@@ -61,7 +61,8 @@ pub enum Measure {
     #[default]
     Size,
     /// The space they take on disk (see `koil_core::disk_size`), the dirs'
-    /// own too, as `du` counts. On Windows every file is opened for it.
+    /// own too, as `du` counts. On Windows every dir is read again for it (see
+    /// allocated.rs).
     Disk,
     /// Not a size: how many entries are in it, and in the dirs in it, each
     /// path once, so a file with hard links as often as it's there, as a
@@ -954,6 +955,11 @@ fn read(job: &Job) -> Read {
         read.unreadable = true;
         return read;
     };
+    #[cfg(windows)]
+    let allocated = match job.measure {
+        Measure::Disk => crate::allocated::allocated_in(&job.path),
+        _ => HashMap::new(),
+    };
     for entry in entries.flatten() {
         read.entries += 1;
         if job.measure == Measure::Items {
@@ -969,6 +975,11 @@ fn read(job: &Job) -> Read {
             continue;
         };
         if !meta.is_dir() {
+            #[cfg(windows)]
+            if let Some(bytes) = allocated.get(&entry.file_name()) {
+                read.bytes += bytes;
+                continue;
+            }
             let bytes = size(job.measure, || entry.path(), &meta);
             match hard_link(&meta) {
                 Some((file, links)) => {

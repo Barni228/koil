@@ -138,8 +138,15 @@
   it), and a file with hard links counts once (as `du`: Cargo
   hard-links its builds, which made `target/` a GB too big). Counting on
   disk takes as long as by size on macOS (3 s for `/System/Library`
-  either way: the blocks come with the same `lstat`), but on Windows it
-  opens every file, which is why the menu says it's slower there.
+  either way: the blocks come with the same `lstat`), but on Windows each
+  dir is read once more for it (allocated.rs: `FileIdBothDirectoryInfo` has
+  it for each file), which takes half as long again to twice as long, so
+  the menu says it's slower there. Opening every file for it, as before,
+  took 4 times as long for 70,000, and Windows' own (`pagefile.sys`) can't be
+  opened, so they counted as nothing; the files listed are still
+  opened, or if they can't be, read from their dir (koil-core's `disk_size`).
+  A file with hard links has there what it took when it was written by that
+  name, as its size is too, in Explorer as well.
   `Sizes` counts by one measure at a time (asked for by another one,
   `gss` then `gsd`, its counts stop), and keeps what it counted by each
   apart, so a render never shows the other one's sizes. `render` and

@@ -94,6 +94,8 @@
   window draws (`run`, see Waiting), and what nobody waits for, of which
   only the newest matters (`Newest`: the previews, what's asked of a
   share as the user types, and the listing's syncs).
+- `src/allocated.rs`: on Windows, the space the files in a dir take on
+  disk (`allocated_in`), as the dir has it (see Dir sizes).
 - `src/archive.rs`: what a zip has, from its index (`Archive`), and what
   Koil shows at a place in it (`view`, see Zips), for `Document`'s
   `openZip` and the preview pane; and unpacking what's in it, for a

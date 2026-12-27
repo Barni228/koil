@@ -173,7 +173,7 @@ function sections(help) {
                 ["`gs`", "Sort: shows by what, then a key picks it, like `gss` by size (biggest first) and "
                     + "`gsS` the other way round, or `gsd` by size on disk (what files take up: less if "
                     + "compressed, a whole block if small" + (isWindows
-                        ? "; slower, as every file is opened" : "") + "), or `gsi` by how many files and "
+                        ? "; slower, as each folder is read again" : "") + "), or `gsi` by how many files and "
                     + "folders are in each folder, at any depth. Dirs stay first. By a size, items or a "
                     + "date, each line shows it after its end. What a dir has is counted in the background, "
                     + "its dots coming and going until it is; once all are, the dirs are sorted by them."],

@@ -54,6 +54,7 @@ A line a file; `docs/layout.md` says what each has, by function.
   `install.rs` (the `koil` command), `instance.rs` (one Koil at a time:
   the command line's requests), `convert.rs` (JSON and paths for QML),
   `remote.rs` (shares), `watch.rs` (what changes on disk, on Windows),
+  `allocated.rs` (files' size on disk, on Windows),
   `work.rs` (what takes long, on a thread),
   `preview.rs` (what the preview pane shows), `archive.rs` (what a zip
   has, shown as a folder), `pasted.rs` (a zip's entries pasted in a

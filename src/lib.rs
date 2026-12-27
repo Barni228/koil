@@ -1,6 +1,8 @@
 //! Koil as a library: `main.rs` runs it on desktop, and the web build's
 //! crate (`web/`, a static library) in the browser.
 
+#[cfg(windows)]
+mod allocated;
 mod archive;
 mod args;
 mod cli;

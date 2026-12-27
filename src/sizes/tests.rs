@@ -586,6 +586,53 @@ fn test_counts_disk_size() {
     );
 }
 
+/// On Windows, the space the files take as the dir they're in has it, also of
+/// one that can't be opened, like `C:\\pagefile.sys`: here one that's deleted
+/// once what has it open lets go of it.
+#[cfg(windows)]
+#[test]
+fn test_counts_disk_size_on_windows() {
+    use std::os::windows::fs::OpenOptionsExt;
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Storage::FileSystem::{
+        DELETE, FILE_DISPOSITION_INFO, FileDispositionInfo, SetFileInformationByHandle,
+    };
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path().join("dir");
+    fs::create_dir_all(dir.join("inside")).unwrap();
+    let files = [("written", 100_000), ("tiny", 3), ("inside/locked", 50_000)];
+    for (name, len) in files {
+        fs::write(dir.join(name), vec![1; len]).unwrap();
+    }
+    let paths = files.map(|(name, _)| dir.join(name));
+    let all = paths.iter().chain([&dir]);
+    let on_disk = |path: &PathBuf| koil_core::disk_size(path, &fs::metadata(path).unwrap());
+    let inside = on_disk(&dir.join("inside")).unwrap();
+    let right = inside + all.map(|path| on_disk(path).unwrap()).sum::<u64>();
+    assert!(right > 150_000, "{right}");
+
+    let locked = &paths[2];
+    let file = (fs::OpenOptions::new().access_mode(DELETE))
+        .open(locked)
+        .unwrap();
+    let delete = FILE_DISPOSITION_INFO { DeleteFile: 1 };
+    // SAFETY: the handle is open while `file` is, and `delete` is as big as
+    // is said.
+    let set = unsafe {
+        SetFileInformationByHandle(
+            file.as_raw_handle(),
+            FileDispositionInfo,
+            (&raw const delete).cast(),
+            size_of::<FILE_DISPOSITION_INFO>() as u32,
+        )
+    };
+    assert!(set != 0 && fs::File::open(locked).is_err());
+    let sizes = Sizes::default();
+    sizes.want([dir.clone()], Measure::Disk);
+    let size = counted_by(&sizes, &dir, Measure::Disk);
+    assert_eq!(size, Some(DirSize::Counted(right)));
+}
+
 /// macOS's data volume, which is on the same device as the system's, isn't
 /// counted in the dirs it's in (`/System` had all of the user's files), but
 /// is on its own, and so are the dirs in it.
