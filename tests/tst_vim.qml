@@ -4427,6 +4427,36 @@ TestCase {
         verify(others() > 5, others() + " of " + (right - left));
     }
 
+    // The cursor stays in view as the view gets smaller, or its lines wrap
+    // anew. (That one the wheel took out of it stays out doesn't show here,
+    // where Qt's own TextArea scrolls to it, which the app has it not do.)
+    function test_resizeKeepsCursor_data() {
+        return [
+            { tag: "wrapped", wrap: true },
+            { tag: "not wrapped", wrap: false }
+        ];
+    }
+    function test_resizeKeepsCursor(data) {
+        const view = createTemporaryObject(spelledComponent, tc.Window.contentItem, { theme: theme, findBar: findBar, width: 300 });
+        const f = view.flickable, whole = view.height;
+        view.vim.wrap = data.wrap;
+        view.setText(("word ".repeat(20) + "\n").repeat(60));
+        view.vim.reset([]);
+        const inView = () => {
+            const r = view.textArea.cursorRectangle;
+            return r.y >= f.contentY && r.y + r.height <= f.contentY + f.height;
+        };
+        view.vim.startCommand(["4", "0", "G"]);
+        tryVerify(inView);
+        for (const [width, height] of [[480, whole], [300, whole], [150, whole], [300, whole], [300, whole / 2], [480, whole], [200, whole / 3]]) {
+            wait(20);
+            view.width = width;
+            view.height = height;
+            wait(20);
+            tryVerify(inView, 1000, width + " by " + height + ": " + view.textArea.cursorRectangle.y + ", " + f.contentY);
+        }
+    }
+
     // The options Tab shows are all in the window: as many as fit, under
     // the word if they do, else over it, else where more do.
     function test_completionRoom_data() {

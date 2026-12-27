@@ -208,6 +208,7 @@ Item {
         if (gutter.shown)
             gutter.fit(Txt.countLines(text));
         quiet = true;
+        settled.shown = false; // the text before's
         // New colors and a new line format (a file after the listing) go
         // in with no text, which they would color or lay out again.
         if (listingColors !== listing) {
@@ -448,10 +449,39 @@ Item {
     // lines wrap, with the rows they wrap to (a zoom, the notes' room), and
     // Qt scrolls to the cursor only when it moves.
     function fixLineFormat() {
-        const c = cellAt(editor.cursorPosition);
-        const shown = c.y + c.height > flickable.contentY && c.y < flickable.contentY + flickable.height;
+        const shown = cursorShown();
         if (applyLineFormat() && shown)
             ensureCursorVisible();
+    }
+
+    // Whether the cursor's row is in view, even partly.
+    function cursorShown() {
+        const c = cellAt(editor.cursorPosition), f = flickable;
+        return c.y + c.height > f.contentY && c.y < f.contentY + f.height;
+    }
+
+    // The view's size as of the last time it settled, and whether the
+    // cursor was in view then, for it to stay so as the size changes: the
+    // window made lower went over it, and while lines wrap, those over it
+    // took more rows (the window maximized and back). One that wasn't (the
+    // wheel took it out) stays out.
+    property var settled: ({ width: 0, height: 0, shown: false })
+    readonly property var cursorInputs: [layout, viewport, cursorPos]
+    onCursorInputsChanged: Qt.callLater(noteCursor)
+    function resizing() {
+        return flickable.width !== settled.width || flickable.height !== settled.height;
+    }
+    function noteCursor() {
+        if (!resizing())
+            settled.shown = cursorShown();
+    }
+    // After a change of the size, once the text is laid out for it.
+    function keepCursor() {
+        if (!resizing())
+            return;
+        if (settled.shown && !pathField)
+            ensureCursorVisible();
+        settled = { width: flickable.width, height: flickable.height, shown: cursorShown() };
     }
 
     // fixLineFormat's line format, without the view: whether it was new.
@@ -1022,9 +1052,11 @@ Item {
         function onWidthChanged() {
             view.fitWidth();
             editor.update();
+            Qt.callLater(view.keepCursor);
         }
         function onHeightChanged() {
             editor.update();
+            Qt.callLater(view.keepCursor);
         }
     }
 
@@ -1307,10 +1339,11 @@ Item {
             // The line numbers' room (see fitWidth).
             onLeftPaddingChanged: view.fitWidth()
             // Not Qt's, which doesn't know where a long line is (see
-            // scrollToCursorInQml). Not as the line format changes, which
-            // keeps the cursor in view only if it was (see fixLineFormat).
+            // scrollToCursorInQml). Not as the line format or the view's
+            // size changes, which keeps the cursor in view only if it was
+            // (see fixLineFormat and keepCursor).
             onCursorRectangleChanged: {
-                if (!view.pathField && !view.formatting)
+                if (!view.pathField && !view.formatting && !view.resizing())
                     view.ensureCursorVisible();
             }
             onRevisionChanged: {

@@ -350,6 +350,14 @@
   `showListing` gives the new grid (the notes' room) before it places the
   view, then shows the cursor, whose line a sort can move with the rows
   above it while its place stays.
+- **Resizing** (`keepCursor` in Editor.qml): the cursor stays in view as
+  the view's size changes, if it was (`settled`, noted once the view
+  settles, as the lines may be laid out for the new width by the time it's
+  told). The window made lower went over it, and while lines wrap,
+  maximizing it and back left it some rows under the view, as the lines
+  over it took more. One the wheel took out of view stays out: Qt tells a
+  new cursor rectangle as it lays the text out for the new size, and
+  scrolling to that had the view jump back to it.
 - **Line numbers** (`:set nu`/`rnu`): the `gutter` is a child of the
   `TextArea` (so it scrolls with the text), kept at `contentX` and drawn over
   text scrolled under it. The styles hard-code `leftPadding` (7 on macOS,
