@@ -2547,16 +2547,14 @@ fn synced_text(koil: &mut Koil, text: &str, hidden: &[Hidden]) -> (Synced, Strin
 /// hid it never came back once they showed it again.
 #[test]
 fn test_sync_files_listed() {
-    let (temp, mut koil) = koil();
+    let (_temp, mut koil) = koil();
     let rendered = render(&koil);
-    let hidden = temp.path().join(".notes");
-    assert!(
-        rendered
-            .looks
-            .files
-            .contains_key(&temp.path().join("notes"))
-    );
-    fs::rename(temp.path().join("notes"), &hidden).unwrap();
+    // as Koil has the dir's path: the temp dir's own may go through a
+    // symlink (macOS), or be a short name (`RUNNER~1`, CI's Windows)
+    let root = koil.current_dir().to_path_buf();
+    let (notes, hidden) = (root.join("notes"), root.join(".notes"));
+    assert!(rendered.looks.files.contains_key(&notes));
+    fs::rename(&notes, &hidden).unwrap();
     let synced = sync(&mut koil, &rendered.text, &rendered.hidden);
     let mut listed: Vec<_> = synced.looks.files.into_keys().collect();
     listed.sort();
