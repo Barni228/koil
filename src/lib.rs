@@ -120,6 +120,7 @@ pub fn run() {
     ffi::use_settings_menu_title();
     ffi::use_nerd_font(&QByteArray::from(NERD_FONT));
     ffi::use_line_delete_key();
+    ffi::drop_ctrl_alt_letters();
     ffi::keep_popup_clicks();
     ffi::ask_before_session_ends();
     #[cfg(target_os = "emscripten")]

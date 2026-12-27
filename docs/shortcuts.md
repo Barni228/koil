@@ -169,7 +169,11 @@
   Ctrl+Alt+Shift+K come with "K", Ctrl+Alt+1 with "1"), which ran `K`
   and started a count, and AltGr never types those. A sign it gives as
   well (Ctrl+Alt+/ with "/") can't be told from one AltGr types, so it
-  types it. On macOS, Qt gives
+  types it. While typing, such a letter or digit does nothing: Qt's fields
+  take whatever comes with Ctrl and Alt for AltGr's, and typed it, so
+  `insertKey` keeps it from the editor, and a filter from the other text
+  fields (native.cpp's `CtrlAltFilter`, `dropCtrlAltLetters` in lib.rs). On
+  macOS, Qt gives
   the letter as the key whatever is held (Option too, though the text is
   `˚`), and a digit or sign with Ctrl as it is, or as Shift has it,
   tried with System Events' `key code` on a window that logs its key

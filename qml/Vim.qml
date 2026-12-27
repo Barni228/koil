@@ -1493,6 +1493,11 @@ QtObject {
             tok = own;
         if (tok === null)
             return longLineKey(event);
+        // Ctrl+Alt and a letter or digit off macOS, which Windows gives as
+        // the key's text: Qt's editor would type it, as if it were AltGr's
+        // (which tokenFor tells apart).
+        if (!isMac && /^<C-M-[a-z0-9]>$/i.test(tok))
+            return true;
         if ((tok === "<Up>" || tok === "<Down>") && lineStep(tok)) {
             breakInsert();
             browseLines(lineStep(tok), 1);

@@ -279,6 +279,29 @@ public:
 };
 #endif
 
+#ifdef Q_OS_WIN
+// Keeps Ctrl+Alt and a letter or digit from a TextInput (see
+// dropCtrlAltLetters). An application's filter, as LineDeleteFilter.
+class CtrlAltFilter : public QObject
+{
+public:
+  using QObject::QObject;
+
+  bool eventFilter(QObject* watched, QEvent* event) override
+  {
+    if (event->type() != QEvent::KeyPress || !watched->inherits("QQuickTextInput"))
+      return false;
+    const auto* key = static_cast<QKeyEvent*>(event);
+    constexpr auto both = Qt::ControlModifier | Qt::AltModifier;
+    const QString text = key->text();
+    if ((key->modifiers() & both) != both || text.size() != 1)
+      return false;
+    const char16_t typed = text[0].toUpper().unicode();
+    return typed == key->key() && ((typed >= u'A' && typed <= u'Z') || (typed >= u'0' && typed <= u'9'));
+  }
+};
+#endif
+
 // Whether a family has Latin letters, digits and punctuation, all the same
 // width. Not QFontDatabase::isFixedPitch: a font says it's monospaced only
 // if every glyph is, so Nerd Fonts with wide icons (all but the "Mono"
@@ -1885,6 +1908,15 @@ useLineDeleteKey()
 #ifdef Q_OS_MACOS
   auto* app = QCoreApplication::instance();
   app->installEventFilter(new LineDeleteFilter(app));
+#endif
+}
+
+void
+dropCtrlAltLetters()
+{
+#ifdef Q_OS_WIN
+  auto* app = QCoreApplication::instance();
+  app->installEventFilter(new CtrlAltFilter(app));
 #endif
 }
 

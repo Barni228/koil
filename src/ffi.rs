@@ -161,6 +161,11 @@ mod bridge {
         #[cxx_name = "useLineDeleteKey"]
         fn use_line_delete_key();
 
+        /// Keeps Ctrl+Alt and a letter or digit from typing in a text field
+        /// on Windows (see native.h). Nothing elsewhere.
+        #[cxx_name = "dropCtrlAltLetters"]
+        fn drop_ctrl_alt_letters();
+
         /// Keeps a click on a popup window (a `Popup.Window`, like Settings'
         /// shell list) from the items under it in its window, which Qt 6.10
         /// gives it to on Windows too (see native.h).

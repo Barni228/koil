@@ -7789,6 +7789,23 @@ TestCase {
         compare(editor.text, "onex two");
     }
 
+    // Ctrl+Alt and a letter or digit, which Windows gives as its text, types
+    // nothing, but what AltGr types is the editor's to type.
+    function test_ctrlAltTyped() {
+        load("one");
+        keys("i<C-M-k><C-M-K><C-M-1>");
+        compare(editor.text, "one");
+        compare(vim.mode, "insert");
+        keys("x<Esc>");
+        compare(editor.text, "xone");
+        if (isMac)
+            return;
+        keys("i");
+        const altGr = Qt.ControlModifier | Qt.AltModifier;
+        verify(!vim.handleKey({ key: Qt.Key_Q, modifiers: altGr, text: "@", matches: () => false }));
+        verify(vim.handleKey({ key: Qt.Key_Q, modifiers: altGr, text: "Q", matches: () => false }));
+    }
+
     // A finger's drag scrolls the view and moves nothing in it, its tap puts
     // the cursor there, and two select the word.
     function test_touch() {

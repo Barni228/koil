@@ -36,6 +36,13 @@ void useWindowIcon(const QByteArray& png);
 // and a TextInput's Ctrl+Backspace deletes a word. Nothing elsewhere.
 void useLineDeleteKey();
 
+// Keeps Ctrl+Alt and a letter or digit from every text field (a TextInput)
+// on Windows, which gives such a key its own character as its text (a
+// letter uppercase): the field typed it, as if it were AltGr's, which
+// comes with Ctrl and Alt too, but types another. Vim tells the two apart
+// itself (see tokenFor in Vim.qml). Nothing elsewhere.
+void dropCtrlAltLetters();
+
 // Keeps a click on a popup window (a Popup.Window: Settings' font and
 // shell lists, the Shortcuts window's macros) from the items of the window
 // it's in, under it. While one is open, Qt has its window grab the mouse,
