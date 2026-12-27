@@ -471,6 +471,12 @@ QtObject {
     // atEveryCursor), and those that are an operator on what's selected,
     // or in capitals on its lines (see visualEdit).
     readonly property var visualTyping: ["c", "s", "C", "R", "I", "A"]
+    // Those that change the characters selected, which selections that
+    // overlap are one for (see mergeSelections); and those of them that go
+    // by nothing else, so on ones that touch they're one edit too (see
+    // atOnce).
+    readonly property var visualChanges: visualFixed.concat(["p", "P", "surround"])
+    readonly property var visualFixed: ["d", "x", "<Del>", "c", "s", "~", "g~", "u", "gu", "U", "gU", "g?", "r"]
     readonly property var visualOperators: ({ d: "d", x: "d", "<Del>": "d", c: "c", s: "c", y: "y", X: "D", D: "D",
         C: "C", R: "C", Y: "Y" })
     // While lines are marked, the keys that act on them, as they act on a
@@ -2582,6 +2588,8 @@ QtObject {
                 leaveVisual();
             return;
         }
+        if (isVisual && cursors.length && visualChanges.includes(cmd.action))
+            mergeSelections();
         // A tag to put in is asked for first, then the command runs with it.
         if (cmd.surround && (cmd.surround.with === "<" || cmd.surround.with === "t") && cmd.surround.tag === undefined) {
             askTag(cmd);
@@ -4744,6 +4752,43 @@ QtObject {
             setCursors(extras);
     }
 
+    // Makes selections that overlap one, over all they have (not ones that
+    // only touch), so a command changes what's in two of them once, and one
+    // register gets it all: `~` changed that back, and with one of them
+    // changed first, the other's end was left on another character. The main
+    // one's end stays the end the cursor is on.
+    function mergeSelections() {
+        const t = bufferText(), merged = [];
+        const all = sortedBy([{ anchor: anchor, pos: cursor, main: true }].concat(cursors),
+            c => Math.min(c.anchor, c.pos));
+        for (const c of all) {
+            const lo = Math.min(c.anchor, c.pos), hi = Math.max(c.anchor, c.pos), before = merged[merged.length - 1];
+            // By where characters end: a match can start in the middle of
+            // one (a flag's second half).
+            if (before && lo < Txt.charEnd(t, before.hi)) {
+                before.hi = Math.max(before.hi, hi);
+                if (c.main)
+                    before.c = c;
+            } else {
+                merged.push({ c: c, lo: lo, hi: hi });
+            }
+        }
+        if (merged.length === all.length)
+            return;
+        const extras = [];
+        let main = null;
+        for (const x of merged) {
+            const back = x.c.anchor > x.c.pos, ends = { anchor: back ? x.hi : x.lo, pos: back ? x.lo : x.hi };
+            if (x.c.main)
+                main = ends;
+            else
+                extras.push(Object.assign({}, x.c, ends));
+        }
+        anchor = main.anchor;
+        setCursor(main.pos);
+        setCursors(extras);
+    }
+
     // The starts of the lines of t that the selection is on, and the extra
     // ones (see Multiple selections), sorted, each once.
     function selectedLines(t) {
@@ -4825,12 +4870,14 @@ QtObject {
             }
             break;
         }
-        // Selections that d deletes can overlap and touch: what's selected
-        // goes, once.
+        // Selections can touch, for what goes by nothing after them, and
+        // those that d deletes go together (see deletedSpans).
         const deleted = visual && ["d", "x", "<Del>"].includes(cmd.action) ? deletedSpans(t, sorted) : null;
+        const touching = visual && visualFixed.includes(cmd.action);
         for (let i = 1; i < sorted.length && !deleted; i++) {
             const x = sorted[i - 1], y = sorted[i];
-            if ((x.edit || y.edit) && (y.start < x.end || y.start === x.end && !(x.lines && y.lines)))
+            if ((x.edit || y.edit)
+                    && (y.start < x.end || y.start === x.end && !touching && !(x.lines && y.lines)))
                 return false;
         }
         const extras = [];
@@ -4904,11 +4951,9 @@ QtObject {
     }
 
     // The edits that delete what the selections of `plans` (atOnce's, in
-    // order) have of t: those that overlap or touch are one, so what's
-    // selected twice goes once (one at a time, the end of the one before
-    // was left on the character after, which went too), and in the listing
-    // a name and its line break go as one selection of both would, with
-    // their own entry (the next one had its name joined to that one's icon).
+    // order) have of t. Those that touch are one, so in the listing a name
+    // and its line break go as one selection of both would, with their own
+    // entry (the next one had its name joined to that one's icon).
     function deletedSpans(t, plans) {
         const spans = [];
         for (const x of plans) {

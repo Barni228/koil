@@ -2060,7 +2060,8 @@ TestCase {
         // to a line's end and over it, of one character, with an icon.
         const deletes = ["ved", "vex", "ve<Del>", "vd", "vjd"];
         same("abc def ghi", [0, 3, 4, 7, 8], deletes);
-        same("abcdef\nab\n\ncd", [0, 1, 2, 3, 4, 5, 7, 8, 11, 12], ["vd", "vx"]);
+        same("abc def ghi", [0, 3, 4, 7, 8], ["ve~", "veg?", "veU", "ver*", "vecZ<Esc>", "vesZ<Esc>"]);
+        same("abcdef\nab\n\ncd", [0, 1, 2, 3, 4, 5, 7, 8, 11, 12], ["vd", "vx", "v~", "vr*", "vcZ<Esc>"]);
         same("one\ntwo\nthree", [3, 0, 4, 8], ["v$d", "v$x", "ved"]);
         same("MaCb cd", [0, 1, 2, 3, 4, 5], ["vd", "v<Del>"]);
         same("a👍🏽🇺🇦e\u0301b", [0, 1, 5, 9, 11], ["vd", "vx"]);
@@ -2069,8 +2070,7 @@ TestCase {
         keys("/\\w+\\s*<CR>gAd");
         verify(!vim.running);
         compare(editor.text, "");
-        // And on ones that overlap, whose text goes once, and no more, each
-        // still in its cursor's register.
+        // And on ones that overlap, whose text goes once, and no more.
         const left = (spec, at, ks) => {
             load(spec);
             vim.setCursor(at[0]);
@@ -2081,11 +2081,11 @@ TestCase {
             return render();
         };
         compare(left("one two three four", [0, 4], "veed"), " four");
-        compare(vim.registers["\""].text, "one two");
+        compare(vim.registers["\""].text, "one two three");
         compare(vim.cursor, 0);
         compare(vim.cursors.length, 0);
         compare(left("one two three four five", [4, 0, 19], "veex"), " four ");
-        compare(vim.registers["\""].text, "two three");
+        compare(vim.registers["\""].text, "one two three");
         compare(left("ab\ncd\nef", [0, 1], "vjd"), "\nef");
         compare(left("abcdef gh", [0, 1, 2], "vlld"), "f gh");
         compare(left("abc Def\n  ghi\n\nJkl mno", [4, 0, 10, 14, 19], "vjd"), "abc  kl no");
@@ -2113,6 +2113,70 @@ TestCase {
         loadListing("M  one\nC  two\nM  x");
         keys("gg/one|\\n<CR>gAd");
         compare(render(), "<C:h2>  twox");
+    }
+
+    // Selections that overlap are one for what changes the text they have,
+    // whichever is the main one: what's in two of them is changed once.
+    function test_overlappingSelections() {
+        const run = (at, ks, listing) => {
+            if (listing)
+                loadListing("M  one two three\nC  four five");
+            else
+                load("one two three four five");
+            vim.registers = { z: { text: "new", linewise: false, hidden: [], blockwise: false } };
+            const from = listing ? 3 : 0;
+            vim.setCursor(from + at[0]);
+            for (const p of at.slice(1))
+                vim.toggleCursor(from + p);
+            keys(ks);
+            const r = [render(), vim.cursor, vim.cursors.map(c => c.pos), vim.registers["\""] ? vim.registers["\""].text : ""];
+            keys("<Esc>u");
+            r.push(render());
+            return JSON.stringify(r);
+        };
+        for (const listing of [false, true]) {
+            for (const ks of ["d", "x", "cZ<Esc>", "sZ<Esc>", "~", "g~", "g?", "u", "U", "gu", "gU", "r*", "\"zp", "\"zP", "S)"]) {
+                const one = run([0], "veee" + ks, listing);
+                compare(run([0, 4], "vee" + ks, listing), one, ks);
+                compare(run([4, 0], "vee" + ks, listing), one, ks);
+                compare(run([4, 0], "veeo" + ks, listing), one, ks);
+            }
+        }
+        vim.linePrefixes = false;
+        // One in another, and one apart, which stays one of its own.
+        load("abc def ghi jkl");
+        vim.setCursor(0);
+        keys("ve");
+        vim.cursors = [{ pos: 9, anchor: 1 }, { pos: 5, anchor: 4 }, { pos: 14, anchor: 12 }];
+        keys("~");
+        compare(editor.text, "ABC DEF GHi JKL");
+        compare(vim.cursor, 0);
+        compare(vim.cursors.map(c => c.pos), [12]);
+        // By characters: one that starts in the middle of a flag.
+        load("🇺🇦b");
+        vim.registers = { z: { text: "new", linewise: false, hidden: [], blockwise: false } };
+        keys("v");
+        vim.cursors = [{ pos: 2, anchor: 2 }];
+        keys("\"zP");
+        compare(editor.text, "newb");
+        // Not for what types beside each, or only reads them.
+        load("one two three four");
+        vim.toggleCursor(4);
+        keys("veeIZ<Esc>");
+        compare(editor.text, "Zone Ztwo three four");
+        load("one two three four");
+        vim.toggleCursor(4);
+        keys("veey");
+        compare(vim.registers["\""].text, "one two");
+        compare(vim.cursors.length, 1);
+        // Ones that touch stay apart, but are one edit.
+        vim.chunkTime = 0;
+        load("ab cd ef");
+        keys("/\\w+\\s*<CR>gA~");
+        verify(!vim.running);
+        compare(editor.text, "AB CD EF");
+        compare(vim.cursors.length, 2);
+        vim.chunkTime = 10000;
     }
 
     // A search from many cursors (n, N, gn, gN at each) finds what it

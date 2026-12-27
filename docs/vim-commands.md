@@ -143,9 +143,16 @@
   then every cursor goes on to it, as `n` (see `searchSelection`). Ends that meet are one
   selection, as cursors that meet are one (`setCursors`), with the main
   one's anchor or the first one's; others stay as they are, also if they
-  overlap. The edits (`visualEdit`: `d`, `c`, `y`, `x`, `s`, `X`, `D`,
-  `C`, `R`, `Y`, `>`, `<`, the case changes, `r`, `J`, `gJ`, `I`, `A`,
-  `p`, `P`) are one edit through `atOnce` (`plannedVisual`, as
+  overlap, till a command changes what they have (`visualChanges`: `d`,
+  `c`, the case changes, `r`, `p`, `S)`), which then has them as one
+  (`mergeSelections`). It would change what's in two of them twice (`~`
+  did nothing there), and going one at a time, the end of one that lost
+  some of its text to the next was left on the character after, which `d`
+  and `c` took too (`gAaw` then `d` lost 52, and took 15 s for its 4,000
+  selections, all one at a time for those few; now 0.4). Those that touch
+  stay apart, but `d` deletes them together (`deletedSpans`). The edits
+  (`visualEdit`: `d`, `c`, `y`, `x`, `s`, `X`, `D`, `C`, `R`, `Y`, `>`,
+  `<`, the case changes, `r`, `J`, `gJ`, `I`, `A`, `p`, `P`) are one edit through `atOnce` (`plannedVisual`, as
   `plannedEdit` for normal mode: the same ranges `visualEdit` takes, `p`
   with each cursor's own registers, its unnamed one then holding what was
   selected, and `I` and `A` that `.` doesn't repeat, `noDot`), leaving
@@ -155,12 +162,10 @@
   `d`, `>`, `p` and `cZ`, 0.2 s for `y`, and `gA` itself 70 ms. One at a
   time (`atEveryCursor`, which in visual mode puts each selection back,
   `mode` and `anchor`, before its step, and whose edits move both ends of
-  the others) are selections that overlap or touch, as cursors' edits,
-  but not for `d` and `x`, which delete what's selected, once
-  (`deletedSpans`): a few of 4,000 that overlapped (`gAaw`) had them all
-  go one at a time, 15 s, and now 0.4, and the end of one that lost some
-  of its text to the next was left on the character after, which went
-  too. Then `=` and `g=`, surround (whose tag is asked once: `visualState` keeps
+  the others) are selections that touch (or overlap, for what leaves them
+  so, as `>`), as cursors' edits, but not for what goes by nothing after
+  them (`visualFixed`: `d`, `c`, the case changes, `r`), `=` and `g=`,
+  surround (whose tag is asked once: `visualState` keeps
   the extra ones in lastVisual's `selections`, which `surroundSelection`
   goes back to), and `c`, `I` and `A` on a listing line without a prefix.
   `m`, `@` and `Q` take the lines of them all (`selectedLines`), back at
