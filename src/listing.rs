@@ -1952,9 +1952,12 @@ pub fn up(koil: &Koil, text: &str, hidden: &[Hidden], line: usize, count: usize)
 /// its current drive.
 pub fn file_at(koil: &Koil, location: &str) -> Option<PathBuf> {
     let location = location.trim();
-    let written = koil
-        .current_dir()
-        .join(link::home_expanded(Path::new(location)));
+    let mut written = link::home_expanded(Path::new(location));
+    // `/x` is in the drives, so nowhere: joined, it'd be in the root of the
+    // open one, or of the open share, whose server may not say.
+    if !in_drives(&written) {
+        written = koil.current_dir().join(written);
+    }
     if !in_drives(&written) && names::exact(&written).is_file() {
         return Some(link::normalized(&written));
     }

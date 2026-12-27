@@ -2083,7 +2083,7 @@ fn test_slashed() {
 #[cfg(windows)]
 #[test]
 fn test_drives() {
-    let (_temp, mut koil) = koil();
+    let (temp, mut koil) = koil();
     let settings = koil.settings().clone();
     let root = koil.current_dir().ancestors().last().unwrap().to_path_buf();
     let drive = root.to_str().unwrap().trim_end_matches('\\').to_string();
@@ -2113,6 +2113,16 @@ fn test_drives() {
     assert!(field.contains(&unicode(&root).unwrap()));
     // a file isn't looked for on the current drive
     assert_eq!(file_at(&koil, "Windows/notepad.exe"), None);
+    // nor on the open one, as a folder isn't, unless its drive is written
+    let mut open = koil_core::Koil::default();
+    open.open(temp.path()).unwrap();
+    let file = open.current_dir().join("file.rs");
+    fs::write(&file, "").unwrap();
+    let shown = koil_core::with_slashes(&file).display().to_string();
+    let nowhere = shown.split_once(':').unwrap().1;
+    assert!(nowhere.starts_with('/'), "{nowhere}");
+    assert_eq!(file_at(&open, nowhere), None);
+    assert_eq!(file_at(&open, &format!("/{shown}")), Some(file));
     let updated = navigate(&mut koil, "/", &settings, Some(&drive));
     assert!(updated.ok);
     assert_eq!(koil.current_dir(), root);

@@ -524,9 +524,13 @@
   (`koil_core::in_drives`): from the path field, K, Space r, Space o and
   Space O say the drives aren't a folder (`path_on_line`), `%` is every drive
   (`paths_in_field`), a shell command runs in the home dir
-  (`Request::dir`), `file_at` and `link::target` don't look in it, and
+  (`Request::dir`), `file_at` and `link::target` don't look in it (joined to
+  the open folder, `/x` was in that one's drive, so `:e /Windows/win.ini`
+  opened what `:e /Windows` said isn't there, and `:e /` in a share that
+  hangs waited for it), and
   `looks` reads nothing (a network drive that can't be reached would
-  keep Koil waiting). `slashed` adds no `/` after a root's, which ends
+  keep Koil waiting). Sorted by size or date, such a drive is waited for
+  0.3 s, and then listed without either, after the others. `slashed` adds no `/` after a root's, which ends
   with one, so the hover and K show `C:/`. Tried on Windows 11, with a
   drive `subst` made (`X:` for a dir): `koil /` listed `C:/` and `X:/`,
   and `X:/`'s line deleted and `:w` left the drive and its files, its
