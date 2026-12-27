@@ -12221,6 +12221,23 @@ last"), area = view.textArea;
         }
     }
 
+    // A match of a part of a character is drawn as all of it, once: `/.`
+    // drew an emoji of several people as the first of them alone, and half
+    // of a flag.
+    function test_emojiHighlights() {
+        const family = "👩‍👩‍👧", flag = "🇺🇦";
+        const view = clickable("a" + family + flag + " b"), shown = findChild(view, "highlights");
+        const found = pattern => {
+            ("/" + pattern).split("").concat("<CR>").forEach(key => view.vim.runKey(key, null));
+            wait(0);
+            tryVerify(() => shown.model.length > 0);
+            return shown.model.map(m => m.text);
+        };
+        compare(found("."), ["a", family, flag, " ", "b"]);
+        compare(found("\u200d"), [family]);
+        compare(found("a."), ["a" + family]);
+    }
+
     // The words underlined: those in view, but not the one being typed.
     function test_misspelledWaves() {
         const view = createTemporaryObject(spelledComponent, tc.Window.contentItem, { theme: theme, findBar: findBar });

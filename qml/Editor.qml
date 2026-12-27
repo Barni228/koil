@@ -1835,9 +1835,25 @@ Item {
                     const spans = view.vim.typedSearch() === null && !view.vim.substitution && view.findBar.active
                         ? view.findBar.highlightSpans() : view.vim.searchHighlights();
                     // A match that goes on to the next row, in a part a row,
-                    // and one with tabs, apart at those (see textParts).
-                    const list = [];
+                    // and one with tabs, apart at those (see textParts). One
+                    // of a part of a character (/. in an emoji of several),
+                    // as all of it, and those of its other parts as that
+                    // one: its text is drawn over it, which showed the part
+                    // alone.
+                    const whole = [], t = editor.latest.text;
+                    let last = null;
                     for (const s of spans) {
+                        const thin = s.end === s.start;
+                        const start = thin ? s.start : Txt.charStart(t, s.start), end = thin ? s.end : Txt.charEnd(t, s.end - 1);
+                        if (last && last.start === start && last.end === end) {
+                            last.current = last.current || s.current;
+                            continue;
+                        }
+                        last = { start: start, end: end, current: s.current };
+                        whole.push(last);
+                    }
+                    const list = [];
+                    for (const s of whole) {
                         for (const r of view.rowSpans(s.start, s.end)) {
                             for (const part of view.textParts(r))
                                 list.push(Object.assign(part, { current: s.current }));

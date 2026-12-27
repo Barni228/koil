@@ -13,7 +13,10 @@
   it, black on its shade, and what words found, underlined, both apart at
   the tabs in them (`textParts`): one `Text` has tab stops of its own (80
   pixels each from where it starts), which put what's after a tab in a
-  match elsewhere. The carets are declared after the
+  match elsewhere. A match of a part of a character (`/.` in an emoji of
+  several, or a flag's letter) is drawn as all of the character, once, as
+  its text alone was another emoji, drawn over the whole one. The carets
+  are declared after the
   search highlights, so they're drawn over them. What's under the text (a
   negative `z`) is never hidden with `visible`, only with its opacity or by
   having nothing in it: as Qt first draws an item, it puts what the item
