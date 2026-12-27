@@ -320,7 +320,9 @@
 - `tests/tst_vim.qml`: qmltestrunner tests for Vim.qml, the find bar and the
   help's search; `tests/tst_shortcuts.qml`, the Shortcuts window with the
   keys alone; `tests/tst_settings.qml`, the Settings window's Restore
-  Defaults.
+  Defaults; `tests/tst_menus.qml`, the menu bar's keys (those with Alt
+  only on Windows, with windows: Qt gives it to menus where the
+  platform's do).
 - `scripts/`: `bundle-macos.sh` (makes the `.app`), `package-macos.sh` (the
   `.dmg`), `package-windows.ps1` (windeployqt, then the Inno Setup
   installer), `make-icons.sh` (the icons, from `packaging/icon.png`),

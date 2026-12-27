@@ -11,6 +11,82 @@ MenuBar {
     // The window (main.qml), which has what the items do.
     required property var app
 
+    // What had the keys before the bar or a menu took them, to give them
+    // back to: the text, or a box over it. Qt lets go of them on Esc
+    // without giving them to anything, so no key did a thing until a click
+    // in the text, and leaves them to the bar after Alt again, and as a
+    // menu closes that the bar opened, or a click on its name closed.
+    property Item before: null
+    // Whether a menu has shown since, or is about to.
+    property bool shown: false
+    // Whether Alt was pressed with the keys here, which lets go of them.
+    property bool altAgain: false
+
+    // Whether `item` is the bar, or in it.
+    function has(item) {
+        while (item && item !== menus)
+            item = item.parent;
+        return !!item;
+    }
+    function showsMenu() {
+        for (let i = 0; i < count; i++) {
+            if (menuAt(i) && menuAt(i).visible)
+                return true;
+        }
+        return false;
+    }
+    // Gives the keys back, with no menu's name lit but the one the pointer
+    // is on. The bar takes it for its current one, which nothing here can
+    // set: it lets go of it as its menu hides. Only not lit, it stayed the
+    // current one, which the next Alt didn't light, nor a click open.
+    function leave() {
+        for (let i = 0; i < count; i++) {
+            const title = itemAt(i) as MenuBarItem;
+            if (title && title.highlighted)
+                menuAt(i).aboutToHide();
+        }
+        shown = false;
+        (before && before.visible ? before : app.activeView.textArea).forceActiveFocus();
+    }
+    // Once the keys have settled, as they go through the bar from a menu to
+    // the next: leaves if they're nobody's (the window's own item has them
+    // then), or the bar's after a menu.
+    function settle() {
+        const item = menus.Window.activeFocusItem;
+        if (!item || showsMenu())
+            return;
+        if (item === menus.Window.contentItem || shown && has(item)) {
+            leave();
+        } else if (!has(item)) {
+            before = item;
+            shown = false;
+        }
+    }
+
+    Component.onCompleted: {
+        for (let i = 0; i < count; i++)
+            menuAt(i).aboutToShow.connect(() => shown = true);
+    }
+    Window.onActiveFocusItemChanged: {
+        const item = menus.Window.activeFocusItem;
+        if (item && item !== menus.Window.contentItem && !shown && !has(item))
+            before = item;
+        Qt.callLater(settle);
+    }
+    Keys.onPressed: event => {
+        altAgain = event.key === Qt.Key_Alt;
+        if (event.key === Qt.Key_Escape) {
+            event.accepted = true;
+            leave();
+        }
+    }
+    // After the bar has lit a menu's name for it.
+    Keys.onReleased: event => {
+        if (event.key === Qt.Key_Alt && altAgain)
+            Qt.callLater(leave);
+        altAgain = false;
+    }
+
     Menu {
         title: qsTr("&File")
 

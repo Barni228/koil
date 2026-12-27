@@ -234,7 +234,15 @@
   same items (About in a Help menu), so a change to one goes in both. So
   does the web version, also on a Mac, where there's no menu bar of the
   system's: its `Shortcut`s that add Ctrl++ and Ctrl+G go with
-  `WindowMenuBar` (`!macApp`). About
+  `WindowMenuBar` (`!macApp`). Alt goes to that bar, as in Windows' own
+  programs, and it gives the keys back itself (`leave`) to what had them,
+  the text or a box over it (`before`): on Esc, on Alt again, and as any
+  of its menus closes. Qt's lets go of them on Esc without giving them to
+  anything, and keeps them after Alt again, a click on the name of the
+  open menu, or an item picked in a menu the bar opened, so no key did a
+  thing until a click in the text. Qt has no way to say that no menu is
+  its current one, but lets go of it as that menu says it hides, so
+  `leave` has it say so. About
   Koil (main.qml's `about`) shows the version (`Qt.application.version`,
   which lib.rs sets from Cargo's) in the help's box; on the web, it also
   says it's a demo and links the full app: GitHub's `releases/latest`,
