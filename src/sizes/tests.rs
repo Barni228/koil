@@ -633,6 +633,38 @@ fn test_counts_disk_size_on_windows() {
     assert_eq!(size, Some(DirSize::Counted(right)));
 }
 
+/// A folder whose entries would be downloaded to be read isn't, on its own or
+/// in another, which has the rest.
+#[test]
+fn test_not_downloaded() {
+    let temp = tree();
+    // As told by its metadata: here, that it can't be written.
+    let mut permissions = fs::metadata(temp.path().join("a/b")).unwrap().permissions();
+    permissions.set_readonly(true);
+    fs::set_permissions(temp.path().join("a/b"), permissions.clone()).unwrap();
+    let online = |meta: &fs::Metadata| meta.is_dir() && meta.permissions().readonly();
+    let read_dir = |dir: &str| {
+        let job = Job {
+            dir: 0,
+            path: temp.path().join(dir),
+            own: true,
+            device: None,
+            measure: Measure::Size,
+        };
+        read_but(&job, online)
+    };
+    let a = read_dir("a");
+    let dirs: Vec<_> = a.dirs.iter().map(|(dir, _)| dir.clone()).collect();
+    assert_eq!(dirs, [temp.path().join("a/d")]);
+    assert_eq!((a.bytes, a.unreadable), (100, false));
+    let b = read_dir("a/b");
+    assert!(b.unreadable && b.dirs.is_empty() && b.entries == 0);
+    // so it can be deleted
+    #[allow(clippy::permissions_set_readonly_false)]
+    permissions.set_readonly(false);
+    fs::set_permissions(temp.path().join("a/b"), permissions).unwrap();
+}
+
 /// macOS's data volume, which is on the same device as the system's, isn't
 /// counted in the dirs it's in (`/System` had all of the user's files), but
 /// is on its own, and so are the dirs in it.

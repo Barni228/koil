@@ -783,7 +783,10 @@
     its type by its extension, its size and when it was modified, and
     "Status: Not downloaded". Told by its flags (macOS's `SF_DATALESS`; on
     Windows the attributes of one that's recalled, tried with OneDrive), also a
-    folder's, whose entries would be fetched to be listed. The system isn't
+    folder's, whose entries would be fetched to be listed (OneDrive has
+    them all here, and none of its folders has the attribute; other clouds
+    may not, tried with one made for it, by Windows' Cloud Files API).
+    Finding still reads them, as it looks for names. The system isn't
     asked about it either, as it reads a sound to say what it knows of it.
     Nor for a thumbnail or an icon, though of the one file tried (a small
     PNG in iCloud Drive) Quick Look gave both without downloading it, the

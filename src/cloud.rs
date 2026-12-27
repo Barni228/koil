@@ -8,8 +8,8 @@ use std::fs::Metadata;
 use std::io;
 
 /// Whether what has `meta` (which is read without downloading anything)
-/// isn't downloaded, so reading it would download it: a file, or on macOS a
-/// folder whose entries aren't there yet.
+/// isn't downloaded, so reading it would download it: a file, or a folder
+/// whose entries aren't there yet.
 pub fn not_downloaded(meta: &Metadata) -> bool {
     #[cfg(target_os = "macos")]
     {
@@ -19,8 +19,7 @@ pub fn not_downloaded(meta: &Metadata) -> bool {
     #[cfg(windows)]
     {
         use std::os::windows::fs::MetadataExt;
-        // OneDrive has a folder's entries here whatever it says of it.
-        meta.is_file() && is_recalled(meta.file_attributes())
+        (meta.is_file() || meta.is_dir()) && is_recalled(meta.file_attributes(), meta.is_dir())
     }
     #[cfg(not(any(target_os = "macos", windows)))]
     {
@@ -37,15 +36,20 @@ fn is_dataless(flags: u32) -> bool {
 }
 
 /// Whether Windows gets a file from elsewhere once it's read, or opened, by
-/// its attributes.
+/// its attributes, or for a folder (`is_dir`), its entries: some clouds have
+/// those only once they're asked for. OneDrive has them all here, so its
+/// folders have none of these, but for the one that says a file is offline,
+/// which says nothing of a folder's entries.
 #[cfg(windows)]
-fn is_recalled(attributes: u32) -> bool {
+fn is_recalled(attributes: u32, is_dir: bool) -> bool {
     use windows_sys::Win32::Storage::FileSystem::{
         FILE_ATTRIBUTE_OFFLINE, FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS, FILE_ATTRIBUTE_RECALL_ON_OPEN,
     };
-    let recalled = FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS
-        | FILE_ATTRIBUTE_RECALL_ON_OPEN
-        | FILE_ATTRIBUTE_OFFLINE;
+    let offline = match is_dir {
+        true => 0,
+        false => FILE_ATTRIBUTE_OFFLINE,
+    };
+    let recalled = FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS | FILE_ATTRIBUTE_RECALL_ON_OPEN | offline;
     attributes & recalled != 0
 }
 
@@ -104,9 +108,15 @@ mod tests {
         #[cfg(windows)]
         {
             // OneDrive's online-only files, and one always on the device.
-            assert!(is_recalled(0x0050_0020));
-            assert!(is_recalled(0x1000));
-            assert!(!is_recalled(0x0008_0020));
+            assert!(is_recalled(0x0050_0020, false));
+            assert!(is_recalled(0x1000, false));
+            assert!(!is_recalled(0x0008_0020, false));
+            // A folder whose entries come once they're asked for, and
+            // OneDrive's, as they are.
+            assert!(is_recalled(0x0040_0010, true));
+            for folder in [0x10, 0x411, 0x430, 0x431, 0x1010] {
+                assert!(!is_recalled(folder, true), "{folder:x}");
+            }
         }
     }
 

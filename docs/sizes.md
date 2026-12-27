@@ -233,7 +233,9 @@
   0.15. A home dir of 146,000 dirs keeps 40,000 (5 MB; all of them
   took 22 MB), and is counted in 10 s, as fast as before sizes were kept.
   A folder that isn't downloaded (see Preview) is left out, as its entries
-  would be fetched to be counted (`never_download`, on the threads); a file
+  would be fetched to be counted (`never_download`, on the threads; Windows
+  can't be told so, so there it's left out by its attributes, `read_but`, and
+  koil-core counts no entries of it for the sort either); a file
   that isn't has its size all the same, as only that is asked for.
   What a listing hides isn't counted, so `-` from one counted that hides
   `.cargo` and such counts those (5 s in a home dir).

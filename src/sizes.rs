@@ -932,8 +932,16 @@ fn count(shared: &Shared) {
 }
 
 /// Reads the dir of `job`: its own size (if the job asks for it), the size
-/// of what's in it, and the dirs in it on the same device.
+/// of what's in it, and the dirs in it on the same device, but those that
+/// aren't downloaded.
 fn read(job: &Job) -> Read {
+    read_but(job, cloud::not_downloaded)
+}
+
+/// `read`, where `online` says of what's a dir's metadata that its entries
+/// would be downloaded to be read: on macOS that fails (see
+/// `cloud::never_download`), but Windows gets them.
+fn read_but(job: &Job, online: impl Fn(&fs::Metadata) -> bool) -> Read {
     let mut read = Read {
         device: job.device,
         ..Read::default()
@@ -947,6 +955,10 @@ fn read(job: &Job) -> Read {
         // A link to a dir: the link's size, as a file's.
         if !meta.is_dir() {
             read.unreadable = job.measure == Measure::Items;
+            return read;
+        }
+        if online(&meta) {
+            read.unreadable = true;
             return read;
         }
         read.device = device(&meta);
@@ -998,7 +1010,10 @@ fn read(job: &Job) -> Read {
                 continue;
             }
             let own = size(job.measure, || dir.clone(), &meta);
-            read.dirs.push((dir, own));
+            match online(&meta) {
+                true => read.bytes += own,
+                false => read.dirs.push((dir, own)),
+            }
         }
     }
     read
