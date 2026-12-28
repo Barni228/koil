@@ -193,8 +193,13 @@ pub fn as_on_disk(koil: &Koil, paths: &[PathBuf]) -> Vec<(PathBuf, bool)> {
 }
 
 /// The names in a dir, by the number of the file each is of.
+#[cfg(unix)]
 #[derive(Default)]
 struct Names(HashMap<u64, Vec<OsString>>);
+
+/// Only macOS' names are looked for.
+#[cfg(not(unix))]
+struct Names;
 
 impl Names {
     #[cfg(unix)]
@@ -213,7 +218,7 @@ impl Names {
 
     #[cfg(not(unix))]
     fn of(_dir: &Path) -> Names {
-        Names::default()
+        Names
     }
 
     /// The name of the file at `path`, as its dir has it: its own, if

@@ -248,8 +248,6 @@ fn test_expand_powershell_list() {
     }
 }
 
-/// cmd fills in variables in quotes too, so a name that could be one's has
-/// its `%`s written by a variable that holds one.
 /// What a command wrote is kept, however long after it ended Koil gets to
 /// read it: on a busy computer (Windows' CI), a quick one showed nothing.
 #[test]
@@ -285,6 +283,8 @@ fn test_read_late() {
     }
 }
 
+/// cmd fills in variables in quotes too, so a name that could be one's has
+/// its `%`s written by a variable that holds one.
 #[test]
 fn test_expand_cmd_variables() {
     let cmd = |command, files: &[&str]| expanded(command, Kind::Cmd, files).unwrap();
