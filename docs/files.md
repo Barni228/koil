@@ -55,10 +55,18 @@
   (Cmd+Shift+O) and a dir or pattern on the command line list it; with no
   argument Koil lists the Start in setting's dir (see Settings), else the
   home dir. A file or dir dropped on the window
-  opens as those would (`openDropped`; the first local one of several):
-  `dropArea` is in the overlay, so the status line takes drops too, and
-  opens it with `Qt.callLater`, so the app it came from isn't kept
-  waiting while a long file or listing opens. On the web a drop is an
+  opens as those would (`openDropped`; the first local one of several),
+  but a file that can't be opened (a picture) is shown in its dir's
+  listing instead, on its entry (`showFileDir`, as `readFile`'s `failed`),
+  and the status line says why: a drop of one can only mean "show me where
+  it is". A text file still opens, as in any editor, and `-` then goes to
+  its entry. So do Finder's Open With and `koil -e file` (`showRequest`,
+  whose `+N` is then left out, as it's the file's line), as a `koil file`
+  that starts Koil did already; not `gf`, `:e` nor File > Open, which leave
+  what's shown as it is. `dropArea` is in the overlay, so the status line
+  takes drops too, and opens it with `Qt.callLater`, so the app it came
+  from isn't kept waiting while a long file or listing opens. On the web a
+  drop is an
   import instead (see Web files). `:sav path` (`:saveas`, `saveAsPath`,
   vim's `saveAsRequested`) is Save As to a typed path (`saveTo`, what the
   dialog's accept runs too), from the open dir with `~` the home dir, as
@@ -80,7 +88,8 @@
   the status line says why,
   as for a save that fails (no `MessageDialog`, whose macOS style can't
   be themed), naming only the file, as the title or the listing shows
-  where it is; one on the command line lists its dir instead, on its entry.
+  where it is; one on the command line or dropped lists its dir instead,
+  on its entry (see `openDropped` above).
   A message too long for the status line is shown whole (see Long
   messages); folded, it loses its middle, not its end.
 - **Line ends** (stored.rs, `Txt.asEdited`): Qt's text can't have a `\r`,
@@ -656,8 +665,9 @@
     - `:sav` in a file in a zip saves it elsewhere, and shows that one.
 - **Links** (link.rs, `openLink` in main.qml): in a file or the
   scratchpad, gf (vim's `linkRequested`) opens the link under the cursor
-  in Koil, as a drop does (`openDropped`: a dir is listed, a file opened,
-  unsaved changes asked about first), gx in its default app
+  in Koil, as a drop does (`openFileOrDir`: a dir is listed, a file opened,
+  unsaved changes asked about first; but one that can't be opened leaves
+  what's shown, as a drop doesn't), gx in its default app
   (`System.openInApp`), and either a URL in the browser
   (`Qt.openUrlExternally`; `www.` gets `https://`). The link is a URL or a
   path as syntax.rs colors them (`syntax::link_at`), or else the file name

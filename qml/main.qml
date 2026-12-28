@@ -1015,14 +1015,18 @@ ApplicationWindow {
     // asked about first (see copyFirst).
     // A zip isn't changed, so it needs none (see openFileOrZip).
     // Over a listing Koil couldn't read, it's opened from that, which fails
-    // (see heldListing).
-    function readFile(path, from) {
+    // (see heldListing). `failed`, if given, runs if it can't be opened,
+    // before the status line says why.
+    function readFile(path, from, failed) {
         showHeld();
         const read = () => {
             openedFrom = from || "";
             const error = openFileOrZip(path);
-            if (error)
-                vim.showError(error);
+            if (!error)
+                return;
+            if (failed)
+                failed();
+            vim.showError(error);
         };
         if (doc.isZip(path))
             read();
@@ -2537,7 +2541,7 @@ ApplicationWindow {
                     vim.showError(why);
             });
         } else {
-            openDropped(target.path);
+            openFileOrDir(target.path);
         }
     }
 
@@ -4567,12 +4571,16 @@ ApplicationWindow {
 
     function showRequest(start) {
         const arg = start.path && reach(start.path);
+        let failed = false;
         if (arg) {
             const kind = kindAt(arg);
             if (start.reveal && kind)
                 showFileDir(arg, kind);
             else if (kind === "file")
-                readFile(arg);
+                readFile(arg, "", () => {
+                    failed = true;
+                    showFileDir(arg, kind);
+                });
             else if (kind !== null)
                 openFolder(arg);
         }
@@ -4580,7 +4588,8 @@ ApplicationWindow {
             putInScratch(start.text, []);
         if (start.scratchpad && !scratchpad)
             openScratch();
-        shown(start.line, start.commands);
+        // +N is the file's line, not its dir's listing's.
+        shown(failed && !scratchpad ? -1 : start.line, start.commands);
     }
 
     // File > Open… and Open Folder…: Qt's dialogs, but on the web, where
@@ -4646,13 +4655,20 @@ ApplicationWindow {
         }), open, null, { yes: "Save", no: "Don't Save" });
     }
 
-    // Opens a file or dir dropped on the window, as File > Open or Open
-    // Folder would.
+    // Opens a file or dir dropped on the window. A file that can't be opened
+    // (a picture isn't text) is shown in its dir's listing instead, on its
+    // entry, and the status line says why, as at startup (see startUp).
     function openDropped(path) {
+        openFileOrDir(path, () => showFileDir(path, "file"));
+    }
+
+    // Opens the file or dir `path`, as File > Open or Open Folder would;
+    // `failed` as for readFile.
+    function openFileOrDir(path, failed) {
         askToSave(() => {
             const kind = kindAt(path);
             if (kind === "file")
-                readFile(path);
+                readFile(path, "", failed);
             else if (kind !== null)
                 openFolder(path);
         });
@@ -6617,13 +6633,13 @@ ApplicationWindow {
     }
 
     // Lists the dir the file `path` is in, on its entry, as `-` from it
-    // would: at startup (one that can't be read, or -r, which may be a
-    // dir's, given with a `/` after it), and "Open in Koil" on a file (or an
-    // app, which Finder shows as one, so it's a dir's). A hidden one turns
-    // hidden entries on (`:set hidden`, until Koil quits), or it wouldn't be
-    // listed. `kind` is what it is (see Koil.kindAt), and `as` its name in
-    // the listing, if that's not its name on disk. False if it can't be
-    // opened (see openFolder).
+    // would: one that can't be read, at startup or dropped (see
+    // openDropped), -r (which may be a dir's, given with a `/` after it),
+    // and "Open in Koil" on a file (or an app, which Finder shows as one, so
+    // it's a dir's). A hidden one turns hidden entries on (`:set hidden`,
+    // until Koil quits), or it wouldn't be listed. `kind` is what it is (see
+    // Koil.kindAt), and `as` its name in the listing, if that's not its name
+    // on disk. False if it can't be opened (see openFolder).
     function showFileDir(path, kind, as) {
         const name = as || Txt.nameOf(path);
         if (doc.isHidden(path))

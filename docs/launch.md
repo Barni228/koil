@@ -105,7 +105,8 @@
   `--reveal`), it opens in the window used last instead (`takeRequests`,
   from each window's `onActiveChanged` and as it opens, or if that one
   closed, another; its `takeRequest`): as Open in Koil does (`askToSave` first, then
-  `showRequest`: the path as a dropped one, `-r` as `showFileDir`, the
+  `showRequest`: the path as a dropped one (so a file that can't be opened
+  is shown in its dir's listing, without `+N`), `-r` as `showFileDir`, the
   text from stdin put after the scratchpad's with `putInScratch`, as
   `:_put` does, rather than over it, `-s` showing the scratchpad, then
   `+N` and `-c`), or in a new window while that one is busy (a question
@@ -307,7 +308,8 @@
   Koil already running): `Document.watchFileOpens` has native.cpp's filter
   call `document::file_opened` (C++ can't emit a cxx-qt signal, and the
   bridge allows no `#[allow(dead_code)]` for a signal only C++ uses), and
-  main.qml opens it as a dropped file (`openDropped`), in the window the
+  main.qml opens it as a dropped file (`openDropped`, so one that isn't
+  text is shown in its dir's listing), in the window the
   user was in last (see New windows). A cold start shows
   the home dir (or Start in) first, as the event comes once the event loop runs. On
   Windows, the installer does as vim-edit's: a `Koil.Text` ProgID, in the
