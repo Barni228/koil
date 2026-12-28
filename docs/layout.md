@@ -38,6 +38,8 @@
   sorted by, a link's target and the files that can be run (`looks`), what changed on
   disk as edits to the text and questions (`sync`, `resolve`, `merge`),
   what the scratchpad shows of the entries pasted in it (`pasted_looks`),
+  the lines files copied in another app paste as (`copy_lines`), and those
+  that move what they're of (`moving_lines`),
   and the entries a shell command runs on (`paths_on_lines`, or from the
   path field `paths_in_field`), or what `<cfile>` stands for on a file's
   lines (`links_on_lines`). Its tests (`src/listing/tests.rs`) use a temp
@@ -109,7 +111,8 @@
   unpacked and given IDs before `Koil.update` reads them (see Zips), and
   the dir what a command gets of a zip goes in (`for_command`). And the
   paths of files copied in Finder or Explorer as koil has them
-  (`as_on_disk`, see Pasted files).
+  (`as_on_disk`, see Pasted files), and whether an apply moved them all
+  (`all_moved`, see Moved files).
 - `src/stored.rs`: how a file's text is stored, its encoding and line
   ends (`Stored`, `decode`, `encode`), and what stands in the editor for
   the characters Qt's text can't have (`HELD`; see Line ends). Its tests

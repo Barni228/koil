@@ -7772,6 +7772,60 @@ TestCase {
         compare(render(), "<M:h1>  one\n<M:h1>  one");
     }
 
+    // Cmd+Option+V pastes the clipboard's lines in the listing as moveLines
+    // has them, which move their entries, wherever Cmd+V pastes.
+    function test_pasteToMove() {
+        if (!isMac)
+            skip("macOS' key");
+        const lines = { text: mushroom + "  a\n" + chair + "  dir/\n", linewise: true, blockwise: false,
+            hidden: [{ at: 0, icon: mushroom, text: "7" }, { at: (mushroom + "  a\n").length, icon: chair, text: "8" }] };
+        let copied = lines, refused = false;
+        vim.clipboardFiles = () => vim.linePrefixes ? copied : null;
+        vim.moveLines = r => refused ? "" : Object.assign({}, r, { hidden: r.hidden.map(h =>
+            Object.assign({}, h, { text: h.text + "!" })) });
+        const moved = "<M:7!>  a\n<C:8!>  dir/";
+        loadListing("M  one\nM  two");
+        keys("j<M-D-v>");
+        compare(render(), "<M:h1>  one\n" + moved + "\n<M:h2>  two");
+        // Again, the same, not what's on the clipboard now, and undone.
+        keys("G.");
+        compare(render(), "<M:h1>  one\n" + moved + "\n" + moved + "\n<M:h2>  two");
+        keys("uu");
+        compare(render(), "<M:h1>  one\n<M:h2>  two");
+        // Cmd+V still copies.
+        keys("gg<D-v>");
+        compare(render(), "<M:7>  a\n<C:8>  dir/\n<M:h1>  one\n<M:h2>  two");
+        // While typing, and in place of what's selected.
+        keys("uGA<M-D-v>x<Esc>");
+        compare(render(), "<M:h1>  one\n" + moved + "\n<M:h2>  twox");
+        loadListing("M  one\nM  two");
+        keys("V<M-D-v>");
+        compare(render(), moved + "\n<M:h2>  two");
+        // None can be, which is said: nothing changes.
+        loadListing("M  one");
+        refused = true;
+        keys("<M-D-v>A<M-D-v><Esc>");
+        compare(render(), "<M:h1>  one");
+        refused = false;
+        // What Koil copied in another dir, and text, as it is.
+        copied = null;
+        keys("\"+yy<M-D-v>");
+        compare(render(), "<M:h1!>  one\n<M:h1>  one");
+        loadListing("M  one");
+        clipboard.setClipboardText("x", "");
+        keys("$<M-D-v>");
+        compare(render(), "<M:h1>  onxe");
+        // Not in a file, nor in the command line.
+        copied = lines;
+        keys(":a<M-D-v>");
+        compare(vim.commandLine, ":a");
+        keys("<Esc>");
+        vim.linePrefixes = false;
+        load("x");
+        keys("<M-D-v>i<M-D-v><Esc>");
+        compare(editor.text, "x");
+    }
+
     // What another app copied has other line breaks than \n, which Qt makes
     // one of each: the hidden text after them stays on its lines, and undo
     // takes back what went in.

@@ -69,6 +69,11 @@ pub mod qobject {
         #[qinvokable]
         fn clipboard_files(self: &System) -> QStringList;
 
+        /// Whether those files were cut there, so pasting them moves them:
+        /// in Explorer, as Finder has no cut (see native.h).
+        #[qinvokable]
+        fn clipboard_cut(self: &System) -> bool;
+
         #[qinvokable]
         fn set_clipboard_text(self: &System, text: &QString, data: &QString);
 
@@ -669,6 +674,10 @@ impl qobject::System {
 
     fn clipboard_files(&self) -> QStringList {
         ffi::clipboard_files()
+    }
+
+    fn clipboard_cut(&self) -> bool {
+        ffi::clipboard_cut()
     }
 
     fn set_clipboard_text(&self, text: &QString, data: &QString) {

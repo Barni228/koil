@@ -24,6 +24,11 @@ QtObject {
     // (or it isn't the listing), or "" if they can't be read, which it
     // says, and nothing is pasted.
     property var clipboardFiles: null
+    // In Koil's listing, a function that gives lines (as a register holds
+    // them) so pasting them moves their entries, rather than copies them, or
+    // "" if none can be, which it says: Cmd+Option+V on macOS, as Finder's
+    // Move Item Here.
+    property var moveLines: null
     // Object with regexError(), regexMatches(), regexBefore() and
     // regexGroupNames() (System's): the regular expressions the search, :s
     // and the find bar look for, PCRE2's. Without one (the tests), they're
@@ -890,6 +895,16 @@ QtObject {
         const vimCtrlY = tok === "<C-y>" && (mode !== "insert" || completion !== null && completion.words === true);
         if ((event.matches(StandardKey.Undo) || event.matches(StandardKey.Redo)) && !vimCtrlY) {
             nativeUndo(event.matches(StandardKey.Redo));
+            return true;
+        }
+        // Nothing elsewhere, where the editor would type what Option makes
+        // of the v.
+        if (tok === "<M-D-v>") {
+            const r = moveLines && linePrefixes && mode !== "replace" ? clipboardToMove() : null;
+            if (r && mode === "insert")
+                insertPaste(r);
+            else if (r)
+                execute({ reg: r, count: 0, action: "P" });
             return true;
         }
         if (mode === "insert") {
@@ -7274,6 +7289,13 @@ QtObject {
     function clipboardToPaste() {
         const files = clipboardFiles ? clipboardFiles() : null;
         return files === null ? getRegister("+") : files || null;
+    }
+
+    // The clipboard as Cmd+Option+V pastes it: lines that move their entries
+    // here (see moveLines), and anything else as it is.
+    function clipboardToMove() {
+        const r = registerToPaste("+");
+        return r && r.linewise ? moveLines(r) : r;
     }
 
     // Register `reg` (see getRegister) as it pastes: in Koil's listing,

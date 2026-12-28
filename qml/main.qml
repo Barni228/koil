@@ -457,7 +457,7 @@ ApplicationWindow {
         return both.concat(windowKeys, macApp ? [key("x", qsTr("Cut")), key("v", qsTr("Paste")), key("a", qsTr("Select All")),
             key("y", qsTr("Quick Look")),
             key("h", qsTr("Hide Koil")), key("[", qsTr("Back")), key("]", qsTr("Forward")),
-            key("M-D-f", qsTr("Replace…"))]
+            key("M-D-f", qsTr("Replace…")), key("M-D-v", qsTr("Move Here"))]
             : [key("h", qsTr("Replace…"))]);
     }
     // Whether the shortcuts' list shows Koil's own under the user's (saved).
@@ -2309,7 +2309,8 @@ ApplicationWindow {
 
     // What pastes from the clipboard in the listing when it has files
     // copied in Finder or Explorer (see Vim.clipboardFiles): their lines,
-    // as if they were yanked where they are, so applying copies them here.
+    // as if they were yanked where they are, so applying copies them here,
+    // or moves them, if they were cut (see movedHere).
     // Not what Koil copied, whose data has its entries.
     function copiedFiles() {
         const files = listing && activeView === editorView && !system.clipboardData() ? system.clipboardFiles() : [];
@@ -2332,7 +2333,25 @@ ApplicationWindow {
         // would move their hidden text.
         if (Object.keys(r.colors).some(icon => !iconColors[icon]))
             iconColors = Object.assign({}, iconColors, r.colors);
-        return { text: r.text, linewise: true, hidden: r.hidden, blockwise: false };
+        const lines = { text: r.text, linewise: true, hidden: r.hidden, blockwise: false };
+        return system.clipboardCut() ? movedHere(lines) : lines;
+    }
+
+    // The lines `r` (as a register holds them) so pasting them in the
+    // listing moves their entries here, rather than copies them (see
+    // Koil.movingLines): what was cut in Explorer, or what Cmd+Option+V
+    // pastes (see Vim.moveLines). Those here already are left out, which
+    // the status line says; "" if they all are.
+    function movedHere(r) {
+        const moved = JSON.parse(koil.movingLines(r.text, JSON.stringify(r.hidden)));
+        if (!moved.text) {
+            vim.showError(moved.message);
+            return "";
+        }
+        // Once they're pasted, which has a message too.
+        if (moved.message)
+            Qt.callLater(() => vim.showMessage(moved.message));
+        return { text: moved.text, linewise: true, hidden: moved.hidden, blockwise: false };
     }
 
     // !: the command line for a shell command on what % stands for (see
@@ -5536,6 +5555,7 @@ ApplicationWindow {
         bangEntries: root.listing || root.zip !== null && root.zip.dir ? "%" : root.scratchpad ? "<cfile>" : ""
         clipboard: system
         clipboardFiles: () => root.copiedFiles()
+        moveLines: root.listing ? r => root.movedHere(r) : null
         regexEngine: system
         fileName: root.listing ? root.listedPath : root.filePath
         lineHeight: editorView.lineHeight

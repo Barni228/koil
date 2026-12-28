@@ -129,7 +129,10 @@ until you apply, and your edits stay while you go through other dirs.
   `Backspace` at the start of a name drops its ID, making the entry new.
 - **Pasting files from Finder or Explorer**: copy them there, then paste in
   the listing (`Cmd+V`, or `"+p`). They're lines like those yanked in another
-  dir, so you can rename them, and applying copies them here.
+  dir, so you can rename them, and applying copies them here. To move them
+  instead, paste with `Cmd+Option+V`, as in Finder, or on Windows cut them
+  (`Ctrl+X`) in Explorer. If you delete a line you pasted so, its file stays
+  where it was.
 - **Marked lines**: `m` marks a line (in visual mode, the selected lines),
   and the cursor moves on as usual, so lines far apart can be marked. Then
   the keys of visual mode act on all of them, as if they were together:

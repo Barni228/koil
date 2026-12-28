@@ -28,7 +28,7 @@ use crate::index::{self, Indexes};
 use crate::info::{self, Info};
 use crate::link;
 use crate::listing::{self, CopyLines, Hidden, Notes, Place, Steps};
-use crate::pasted::{Pasted, as_on_disk};
+use crate::pasted::{Pasted, all_moved, as_on_disk};
 use crate::preview;
 use crate::recent::{self, Recent};
 use crate::sizes::{Measure, SizeOf, Sizes};
@@ -471,6 +471,13 @@ pub mod qobject {
         /// is empty.
         #[qinvokable]
         fn copy_lines(self: Pin<&mut Koil>, files: &QStringList) -> QString;
+
+        /// The lines `text`, whose icons hide `hidden`, so pasting them in
+        /// the listing moves their entries here, rather than copies them
+        /// (see `listing::moving_lines`): `{ text, hidden, message }`, where
+        /// `message` says which are left out, as they're here already.
+        #[qinvokable]
+        fn moving_lines(self: &Koil, text: &QString, hidden: &QString) -> QString;
 
         /// The path the ID `id` (an icon's hidden text) stands for (see
         /// `listing::id_path`), or "" if koil doesn't know it.
@@ -1261,6 +1268,14 @@ fn outcome(result: Result<String, String>) -> QString {
         Ok(message) => Outcome { ok: true, message },
         Err(message) => Outcome { ok: false, message },
     })
+}
+
+/// Empties the clipboard, as Explorer does, if the files cut there are
+/// ones that `actions`, which ran, moved: they're no longer where it says.
+fn forget_cut(koil: &koil_core::Koil, actions: &[Action]) {
+    if ffi::clipboard_cut() && all_moved(koil, &paths(&ffi::clipboard_files()), actions) {
+        ffi::clear_clipboard();
+    }
 }
 
 fn read_hidden(hidden: &QString) -> Vec<Hidden> {
@@ -2219,6 +2234,9 @@ impl qobject::Koil {
         let done = stopped.unwrap_or(&actions);
         let (changes, kinds) = (done.len(), listing::action_kinds(done));
         let stopped = stopped.is_some();
+        if applied.is_ok() || stopped {
+            forget_cut(&this.koil, done);
+        }
         let history = this.koil.history();
         let made = ((applied.is_ok() || stopped) && history.len() > had).then(|| history.last());
         let unapply = made.flatten().map(|made| Unapply {
@@ -2321,6 +2339,15 @@ impl qobject::Koil {
                 ..CopyLines::default()
             },
         })
+    }
+
+    fn moving_lines(&self, text: &QString, hidden: &QString) -> QString {
+        let hidden = read_hidden(hidden);
+        to_json(&listing::moving_lines(
+            &self.koil,
+            &text.to_string(),
+            &hidden,
+        ))
     }
 
     fn delete_steps(self: Pin<&mut Self>, paths: &QString) -> QString {

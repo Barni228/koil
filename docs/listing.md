@@ -1250,8 +1250,8 @@
   as lines, as if they were yanked where they are: their icons hide IDs
   Koil gives them (`Koil::ids_for`, as for what's pasted from a zip), so
   they can be renamed, `u` takes them back, and applying copies them, and
-  leaves them where they are (also those cut in Explorer: Koil can't tell
-  it they went). `Vim.clipboardFiles` (`copiedFiles` in main.qml) gives
+  leaves them where they are, but for those to be moved (see Moved files).
+  `Vim.clipboardFiles` (`copiedFiles` in main.qml) gives
   the lines (`listing::copy_lines`) wherever `"+` pastes
   (`clipboardToPaste`), and only there: `:reg`, the command line, the path
   field, a file and the scratchpad have the text the other app gave with
@@ -1265,6 +1265,31 @@
   read (gone since: Finder's say which file by its number) is "", and then
   nothing is pasted, and the status line says so, rather than paste the
   others.
+- **Moved files**: Cmd+Option+V, Finder's Move Item Here, pastes the
+  clipboard's lines in the listing so that applying moves their entries
+  here (`clipboardToMove` in Vim.qml, `Vim.moveLines`), wherever Cmd+V
+  pastes: files copied in Finder, which has no cut for them, and entries
+  yanked in Koil. In Explorer files are cut, and then every paste of them
+  moves them (`copiedFiles`), as there: it puts a DROPEFFECT beside them
+  (`clipboardCut` in native.cpp), and one that can't be read is a copy.
+  Once an apply moved all of them, the clipboard is emptied, as Explorer
+  does (`all_moved`, in `Koil.apply`), as it says where they were; Finder's
+  says which files they are, wherever they go.
+  What's moved is in the text, as all else: `listing::moving_lines` gives
+  the icons IDs that say so (koil-core's `Id::moving`), so `u`, a yank or
+  a Cmd+V of the same files next mean what they say. An entry cut in Koil
+  (`dd`) is gone from its own listing, and pasting its line (a plain ID)
+  puts it here, so without the line it's deleted. That's not for files that
+  only came from another app: with a plain ID and the source deleted, `dd`
+  of a line just pasted would have trashed the file in its folder. A
+  moving ID's file only goes while a line has that ID, and else stays
+  where it was (unless something else was put there since, which replaces
+  it, and the apply lists its TRASH). A line of what's in the open dir
+  already is left out, and the status line says so ("`x` is already
+  here"), as Finder and Explorer do nothing then, where a copy is a line
+  to rename. What has no ID (a zip's entries, text) pastes as with Cmd+V.
+  The key is one of `menuShortcuts`, so no shortcut can have it, and does
+  nothing outside the listing.
 - **Big dirs** (`target/debug/deps`, 260,000 files): opening one froze
   Koil for half a minute. macOS keeps fewer vnodes than that
   (`kern.maxvnodes`, 119,687 here), so every stat of its entries reads the

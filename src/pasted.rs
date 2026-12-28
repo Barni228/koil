@@ -4,15 +4,15 @@
 //! entry pasted from another dir. And files copied in Finder or Explorer
 //! (see [`as_on_disk`]), which koil copies from where they are.
 
-use std::collections::{BTreeMap, HashMap};
-use std::ffi::OsString;
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
-use koil_core::{Id, Koil};
+use koil_core::{Action, Id, Koil};
 
 use crate::archive::{self, Zips};
 use crate::document::Stamp;
@@ -190,6 +190,24 @@ pub fn as_on_disk(koil: &Koil, paths: &[PathBuf]) -> Vec<(PathBuf, bool)> {
         found.push((path, is_dir));
     }
     found
+}
+
+/// Whether `actions`, which ran, moved every one of `files` away (their
+/// paths, as another app cut them to the clipboard), so there's nothing
+/// left there to paste. The disk is asked only if their names say so: they
+/// can be on a share that doesn't answer.
+pub fn all_moved(koil: &Koil, files: &[PathBuf], actions: &[Action]) -> bool {
+    let moved: HashSet<&Path> = (actions.iter())
+        .filter_map(|action| match action {
+            Action::Rename(from, _) => Some(from.as_path()),
+            _ => None,
+        })
+        .collect();
+    let names: HashSet<&OsStr> = moved.iter().filter_map(|path| path.file_name()).collect();
+    let is_named = |file: &PathBuf| file.file_name().is_some_and(|name| names.contains(name));
+    !files.is_empty()
+        && files.iter().all(is_named)
+        && (as_on_disk(koil, files).iter()).all(|(path, _)| moved.contains(path.as_path()))
 }
 
 /// The names in a dir, by the number of the file each is of.

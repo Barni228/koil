@@ -643,6 +643,59 @@ fn test_parse_zipped() {
     assert_eq!(places, [(1, "~/a.zip/b.txt"), (2, "~/a.zip/src/")]);
 }
 
+/// Lines pasted to move their entries: those with an ID have one that
+/// moves, others are as they were, and what's in the open dir already is
+/// left out, the lines after it with their icons where they are then.
+#[test]
+fn test_moving_lines() {
+    let (temp, mut koil) = koil_with(&["to", "from"], &["to/here", "from/a", "from/b"]);
+    koil.open(temp.path().join("to")).unwrap();
+    let dir = koil.current_dir().to_path_buf();
+    let from = dir.parent().unwrap().join("from");
+    let paths = ["a", "b"].map(|name| from.join(name));
+    let [a, b] = koil.ids_for(paths.to_vec())[..] else {
+        panic!("an ID each");
+    };
+    let here = koil.id_of(&dir.join("here")).unwrap();
+    let hidden = |at, text: String| Hidden {
+        at,
+        icon: "\u{f15b}".to_string(),
+        text,
+    };
+    let text = "\u{f15b}  here\n\u{f15b}  a\nnew\n\u{f15b}  zipped\n \u{f15b}  b\n";
+    let given = [
+        hidden(0, here.0.to_string()),
+        hidden(8, a.0.to_string()),
+        hidden(17, "zip:/x.zip/zipped".to_string()),
+        hidden(28, b.0.to_string()),
+    ];
+    let lines = moving_lines(&koil, text, &given);
+    assert_eq!(lines.text, text[text.find('\n').unwrap() + 1..]);
+    let expected = [
+        hidden(0, a.moving().0.to_string()),
+        hidden(9, "zip:/x.zip/zipped".to_string()),
+        hidden(20, b.moving().0.to_string()),
+    ];
+    assert_eq!(lines.hidden, expected);
+    assert_eq!(lines.message, "`here` is already here");
+    // they're the same files to all that asks what's on a line
+    let moving = &lines.hidden[0].text;
+    assert_eq!(id_path(&koil, moving), id_path(&koil, &a.0.to_string()));
+    // again, they stay so
+    assert_eq!(moving_lines(&koil, &lines.text, &expected).hidden, expected);
+
+    let only = moving_lines(&koil, "\u{f15b}  here\n", &given[..1]);
+    assert_eq!((only.text.as_str(), only.hidden.len()), ("", 0));
+    assert_eq!(only.message, "`here` is already here");
+    let twice = "\u{f15b}  here\n\u{f15b}  here\n";
+    let given = [0, 8].map(|at| hidden(at, here.0.to_string()));
+    assert_eq!(
+        moving_lines(&koil, twice, &given).message,
+        "They're already here"
+    );
+    assert_eq!(moving_lines(&koil, "text\n", &[]).text, "text\n");
+}
+
 /// How many of each kind of change an apply or undo made, most first, and
 /// where their words are, from where they start in its message.
 #[test]

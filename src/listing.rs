@@ -207,6 +207,60 @@ pub fn copy_lines(koil: &mut Koil, files: Vec<(PathBuf, bool)>) -> CopyLines {
     lines
 }
 
+/// Lines that move their entries to the listing they're pasted in (see
+/// [`moving_lines`]).
+#[derive(Debug, Default, PartialEq, Eq, Serialize)]
+pub struct MovingLines {
+    /// Each with its line break, "" for none.
+    pub text: String,
+    pub hidden: Vec<Hidden>,
+    /// Which were left out, "" for none.
+    pub message: String,
+}
+
+/// The lines `text` (each with its line break, whose icons hide `hidden`),
+/// as yanked where they are, or files' (see [`copy_lines`]), to move their
+/// entries to the listing they're pasted in, which copies them otherwise:
+/// their icons hide IDs that say so (`Id::moving`). A line without an ID (a
+/// new entry's, a zip's) stays as it is. The line of what's in the open dir
+/// already is left out, as it would only be there twice.
+pub fn moving_lines(koil: &Koil, text: &str, hidden: &[Hidden]) -> MovingLines {
+    let by_start: HashMap<usize, &Hidden> = hidden.iter().map(|h| (h.at, h)).collect();
+    let mut lines = MovingLines::default();
+    let mut here = Vec::new();
+    let (mut next, mut length) = (0, 0);
+    for line in text.split_inclusive('\n') {
+        let start = next;
+        next += utf16_len(line);
+        let (icon, _) = line_icon(&by_start, line, start);
+        let id = icon.and_then(|h| h.text.parse().ok().map(Id));
+        let path = id.and_then(|id| koil.path_of(id));
+        if let Some(path) = path.filter(|path| path.parent() == Some(koil.current_dir())) {
+            here.push(path);
+            continue;
+        }
+        let from = hidden.partition_point(|h| h.at < start);
+        let of_line = hidden[from..].iter().take_while(|h| h.at < next);
+        lines.hidden.extend(of_line.map(|h| Hidden {
+            at: h.at - start + length,
+            icon: h.icon.clone(),
+            text: match id.filter(|_| path.is_some() && icon.is_some_and(|icon| icon.at == h.at)) {
+                Some(id) => id.moving().0.to_string(),
+                None => h.text.clone(),
+            },
+        }));
+        lines.text.push_str(line);
+        length += utf16_len(line);
+    }
+    lines.message = match here[..] {
+        [] => String::new(),
+        [path] => format!("`{}` is already here", relative(koil, path)),
+        _ if lines.text.is_empty() => "They're already here".to_string(),
+        _ => format!("{} of them are already here", here.len()),
+    };
+    lines
+}
+
 /// A line of the listing, and the ID its icon hides (at its start).
 struct Line {
     text: String,
@@ -1101,7 +1155,9 @@ pub fn pending_lines(
         if koil.is_pending(entry) {
             lines.pending.push(line);
         }
-        if entry.id.is_some_and(|id| executables.contains(&id)) {
+        // Also one just pasted to move it here (see [`moving_lines`]).
+        let runs = |id: Id| executables.contains(&id) || executables.contains(&id.plain());
+        if entry.id.is_some_and(runs) {
             lines.executable.push(line);
         }
     }

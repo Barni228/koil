@@ -319,6 +319,14 @@ mod bridge {
         #[cxx_name = "clipboardFiles"]
         fn clipboard_files() -> QStringList;
 
+        /// Whether those files were cut there (in Explorer), to be moved.
+        #[cxx_name = "clipboardCut"]
+        fn clipboard_cut() -> bool;
+
+        /// Empties the system clipboard.
+        #[cxx_name = "clearClipboard"]
+        fn clear_clipboard();
+
         /// Writes the system clipboard, with Koil-only `data` if not empty.
         #[cxx_name = "setClipboardText"]
         fn set_clipboard_text(text: &QString, data: &QString);

@@ -348,6 +348,78 @@ fn copied_files() {
     assert!(root.join("out/dir/sub").is_dir());
 }
 
+/// Files cut in Explorer, or pasted with Cmd+Option+V, are moved, while a
+/// line of theirs is there: without one they stay where they are. One in
+/// the open dir already isn't pasted.
+#[test]
+fn moved_files() {
+    let (temp, mut koil) = koil(&[("a", b"a")]);
+    let root = koil.current_dir().parent().unwrap().to_path_buf();
+    fs::create_dir_all(root.join("from/dir")).unwrap();
+    for file in ["from/a.txt", "from/dir/b"] {
+        fs::write(root.join(file), file).unwrap();
+    }
+    let given = ["from/a.txt", "out/there", "from/dir"].map(|name| temp.path().join(name));
+    let files = as_on_disk(&koil, &given);
+    let lines = listing::copy_lines(&mut koil, files);
+    let moving = listing::moving_lines(&koil, &lines.text, &lines.hidden);
+    assert_eq!(moving.message, "`there` is already here");
+    let names: Vec<&str> = (moving.text.lines())
+        .map(|l| l.split_once("  ").unwrap().1)
+        .collect();
+    assert_eq!(names, ["a.txt", "dir/"]);
+    let pasted: Vec<_> = (moving.text.lines().zip(&moving.hidden))
+        .map(|(line, h)| (line.to_string(), h.text.clone()))
+        .collect();
+    let (text, hidden) = paste(&koil, &pasted);
+    assert!(update(&mut Pasted::default(), &mut koil, &text, hidden).ok);
+    let moves = actions(&koil);
+    assert_eq!(moves.len(), 2, "{moves:?}");
+    assert!(
+        moves.iter().all(|line| line.starts_with("MOVE ")),
+        "{moves:?}"
+    );
+
+    // a line taken away: that one stays
+    let (text, hidden) = paste(&koil, &[]);
+    let line = text
+        .lines()
+        .position(|line| line.ends_with("a.txt"))
+        .unwrap();
+    let start = text
+        .split('\n')
+        .take(line)
+        .map(|l| listing::utf16_len(l) + 1)
+        .sum();
+    let left: Vec<&str> = (text.split('\n').enumerate())
+        .filter_map(|(i, l)| (i != line).then_some(l))
+        .collect();
+    let gone = listing::utf16_len(text.split('\n').nth(line).unwrap()) + 1;
+    let hidden = (hidden.into_iter().filter(|h| h.at != start))
+        .map(|h| Hidden {
+            at: if h.at > start { h.at - gone } else { h.at },
+            ..h
+        })
+        .collect();
+    assert!(update(&mut Pasted::default(), &mut koil, &left.join("\n"), hidden).ok);
+    let moves = actions(&koil);
+    assert!(
+        matches!(&moves[..], [one] if one.starts_with("MOVE ")),
+        "{moves:?}"
+    );
+
+    let ran: Vec<Action> = koil.compute_actions();
+    koil.apply().unwrap();
+    assert!(root.join("from/a.txt").is_file() && !root.join("out/a.txt").exists());
+    assert!(root.join("out/dir/b").is_file() && !root.join("from/dir").exists());
+    // the clipboard has nothing left once all of it was moved
+    assert!(all_moved(&koil, &given[2..], &ran));
+    assert!(!all_moved(&koil, &given, &ran));
+    assert!(!all_moved(&koil, &[], &ran));
+    // another of its name
+    assert!(!all_moved(&koil, &[root.join("out/dir")], &ran));
+}
+
 /// An accent is written as on disk, where macOS finds the file however it's
 /// written.
 #[cfg(target_os = "macos")]

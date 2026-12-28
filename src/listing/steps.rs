@@ -316,7 +316,7 @@ impl Known {
             let Some((id, was)) = entry.id.and_then(|id| Some((id, self.0.get(&id)?))) else {
                 continue;
             };
-            has.insert(id);
+            has.insert(id.plain());
             let Some(meta) = koil.metadata(id) else {
                 edits.push(Edit::Remove(entry.clone()));
                 continue;
@@ -345,7 +345,7 @@ impl Known {
             }
         }
         for &entry in added {
-            if entry.id.is_some_and(|id| has.contains(&id)) {
+            if entry.id.is_some_and(|id| has.contains(&id.plain())) {
                 continue;
             }
             // The new entry the user wrote, which is on disk now.

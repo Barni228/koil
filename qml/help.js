@@ -65,9 +65,13 @@ function sections(help) {
                 ["`Space d`  `:rm`", "Permanently delete the entry on the line, not to the trash (see `:h rm`)."],
                 ...(web ? [] : [[isMac ? "`⌘V`  `\"+p`" : "`\"+p`", "Paste files copied in " + fileManager
                     + ", as lines like those yanked in another dir: applying copies them here, and leaves them where "
-                    + "they are" + (isWindows ? ", also those you cut there" : "") + ". You can rename them first. "
+                    + "they are" + (isWindows ? ", but moves those you cut there (if you delete the line of one, it "
+                        + "stays where it was)" : "") + ". You can rename them first. "
                     + (isMac ? "" : "(`Ctrl+V` does too while typing, and `Shift+Insert` always.) ")
                     + "In a file, it pastes their names."]]),
+                ...(isMac && !web ? [["`⌘⌥V`", "Paste files copied in Finder to move them here, as `⌘⌥V` does there, "
+                    + "or lines you copied in another dir with `⌘C`. If you delete the line of one, it stays "
+                    + "where it was."]] : []),
                 ["`Space r`  `:reveal`", "Show the entry on the line in " + fileManager + " (from the path field, the "
                     + "open dir; in a file, the file; in the scratchpad, the entry pasted on the line, or "
                     + "the path under the cursor)."],

@@ -215,9 +215,13 @@ void setControlsStyle(const QString& style);
 // of the files another app copied there, as Finder and Explorer do, "" for
 // one that can't be read. On macOS in finder_mac.mm, as now and then Qt
 // gives only some of them, and goes on so: 2 of 5, on a busy computer.
+// clipboardCut is whether they were cut there, to be moved, which Explorer
+// says beside them; Finder has no cut, only a paste that moves (Cmd+Option+V).
 QString clipboardText();
 QString clipboardData();
 QStringList clipboardFiles();
+bool clipboardCut();
+void clearClipboard();
 void setClipboardText(const QString& text, const QString& data);
 
 // Lays out a TextEdit's document as Koil does, in place of Qt's layout

@@ -2477,6 +2477,25 @@ clipboardFiles()
 }
 #endif
 
+bool
+clipboardCut()
+{
+  const auto* data = QGuiApplication::clipboard()->mimeData();
+  if (!data)
+    return false;
+  // What Windows calls CFSTR_PREFERREDDROPEFFECT, as Qt names a format it
+  // has no MIME type for: a DROPEFFECT, whose first byte has 1 for a copy
+  // and 2 for a move.
+  const auto effect = data->data(QStringLiteral("application/x-qt-windows-mime;value=\"Preferred DropEffect\""));
+  return !effect.isEmpty() && (effect.at(0) & 3) == 2;
+}
+
+void
+clearClipboard()
+{
+  QGuiApplication::clipboard()->clear();
+}
+
 void
 setClipboardText(const QString& text, const QString& data)
 {
