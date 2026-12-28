@@ -230,6 +230,24 @@
   editor. They're drawn like a selection of lines in `theme.marked` (the
   selection's color, paler: they aren't what the cursor selects), under
   visual mode's selection, and from `visualShown` while `:` is typed.
+- **Numbers** (`addToSelected` in Vim.qml): in visual mode `<C-a>` and
+  `<C-x>` add to the first number of what's selected on each line
+  (`linePartsOf`, or a block's part of it; of a number half selected, only
+  those digits, as vim's), and `g<C-a>` and `g<C-x>` add as many times as
+  lines with one so far (a line without one doesn't count), so the same
+  number on each becomes 1, 2, 3: how to number files (`numberEdits`). The
+  count is by how much. With extra selections it goes on from one to the
+  next in the text's order, so `gA` and `g<C-a>` number each match. They're
+  one edit, for any mode, so not through `visualEdit` and `atOnce`, where
+  each selection would count from 1. On marked lines they do the same
+  (`markedActions`), `<C-a>` too, which is the cursor's number otherwise.
+  Which number, and what a `-` before it is, is `numberIn`'s, as for normal
+  mode's. A message says how many it changed, over two, as vim's. On
+  Windows and Linux, Ctrl+A in visual mode is Select All and Ctrl+X Cut, so
+  there they're Ctrl+Shift+A and Ctrl+Shift+X (a Ctrl letter with Shift
+  that's nothing else is the one without), but those after `g` get to vim
+  (`addKey` in `handleKey`), and so do marked lines' (normal mode's). In normal mode `g<C-a>` is no command (vim's
+  shows its memory use).
 - **Surround** (Surround in Vim.qml, `parseSurround`): vim-surround's keys,
   `ys{motion}{pair}` (`yss` the line, after its indent), `ds{target}`,
   `cs{target}{pair}` and `S{pair}` in visual mode, which takes the place of

@@ -91,6 +91,10 @@ until you apply, and your edits stay while you go through other dirs.
   only the selection. As you type it, the text shows what it would become,
   and `Esc` puts it back. In the listing a line starts at its name, so
   `:%s/^/old_/` renames every entry.
+- **Numbering**: `g Ctrl-A` on selected lines adds 1 to the first number on
+  the first line, 2 on the next, and so on. To number a folder of photos,
+  `:%s/.*\./trip_00./` names them all `trip_00.jpg`, then `ggVG` and
+  `g Ctrl-A` make them `trip_01.jpg`, `trip_02.jpg`, `trip_03.jpg`.
 - **Surround**, as vim-surround: `ysiw)` puts `(`…`)` around a word, `yss"`
   quotes the line, `ds(` deletes the brackets around the cursor, `cs"'`
   changes `"` to `'`, and `S)` in visual mode surrounds the selection.

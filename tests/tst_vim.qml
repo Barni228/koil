@@ -1039,6 +1039,132 @@ TestCase {
         compare(editor.text, "id 12345678901234567900 -99999999999999999999 0xfffffffffffffffffc");
     }
 
+    // Ctrl-A and Ctrl-X on a selection add to the first number of each
+    // line's part of it, and after g, as many times as lines with one so
+    // far. As Neovim's, but for the hyphens below.
+    function test_addToSelected() {
+        const rows = [
+            ["0\n0\n0", "VGg<C-a>", "|1\n2\n3"],
+            ["0\n0\n0", "VG3g<C-a>", "|3\n6\n9"],
+            ["9\n9\n9", "VGg<C-x>", "|8\n7\n6"],
+            ["0\n0", "Vj2<C-x>", "|-2\n-2"],
+            // A line without one doesn't count.
+            ["1\nx\n1", "VGg<C-a>", "|2\nx\n3"],
+            ["x", "Vg<C-a>", "|x"],
+            ["a1 b1\na1 b1", "VG<C-a>", "|a2 b1\na2 b1"],
+            ["a1 b1\na1 b1", "lllvjg<C-a>", "a1 |b2\na3 b1"],
+            ["a1 b1\na1 b1", "llll<C-v>jg<C-a>", "a1 b|2\na1 b3"],
+            ["a 1\n\na 1", "$<C-v>G$g<C-a>", "a |2\n\na 3"],
+            ["a 1\na 1\na 1", "jlVkg<C-a>", "|a 2\na 3\na 1"],
+            ["a 1\na 1\na 1", "lljvkhg<C-a>", "a| 2\na 3\na 1"],
+            // Only the digits selected.
+            ["pic123", "llllvl<C-a>", "pic1|24"],
+            ["pic123", "llllv<C-a>", "pic1|33"],
+            ["a -1", "lllv<C-a>", "a -|2"],
+            // Widths and bases stay.
+            ["pic08\npic08\npic08", "VGg<C-a>", "|pic09\npic10\npic11"],
+            ["0x0f\n0x0f", "VGg<C-a>", "|0x10\n0x11"],
+            ["a -1\na -1\na -1", "VGg<C-a>", "|a 0\na 1\na 2"],
+            ["f(-5)", "V<C-a>", "|f(-4)"],
+            // A hyphen is no minus: Neovim's are a0, a1, and x0.
+            ["a-1\na-1", "VGg<C-a>", "|a-2\na-3"],
+            ["photo--01\nphoto (2)-01", "VGg<C-a>", "|photo--02\nphoto (4)-01"],
+            ["x-1", "<C-a>", "x-|2"],
+            ["2024-01-05", "lllll<C-a>", "2024-0|2-05"],
+            ["é-1", "<C-x>", "é-|0"],
+            // Every selection's, in order, and each cursor where it was.
+            ["1 1 1", "/1<CR>gAg<C-a>", "2 |3 4"],
+            ["1 1\n1 1", "/1<CR>gA2<C-a>", "3 |3\n3 3"],
+        ];
+        for (const [text, ks, result] of rows) {
+            // Off macOS, Ctrl+A and Ctrl+X are Select All and Cut there (see
+            // test_addKeysOffMac).
+            if (!isMac && /(?:[Vv]|gA).*[^g]<C-[ax]>$/.test(ks))
+                continue;
+            load(text);
+            keys(ks);
+            const t = editor.text;
+            compare(vim.mode, "normal", ks);
+            compare(t.slice(0, vim.cursor) + "|" + t.slice(vim.cursor), result, JSON.stringify([text, ks]));
+            // One step.
+            if (t !== text) {
+                keys("<Esc>u");
+                compare(editor.text, text, ks);
+            }
+        }
+        load("1 1 1");
+        keys("/1<CR>gAg<C-a>");
+        compare(vim.message, "3 numbers changed");
+        compare(vim.cursors.map(c => c.pos), [0, 4]);
+        // They go on as cursors.
+        keys("<C-a>");
+        compare(editor.text, "3 4 5");
+        load("0\n0\n0");
+        keys("VGg<C-a>");
+        compare(vim.message, "3 lines changed");
+        // Nothing of visual mode's in normal mode.
+        keys("g<C-a>");
+        verify(vim.messageIsError);
+        verify(vim.message.endsWith("works only in visual mode"), vim.message);
+        // On marked lines, wherever they are, with the cursor left where it
+        // is.
+        load("a0\nb0\nc0\nd0");
+        keys("mjjmG$g<C-a>");
+        compare(editor.text, "a1\nb0\nc2\nd0");
+        compare(vim.marked, []);
+        compare(vim.cursor, 10);
+        keys("gv<C-x>");
+        compare(editor.text, "a0\nb0\nc1\nd0");
+    }
+
+    // On Windows and Linux, Ctrl+A in visual mode is Select All, and Ctrl+X
+    // Cut, but not after g.
+    function test_addKeysOffMac() {
+        vim.isMac = false;
+        const press = (letter, standard, shift) => vim.handleKey({
+            key: letter.charCodeAt(0), modifiers: Qt.ControlModifier | (shift ? Qt.ShiftModifier : 0), text: "",
+            isAutoRepeat: false, matches: k => k === standard
+        });
+        const add = () => press("A", StandardKey.SelectAll), take = () => press("X", StandardKey.Cut);
+        load("5\n5\n5");
+        keys("Vjg");
+        verify(add());
+        compare(editor.text, "6\n7\n5");
+        keys("ggVj3g");
+        verify(take());
+        compare(editor.text, "3\n1\n5");
+        keys("ggV");
+        verify(add());
+        compare([vim.mode, vim.anchor, editor.text], ["visualLine", 0, "3\n1\n5"]);
+        verify(take());
+        compare(editor.text, "");
+        // With Shift they add there, as Ctrl+Shift+A is nothing else.
+        load("5\n5");
+        keys("Vj2");
+        verify(press("A", null, true));
+        compare(editor.text, "7\n7");
+        keys("V");
+        verify(press("X", null, true));
+        compare(editor.text, "6\n7");
+        // On marked lines they add, as in normal mode.
+        load("5\n5\n5");
+        keys("mjjm");
+        verify(add());
+        compare(editor.text, "6\n5\n6");
+    }
+
+    // In the listing, a line's icon stays, and its ID.
+    function test_numberListing() {
+        loadListing("M  trip_00.jpg\nM  trip_00.jpg\nM  trip_00.jpg");
+        const hidden = JSON.stringify(vim.hidden.map(h => h.text));
+        keys("VGg<C-a>");
+        compare(editor.text.replace(/^\S+/gm, "M"), "M  trip_01.jpg\nM  trip_02.jpg\nM  trip_03.jpg");
+        compare(JSON.stringify(vim.hidden.map(h => h.text)), hidden);
+        keys("u");
+        keys("ggmjjmg<C-a>");
+        compare(editor.text.replace(/^\S+/gm, "M"), "M  trip_01.jpg\nM  trip_00.jpg\nM  trip_02.jpg");
+    }
+
     // * and # in visual mode search for what's selected, as it is (not as
     // a regex), as Neovim's, without the prefixes in the listing.
     function test_visualSearch() {
@@ -6199,11 +6325,11 @@ TestCase {
         compare(cursorLine(), 1);
         keys("qb<C-A>q");
         compare([vim.getRegister("b").text, cursorLine()], ["<C-A>", 2]);
-        // only normal mode's: while typing and in the command line, the
-        // key without Shift
+        // only normal mode's: in visual mode, while typing and in the
+        // command line, the key without Shift
         keys("ggv<C-A>");
-        compare([vim.mode, cursorLine()], ["visual", 1]);
-        keys("<Esc>:ab<C-U>");
+        compare([editor.text, vim.mode, cursorLine()], ["5\n1", "normal", 1]);
+        keys("u:ab<C-U>");
         compare(vim.commandLine, ":");
         keys("<Esc>");
         if (isMac) {
@@ -9582,6 +9708,8 @@ TestCase {
         shows("<C-a>", "Ctrl keys", "`Ctrl-A`  `Ctrl-X`");
         shows("CTRL-D", "Ctrl keys", "`Ctrl-D`  `Ctrl-U`");
         shows("^x", "Ctrl keys", "`Ctrl-A`  `Ctrl-X`");
+        shows("g<C-x>", "Ctrl keys", "`g Ctrl-A`  `g Ctrl-X`");
+        shows("g_CTRL-X", "Ctrl keys", "`g Ctrl-A`  `g Ctrl-X`");
         // The list of changes' keys, last, so vim's come first.
         shows("pick", "Picking changes");
         shows("D", "Picking changes", "`d`  `D`");

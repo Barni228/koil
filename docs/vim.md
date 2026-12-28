@@ -173,7 +173,10 @@
     stays if there's nothing to put in its place; visual mode's changes
     aren't repeated by `.`; `I` and `A` on selected characters type at
     their ends; and `<C-a>` takes numbers of any length (`addToDigits`),
-    `<C-x>` a hex one no lower than 0.
+    `<C-x>` a hex one no lower than 0, and to both a `-` right after a
+    word is a hyphen, not a minus (`numberIn`): vim makes `photo-1`
+    `photo0`, and takes 2024-01-05 back a month, and names have more
+    hyphens than minuses.
 - **Macros**: typed keys are recorded as tokens (`"<Esc>"`, `"x"`); the register
   keeps them as `keys` next to the text, so literal "<CR>" typed in insert mode
   stays text. `@` pushes a frame (`{ keys, next, runs }`, not the keys `runs`

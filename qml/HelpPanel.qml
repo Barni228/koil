@@ -63,15 +63,16 @@ ModalBox {
     // for a section's top), and whether there's a topic at all. Tags and
     // keys match as typed first, so `gI` isn't `gi`, then in any case.
     // `:g` is that command's, not the key's, unless only that has help.
-    // `<C-a>`, `^A` and `CTRL-A` are `Ctrl-A`. Null if there's no help for
-    // it.
+    // `<C-a>`, `^A` and `CTRL-A` are `Ctrl-A`, and `g<C-a>` and `g_CTRL-A`
+    // `g Ctrl-A`. Null if there's no help for it.
     function topicPlace(topic) {
         const command = topic.trim();
         const own = command[0] === ":" ? sections.findIndex(s => s.tags.includes(command)) : -1;
         if (own >= 0)
             return { section: own, row: keyRow(sections[own], command, true), named: true };
         const t = command.replace(/^:/, "").replace(/^'(.*)'$/, "$1")
-            .replace(/^(?:<c-(.)>|\^(.)|ctrl[-+](.))$/i, (m, a, b, c) => "Ctrl-" + (a || b || c).toUpperCase());
+            .replace(/^(g?)[ _]?(?:<c-(.)>|\^(.)|ctrl[-+](.))$/i, (m, g, a, b, c) => (g ? "g " : "") + "Ctrl-"
+                + (a || b || c).toUpperCase());
         const lower = t.toLowerCase();
         let i = t === "" ? 0 : sections.findIndex(s => s.tags.includes(t));
         if (i < 0)

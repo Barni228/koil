@@ -779,6 +779,7 @@ function sections(help) {
                     + "where the first one is."],
                 ["`>`  `=`  `U`  `gU`  `r`", "Indent, reindent, change case or replace characters on each "
                     + "one."],
+                ["`Ctrl-A`  `g Ctrl-A`", "Add to the first number on each, or number them (see `:h ctrl`)."],
                 ["`S`  `gS`", "Surround each run of them next to each other, as lines selected (`S)`: see "
                     + "`:h surround`)."],
                 ["`@a`  `Q`", "Run a macro on each one in turn, from its start, as in visual mode."],
@@ -823,6 +824,7 @@ function sections(help) {
                 ["`gS`", "In visual mode: put a pair on lines of its own around the selection (see `:h surround`)."],
                 ["`g~`  `gu`  `gU`  `g?`", "Toggle case, lowercase, uppercase or ROT13, over a motion: "
                     + "`gUiw` uppercases a word, `gUU` the line."],
+                ["`g Ctrl-A`", "In visual mode, or on marked lines: number them, 1, 2, 3 (see `:h ctrl`)."],
                 ["`g=`", "Reindent by the lines around, for Python and YAML (see `:h g=`)."],
                 ["`g!`", "Put lines through a shell command, like `g!ip` then `sort` (see `:h !`)."],
                 ["`g/`", "Search in what a motion goes over, like `g/ip` or `g//` (see `:h g/`)."],
@@ -914,7 +916,14 @@ function sections(help) {
                     + "command-line window (see `:h q:`)."],
                 ["`Ctrl-E`  `Ctrl-Y`", "Scroll a line down or up (a row, while lines wrap)."],
                 ["`Ctrl-R`", "Redo."],
-                ["`Ctrl-A`  `Ctrl-X`", "Add to or subtract from the number at or after the cursor."],
+                ["`Ctrl-A`  `Ctrl-X`", "Add to or subtract from the number at or after the cursor, or in visual mode, "
+                    + (isMac ? "" : "with `Shift` (`Ctrl+A` there is Select All, and `Ctrl+X` Cut), ")
+                    + "or on marked lines, the first number on each line (`5 Ctrl-A` adds 5). The `-` "
+                    + "in `photo-1` is a hyphen, not a minus."],
+                ["`g Ctrl-A`  `g Ctrl-X`", "In visual mode, or on marked lines: number them. It adds 1 to the first "
+                    + "number on the first line, 2 on the next, and so on, so a `trip_00.jpg` on each line becomes "
+                    + "`trip_01.jpg`, `trip_02.jpg`, `trip_03.jpg` (`10g Ctrl-A` counts 10, 20, 30). With `gA`, it "
+                    + "numbers each match."],
                 ["`Ctrl-V`", "Visual block (see `:h block`)."],
                 ["`Ctrl-O`", "In the help: back to where a link, like `:h block`, was clicked."],
                 ["`Ctrl-C`", "Stop a macro or shell command that's running, or close the command line, "

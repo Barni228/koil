@@ -468,7 +468,10 @@ QtObject {
     // Ctrl-C leaves visual mode, as Esc does (vim's v_CTRL-C).
     readonly property var visualActions: ["<Esc>", "<C-c>", "v", "V", "<C-v>", "o", "O", "x", "<Del>", "X", "D",
         "s", "C", "R", "Y", "~", "u", "U", "r", "J", "gJ", "p", "P", ":", "/", "?", "q", "@", "Q", "I", "A", "<C-e>",
-        "<C-y>", "zh", "zl", "zH", "zL", "zs", "ze", "gf", "gx", "m", "gn", "gN", "ga", "gA"]
+        "<C-y>", "zh", "zl", "zH", "zL", "zs", "ze", "gf", "gx", "m", "gn", "gN", "ga", "gA"].concat(Object.keys(adding))
+    // Those that add to the numbers selected (see addToNumbers): 1 or -1
+    // for each count.
+    readonly property var adding: ({ "<C-a>": 1, "<C-x>": -1, "g<C-a>": 1, "g<C-x>": -1 })
     // The visual-mode commands that end in insert mode (see
     // atEveryCursor), and those that are an operator on what's selected,
     // or in capitals on its lines (see visualEdit).
@@ -477,7 +480,7 @@ QtObject {
     // overlap are one for (see mergeSelections); and those of them that go
     // by nothing else, so on ones that touch they're one edit too (see
     // atOnce).
-    readonly property var visualChanges: visualFixed.concat(["p", "P"])
+    readonly property var visualChanges: visualFixed.concat(["p", "P"], Object.keys(adding))
     readonly property var visualFixed: ["d", "x", "<Del>", "c", "s", "~", "g~", "u", "gu", "U", "gU", "g?", "r",
         "surround"]
     readonly property var visualOperators: ({ d: "d", x: "d", "<Del>": "d", c: "c", s: "c", y: "y", X: "D", D: "D",
@@ -488,7 +491,7 @@ QtObject {
     // The others are normal mode's, so u still undoes, and i and o type at
     // the cursor.
     readonly property var markedActions: ["d", "c", "y", ">", "<", "=", "g=", "g~", "gu", "gU", "g?", "!", "g!", "g/", "x",
-        "<Del>", "X", "D", "s", "C", "R", "Y", "~", "U", "r", "J", "gJ", "p", "P", "I", "A", "gI", ":", "@", "Q", "surround"]
+        "<Del>", "X", "D", "s", "C", "R", "Y", "~", "U", "r", "J", "gJ", "p", "P", "I", "A", "gI", ":", "@", "Q", "surround"].concat(Object.keys(adding))
     // Scroll the view sideways (see scrollSideways).
     readonly property var sideScrolls: ["zh", "zl", "zH", "zL", "zs", "ze"]
     // Normal-mode commands that run at every cursor (as do operators and
@@ -911,9 +914,11 @@ QtObject {
             }
         } else {
             // On Windows and Linux, Ctrl+A and Ctrl+X are Select All and Cut,
-            // except in normal mode, where they add to a number as in vim.
-            // Ctrl+V (Paste there) starts visual block mode.
-            const addKey = mode === "normal" && ["<C-a>", "<C-x>"].includes(tok);
+            // except in normal mode, where they add to a number as in vim,
+            // and after a g in visual mode (g Ctrl-A). Ctrl+V (Paste there)
+            // starts visual block mode.
+            const addKey = (mode === "normal" || isVisual && keys[keys.length - 1] === "g")
+                && ["<C-a>", "<C-x>"].includes(tok);
             const blockKey = tok === "<C-v>";
             // But Ctrl-C in normal mode in the command-line window (see
             // above).
@@ -3315,6 +3320,10 @@ QtObject {
         }
         if (sideScrolls.includes(a)) {
             scrollSideways(a, count);
+            return;
+        }
+        if (adding[a]) {
+            addToSelected(adding[a] * count, a[0] === "g");
             return;
         }
         if (mode === "visualBlock" && executeBlock(cmd))
@@ -5822,6 +5831,16 @@ QtObject {
                 return { start: b.start, end: b.end, text: text, entries: carriedHidden(b.start, b.end, text) };
             }), false);
             break;
+        case "<C-a>":
+        case "<C-x>":
+        case "g<C-a>":
+        case "g<C-x>": {
+            const edits = numberEdits(t, linePartsOf(t, blocks), adding[a] * Math.max(cmd.count, 1), a[0] === "g");
+            if (edits.length)
+                editMarked(t, starts, edits, false);
+            saysChanged(edits.length, "lines");
+            break;
+        }
         case "r":
             // Line breaks and prefixes stay as they are.
             if (cmd.ch !== "\n") {
@@ -8147,8 +8166,8 @@ QtObject {
     }
 
     // Adds `delta` to the number under or after the cursor on its line:
-    // decimal (with an optional "-"), 0x hex or 0b binary. Hex and binary
-    // numbers, and decimals with leading zeros, keep their width.
+    // decimal (with an optional "-", see numberIn), 0x hex or 0b binary. Hex
+    // and binary numbers, and decimals with leading zeros, keep their width.
     function addToNumber(delta) {
         const e = numberEdit(bufferText(), cursor, delta);
         if (!e) {
@@ -8162,16 +8181,96 @@ QtObject {
     // The edit addToNumber makes of t at p, as { start, end, text }, or
     // null if there's no number there.
     function numberEdit(t, p, delta) {
-        const ls = Txt.lineStart(t, p), le = Txt.lineEnd(t, p);
+        return numberIn(t, Txt.lineStart(t, p), Txt.lineEnd(t, p), p, delta);
+    }
+
+    // Ctrl-A and Ctrl-X in visual mode: adds `delta` to the first number of
+    // what's selected on each line, or with `rising` (g Ctrl-A), `delta` to
+    // the first one, twice that to the next, and so on (see numberEdits), as
+    // one edit, back in normal mode, each cursor where its selection
+    // started. With extra selections, on each line of each.
+    function addToSelected(delta, rising) {
+        const t = bufferText(), many = cursors.length > 0;
+        const main = { anchor: anchor, pos: cursor, main: true };
+        const all = sortedBy([main].concat(cursors), c => Math.min(c.anchor, c.pos));
+        const from = c => mode === "visualLine" ? Txt.lineStart(t, Math.min(c.anchor, c.pos)) : Math.min(c.anchor, c.pos);
+        const to = c => mode === "visualLine" ? Txt.lineEnd(t, Math.max(c.anchor, c.pos))
+            : Txt.charEnd(t, Math.max(c.anchor, c.pos));
+        const block = mode === "visualBlock" ? blockShape(t).lines : null;
+        const edits = numberEdits(t, block || linePartsOf(t, all.map(c => ({ start: from(c), end: to(c) }))), delta, rising);
+        const at = movedPast(block ? block[0].start : from(main), edits);
+        // Each goes on from its column there, as the main one does.
+        const extras = cursors.map(c => Object.assign(pointOf(c), { pos: movedPast(from(c), edits), col: undefined }));
+        setMode("normal");
+        if (edits.length) {
+            // They're placed below.
+            shifting = [];
+            replaceRanges(edits);
+            shifting = null;
+        }
+        const u = bufferText();
+        setCursor(clampNormal(u, at));
+        if (many)
+            setCursors(extras.map(c => Object.assign(c, { pos: clampNormal(u, c.pos) })));
+        saysChanged(edits.length, many ? "numbers" : "lines");
+    }
+
+    // Says how many `what` Ctrl-A changed, if it's more than two, as vim.
+    function saysChanged(n, what) {
+        if (n > 2)
+            showMessage(n + " " + what + " changed");
+    }
+
+    // What each line of t has of `ranges` ({ start, end }, in order), after
+    // its prefix, as { start, end } without its line break.
+    function linePartsOf(t, ranges) {
+        const parts = [];
+        for (const r of ranges) {
+            for (let ls = Txt.lineStart(t, r.start); ls <= r.end && ls <= t.length; ) {
+                const le = Txt.lineEnd(t, ls);
+                parts.push({ start: Math.max(r.start, prefixEnd(t, ls)), end: Math.min(r.end, le) });
+                ls = le + 1;
+            }
+        }
+        return parts;
+    }
+
+    // The edits that add `delta` to the first number in each of `parts` of
+    // t ({ start, end }, each in one line, in order), those that have one;
+    // or with `rising`, `delta` to the first of them, twice that to the
+    // next, and so on, as vim's g Ctrl-A, so the same number on each
+    // becomes 1, 2, 3.
+    function numberEdits(t, parts, delta, rising) {
+        const edits = [];
+        for (const part of parts) {
+            const e = numberIn(t, part.start, part.end, part.start, rising ? delta * (edits.length + 1) : delta);
+            if (e)
+                edits.push(e);
+        }
+        return edits;
+    }
+
+    // The edit that adds `delta` to the first number of [start, end), in a
+    // line of t, that ends after p, as { start, end, text }, or null. A `-`
+    // before it is its sign, but not right after a word (or a bracket that
+    // closes): that's a hyphen, as in a file's `photo-01`, which vim takes
+    // for -1, so its 2024-01-05 goes back a month.
+    function numberIn(t, start, end, p, delta) {
         const re = /0[xX][0-9a-fA-F]+|0[bB][01]+|-?(?!0[xX][0-9a-fA-F]|0[bB][01])[0-9]+/g;
-        const line = t.slice(ls, le);
+        const part = t.slice(start, end);
         let m;
         do
-            m = re.exec(line);
-        while (m && ls + m.index + m[0].length <= p);
+            m = re.exec(part);
+        while (m && start + m.index + m[0].length <= p);
         if (!m)
             return null;
-        const s = m[0];
+        let at = start + m.index, s = m[0], before = at - 1;
+        while (t[before] === "-")
+            before--;
+        if (s[0] === "-" && (Txt.isWordAt(t, before) || /[)\]}]/.test(t[before] || ""))) {
+            at++;
+            s = s.slice(1);
+        }
         let text;
         if (/^0[xXbB]/.test(s)) {
             const base = /^0[xX]/.test(s) ? 16 : 2;
@@ -8188,8 +8287,7 @@ QtObject {
             const width = digits.length > 1 && digits[0] === "0" ? digits.length : 1;
             text = (sum.negative !== below && sum.digits !== "0" ? "-" : "") + sum.digits.padStart(width, "0");
         }
-        const start = ls + m.index;
-        return { start: start, end: start + s.length, text: text };
+        return { start: at, end: at + s.length, text: text };
     }
 
     // = and g=: the lines of `ranges` ({ start, end }, in order and apart,
