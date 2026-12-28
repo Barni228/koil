@@ -13,7 +13,10 @@
   `no` in listing.rs, like Delete and Keep), with the same keys, so a new
   question should name them too, and where the other one does nothing,
   be asked with `cancel`, as "No" beside a verb reads as another thing to
-  do. Yes is in the accent's color, and Enter answers it, always: h, l
+  do. Yes is in the accent's color, and Enter answers it, always, but
+  where `ask` has `noEnter` (Space d's, see Deleting now: nothing brings
+  back what it deletes, and an Enter out of habit mustn't): there Enter
+  does nothing, and Yes shows `y`. h, l
   and Tab moved a highlight through the buttons at first, which was
   little use, and they're the undo history's keys now (see below), so
   nothing moves it, and in a list without groups they do nothing. Its

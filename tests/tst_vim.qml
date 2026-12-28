@@ -5741,6 +5741,51 @@ TestCase {
         compare(editor.text, "ne\ntwo");
     }
 
+    // Space d and :rm act on lines: a count's, the marked ones, which stay
+    // marked (it asks first), the selected ones, or a range's.
+    function test_keyOnLines() {
+        load("one\ntwo\nthree\nfour\nfive");
+        vim.commandKeys = { " d": "remove" };
+        vim.visualCommandKeys = { " d": "remove" };
+        const got = [];
+        listen(vim.keyCommand, (name, count, arg, range) => {
+            got.push(range ? range.lines || [range.first, "to", range.last] : vim.linesForKey(count));
+        });
+        const lines = (typed, expected) => {
+            got.length = 0;
+            keys(typed);
+            compare(got, [expected], typed);
+            compare(vim.mode, "normal");
+        };
+        lines("j d", [2]);
+        lines("2 d", [2, 3]);
+        // As far as there are.
+        lines("9 d", [2, 3, 4, 5]);
+        lines(":rm<CR>", [2]);
+        lines(":3,4rm<CR>", [3, "to", 4]);
+        lines(":%rm<CR>", [1, "to", 5]);
+        compare(vim.cursor, 4);
+        lines("vj d", [2, 3]);
+        lines("ggVG d", [1, 2, 3, 4, 5]);
+        lines("ggVj:rm<CR>", [1, "to", 2]);
+        lines("ggmGm d", [1, 5]);
+        compare(vim.marked, [0, 19]);
+        lines(":rm<CR>", [1, 5]);
+        compare(vim.marked, []);
+        compare(editor.text, "one\ntwo\nthree\nfour\nfive");
+        // gv selects what it was for again.
+        lines("ggjVj d", [2, 3]);
+        keys("gv");
+        compare(vim.mode, "visualLine");
+        keys("<Esc>");
+        // Where it's no key, neither is the command.
+        vim.commandKeys = {};
+        keys(":rm<CR>");
+        compare(vim.message, ":rm does nothing here");
+        keys(":rm x<CR>");
+        compare(vim.message, "E492: Not an editor command: rm x");
+    }
+
     // Keys that are no command say so, rather than do nothing: that the
     // other mode has them, that they're Koil's own but not here, or that
     // they're no command at all. Esc after other keys, and Ctrl-C, cancel
@@ -9147,7 +9192,7 @@ TestCase {
         help.show("");
         tryCompare(help, "opened", true);
         keys("/Space Space<CR>");
-        compare(help.matches.length, 9);
+        compare(help.matches.length, 10);
         compare(help.matchMarks["0/0t"], "56,67,1");
         compare(help.matchMarks["0/1k"], "0,11,0");
         keys("<Esc><Esc>");
@@ -9768,6 +9813,34 @@ TestCase {
         confirm.ask("Undo?", "", () => {});
         compare(confirm.choices.map(c => c.label), ["Yes", "No"]);
         keyClick(Qt.Key_Escape);
+    }
+
+    // With `noEnter`, only y says yes, and its button shows it: Enter does
+    // nothing, and the question stays.
+    function test_confirmNoEnter() {
+        let deleted = 0;
+        const ask = options => confirm.ask("Delete?", "DELETE a", () => deleted++, null, null,
+            Object.assign({ yes: "Delete", cancel: true }, options));
+        ask({ noEnter: true });
+        tryCompare(confirm, "opened", true);
+        compare(findChild(confirm.contentItem, "choice-yes").keys, "y");
+        keyClick(Qt.Key_Return);
+        keyClick(Qt.Key_Enter);
+        verify(confirm.opened);
+        compare(deleted, 0);
+        keyClick(Qt.Key_Escape);
+        verify(!confirm.opened);
+        compare(deleted, 0);
+        ask({ noEnter: true });
+        tryCompare(confirm, "opened", true);
+        keyClick(Qt.Key_Y);
+        compare(deleted, 1);
+        // Not the next question's.
+        ask({});
+        tryCompare(confirm, "opened", true);
+        compare(findChild(confirm.contentItem, "choice-yes").keys, "↵");
+        keyClick(Qt.Key_Return);
+        compare(deleted, 2);
     }
 
     // Yes is the button Enter answers, whatever is pressed: h, l, Tab and

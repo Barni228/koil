@@ -150,6 +150,7 @@ fn copies() {
         action: Action::Copy(unpacked_to.to_path_buf(), out.join("main.rs")),
         done: 0,
         total: 1,
+        partly: false,
         source: io::Error::other("why"),
     };
     let why = listing::describe_apply(&koil, &error);

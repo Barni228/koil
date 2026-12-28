@@ -12,6 +12,7 @@ until you apply, and your edits stay while you go through other dirs.
 | `Cmd+S` `:w`   | Update: read your edits and show the listing again (doesn't change anything)    |
 | `Space Space`  | Apply (deletes go to the trash). In a file, save                                |
 | `u`            | Undo                                                                            |
+| `Space d`      | Permanently delete the entry, after asking (`dd` and apply use the trash)       |
 | `Enter`        | Open the dir or file on the line                                                |
 | `-`            | The dir above (`3-`: three up). In a file, back to the listing                  |
 | `[` `]`        | Back and forward through the dirs you stopped in (`Cmd+[` `Cmd+]` on macOS too) |
@@ -127,6 +128,12 @@ until you apply, and your edits stay while you go through other dirs.
   `d` or `y` takes them in one register (`p` in another dir then moves or
   copies them there), `!git add` runs on all of them, `A.bak<Esc>` types
   after each, and `:s` changes only them. `Esc` unmarks them.
+- **Deleting permanently** (`Space d`, or `:rm`): deletes the entry on the
+  line (or the marked or selected ones), not to the trash, once you
+  answer `y` (not `Enter`). It's done at once, your other changes stay
+  pending, and nothing can undo it. `Esc` stops it, which keeps what isn't
+  deleted yet. What a pending change still has to copy or move out of there
+  has to be applied first.
 - **The scratchpad** (`_`, or `koil -s`) is a text that's never saved, kept
   until Koil quits. `_` opens it from a file too, and `_` again goes back
   to the file, unsaved changes and all, or to a listing with its errors.

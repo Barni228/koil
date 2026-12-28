@@ -45,7 +45,7 @@ function sections(help) {
                 ...(web ? [] : [["`Esc`", "While Koil applies, undoes or copies, which the status line says how "
                     + "far it is with: stop. A file or folder being copied isn't left half copied, what was done "
                     + "stays, and the list comes back with the rest, where `y` goes on and `u` undoes what was "
-                    + "done. Only a folder deleted for good (where there's no trash) stops halfway, which keeps "
+                    + "done. Only a folder being permanently deleted (see `:h rm`) stops halfway, which keeps "
                     + "what's left of it."]]),
                 ["󰄲", "In that list, pick what to apply now (the rest stays, to apply later), or to discard: "
                     + "see `:h pick`."],
@@ -60,6 +60,7 @@ function sections(help) {
                     + "is created first, after asking, and so is a copy, so what you change in it isn't "
                     + "in the file it copies. Opening a file that applying copies (or `Space o`, or a "
                     + "shell command) makes the copies first, so they don't get your changes."],
+                ["`Space d`  `:rm`", "Permanently delete the entry on the line, not to the trash (see `:h rm`)."],
                 ["`Space r`  `:reveal`", "Show the entry on the line in " + fileManager + " (from the path field, the "
                     + "open dir; in a file, the file; in the scratchpad, the entry pasted on the line, or "
                     + "the path under the cursor)."],
@@ -376,7 +377,7 @@ function sections(help) {
                     + "are any list's: see `:h pick`."],
                 ["`:apply`  `:open` …", "Each key starting with `Space`, and `K`, is a command too, for a "
                     + "shortcut or `koil -c` to say what it does: `:apply`, `:confirm apply`, `:undolist`, "
-                    + "`:reveal`, `:open`, `:openwith`, `:preview`, " + ((isMac || isWindows) && !web ? "`:quicklook`, " : "")
+                    + "`:rm`, `:reveal`, `:open`, `:openwith`, `:preview`, " + ((isMac || isWindows) && !web ? "`:quicklook`, " : "")
                     + "`:z`, `:shortcuts`, `:settings` and `:info` (see `:h space`)."],
                 ["`:norm keys`", "Press keys, as a macro does, like `:norm gss` (keys such as `<CR>` and `<Esc>` "
                     + "written as in a shortcut: see `:h keynames`). With a range, on each line, from its start (`:%norm A;`). "
@@ -770,6 +771,7 @@ function sections(help) {
                     + "its lines."],
                 ["`d`  `y`", "Delete or yank them, all in one register (`\"ay` too). `p` then puts them "
                     + "together: in the listing, mark entries in a dir, `d`, and `p` in another to move them."],
+                ["`Space d`", "In the listing: permanently delete their entries, after asking (see `:h rm`)."],
                 ["`!`", "In the listing: run a command on their entries (`!git add`). In a file: put them "
                     + "through it, its output where the first one was."],
                 ["`I`  `A`", "Type at the start or end of each one, like `A.bak<Esc>`."],
@@ -864,7 +866,7 @@ function sections(help) {
             tags: ["space", "<space>", "leader", "undolist", "undol", ":settings", ":sett"],
             intro: "Koil's own, in the listing and the path field. In a file, `Space Space` saves, `Space r`, "
                 + "`Space o` and `Space O` take the file, and `Space f`, `Space F`, `Space j`, `Space q` and `Space ,` work everywhere, "
-                + "`Space q` in visual mode too. Each is "
+                + "`Space q` in visual mode too, as `Space d` does in the listing. Each is "
                 + "a command too, which does the same wherever the keys do something (`:apply` in a file "
                 + "saves), so a shortcut or `koil -c` can say what it does: `koil ~/src -c undolist`.",
             rows: [
@@ -873,6 +875,7 @@ function sections(help) {
                 ["`Space a`  `:conf apply`", "Apply, always listing the changes first (`:confirm apply`)."],
                 ["`Space u`  `:undolist`", "Undo applies, or single changes of them, picked from all of them, "
                     + "newest first."],
+                ["`Space d`  `:rm`", "Permanently delete the entry on the line, after asking (see `:h rm`)."],
                 ["`Space r`  `:reveal`", "Show the entry on the line (in a file, the file) in " + fileManager + "."],
                 ["`Space o`  `:open`", "Open the entry on the line (in a file, the file) in its default app."],
                 ["`Space O`  `:openwith`", "Open it with an app picked from those that can, or with "
@@ -1062,9 +1065,30 @@ function sections(help) {
             ]
         },
         {
+            title: "Deleting permanently",
+            tags: ["rm", ":rm", "for good", "forever", "permanently"],
+            intro: "Deletes you apply go to the trash, from which undoing the apply brings them back. "
+                + "`Space d` deletes permanently, which frees their space at once, but nothing can undo it.",
+            rows: [
+                ["`Space d`  `:rm`", "In the listing: delete the entry on the line, after asking, which only `y` "
+                    + "answers, not `Enter`. With a count (`3 Space d`), a selection or marked lines (see `:h m`), "
+                    + "those; and `:rm` takes a range (`:2,5rm`)."],
+                ["At once", "It isn't a change to apply: it's done when you say so, and your other changes stay "
+                    + "pending. On a line you renamed, it deletes the file as it is on disk, which the question names. "
+                    + "What isn't on disk yet, `dd` takes out of the listing."],
+                ["Not yet", "If a change that isn't applied yet copies the entry, or moves something out of it, apply "
+                    + "that first (`Space Space`), or it would be gone. Your home folder and whole disks it never "
+                    + "deletes."],
+                // In a browser it runs on the page's own thread, so nothing shows meanwhile.
+                ...(web ? [] : [["`Esc`", "Stop it while it runs, which the status line says how far it is with. "
+                    + "What's deleted by then is gone."]]),
+                ["No trash", "Where there's none, as on a share (see `:h shares`), applying a delete asks to delete "
+                    + "permanently too."]
+            ]
+        },
+        {
             title: "Shares",
-            tags: ["share", "shares", "smb", "smb://", "network", "remote", "server", "nas", "no trash",
-                "for good"],
+            tags: ["share", "shares", "smb", "smb://", "network", "remote", "server", "nas", "no trash"],
             intro: "A folder on another computer, on a share your system mounted (a NAS's, say), is listed "
                 + "and changed as any other. What takes long there (reading it, applying) shows in the "
                 + "status line, and while it's read, `Esc` stops waiting.",
@@ -1077,7 +1101,7 @@ function sections(help) {
                 ["Deleting", "A share has no trash" + (isWindows ? ". Nor has a drive that isn't a disk in this "
                     + "computer, or whose Recycle Bin is turned off, and the bin takes nothing larger than it may "
                     + "hold, nor most paths of 260 characters or more. Koil" : ": Koil") + " asks before it deletes "
-                    + "for good, and an apply that did can't bring that back. Undoing a create there asks too."],
+                    + "permanently, and an apply that did can't bring that back. Undoing a create there asks too."],
                 ["Changes", (isMac || isWindows ? "What changes on the server shows by itself, as it does elsewhere."
                     : "What changes on the server doesn't show by itself.") + " `:e` reads the dir again."]
             ]
@@ -1196,7 +1220,7 @@ function sections(help) {
                     + "field, the open dir): a file as it is, a dir as a `.zip` of it (File > Export…). "
                     + "`:export path` downloads that path, from the open dir: `:export .` is all of it."],
                 ["Drop", "Files and folders dropped on the window are imported into the open dir, as `Space i`."],
-                ["`:emptytrash`", "Delete what's in the trash for good (File > Empty Trash…), which a delete, and "
+                ["`:emptytrash`", "Permanently delete what's in the trash (File > Empty Trash…), which a delete, and "
                     + "undoing a create, put there. Only this frees the space they take; undoing what put "
                     + "them there can't bring them back after."]
             ],

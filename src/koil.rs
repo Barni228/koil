@@ -555,6 +555,20 @@ pub mod qobject {
         #[qinvokable]
         fn create(self: Pin<&mut Koil>, paths: &QString) -> QString;
 
+        /// What deleting `paths` (a list) for good now takes (see
+        /// `listing::delete_steps`), to ask first: `{ steps, message }`,
+        /// where `message` says why it can't be done, and then `steps` is
+        /// empty.
+        #[qinvokable]
+        fn delete_steps(self: Pin<&mut Koil>, paths: &QString) -> QString;
+
+        /// Deletes `paths` (a list) for good now, also where there's a
+        /// trash, keeping the changes to anything else (see
+        /// `listing::delete_now`), on the work's thread. The listing shows
+        /// it once it syncs. Returns `{ ok, message }`.
+        #[qinvokable]
+        fn delete_now(self: Pin<&mut Koil>, paths: &QString) -> QString;
+
         /// The copies applying would make of the file at `path`, or of a
         /// dir it's in, which would get what changes in it, or with an
         /// empty `path`, every copy (see `listing::copies_of`): `{ copies:
@@ -2261,6 +2275,32 @@ impl qobject::Koil {
         rust.history.merge(&mut rust.koil);
         web::disk_changed();
         outcome(created)
+    }
+
+    fn delete_steps(self: Pin<&mut Self>, paths: &QString) -> QString {
+        let (paths, slow): (Vec<PathBuf>, _) = (from_json(paths), self.reads_remote(&[]));
+        let steps = self.ask_koil(slow, move |koil, _| listing::delete_steps(koil, &paths));
+        listed("steps", steps.unwrap_or_else(|| Err(STOPPED.to_string())))
+    }
+
+    fn delete_now(mut self: Pin<&mut Self>, paths: &QString) -> QString {
+        if let Some(busy) = self.busy() {
+            return outcome(Err(busy));
+        }
+        let paths: Vec<PathBuf> = from_json(paths);
+        let deleting = paths.clone();
+        let deleted = self
+            .as_mut()
+            .changing("Deleting", move |koil| listing::delete_now(koil, &deleting));
+        let deleted = deleted.unwrap_or_else(|| Err("The delete failed".to_string()));
+        let mut rust = self.rust_mut();
+        let rust = &mut *rust;
+        for path in &paths {
+            rust.sizes.changed(path);
+        }
+        rust.history.merge(&mut rust.koil);
+        web::disk_changed();
+        outcome(deleted)
     }
 
     fn copies_of(

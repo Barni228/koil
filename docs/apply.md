@@ -223,14 +223,14 @@
   if a picked delete has no trash (`Action::deletes_for_good`, on the
   work's thread, as it asks the disk, see Waiting), and gives those
   lines (`forGood`, as the list had them); `applyPicked` then asks
-  (`askForGood`: "Delete for Good", whose Cancel asks the list again as
+  (`askForGood`: "Delete Permanently", whose Cancel asks the list again as
   it was, as confirmMore's does), and applies with `forGood`, which
   gives koil-core their paths (`apply_only`'s `for_good`): consent only
   lets it, so one that has a trash since still goes there. That's also
   the never-ask path's question (Ask before applying: never), and
   quitting's. Each is then an `Undo::Lost` in the history, a RESTORE
-  that can never run (`Blocked::DeletedForGood`: "`a` was deleted for
-  good, as it couldn't go to the trash"), so the apply's other steps can
+  that can never run (`Blocked::DeletedForGood`: "`a` was permanently
+  deleted"), so the apply's other steps can
   still be undone, and the history says what was done. Undoing a create
   there trashes it, which would delete it for good too: `Koil.undo` and
   `Koil.unapply` ask the same way (`undo_for_good`; `undoPicked`'s and
@@ -238,6 +238,34 @@
   blocked, so the list doesn't show it so. The list to apply doesn't say
   which have no trash before: asking the disk for each line, for every
   list, would be slow on a share, and the question after says.
+- **Deleting now** (`Space d`, `:rm`; `deleteForGood` in main.qml, koil-core's
+  `Koil::delete_now`; read its CLAUDE.md, Deleting now): deletes for good
+  also where there's a trash, for what's too big to keep there, say, where
+  `dd` and applying leaves the disk as full until the trash is emptied. A
+  key of its own, not one in the list to apply, whose `d` and `D` are
+  Discard. It acts on the lines `Vim.linesForKey` gives: those selected
+  (`visualCommandKeys`), else the marked ones, else a count's from the
+  cursor's; and `:rm` on its range's, which `commandKey` hands on with
+  `keyCommand`. The marked ones stay marked, as Cancel leaves them there.
+  `Koil.pathsOnLines` finds where they are on disk, as for `!`: a line that
+  renames an entry is where it is now, and one that's new or a copy is an
+  error. The listing is updated then (as before Enter on a new file), as
+  what's refused goes by Koil's changes: one that copies it, or moves
+  something out of it, has to be applied first (`listing::delete_steps`,
+  which gives the lines to ask about too), or what the user moved out of a
+  folder would go with it. It always asks, whatever the setting (Ask before
+  applying: never), as `Space d` is near `dd` and Space Space, and with
+  `noEnter` (see Questions), so an Enter out of habit does nothing. Then
+  it's done at once (`Koil.deleteNow`, through `changing`, so it says how
+  far it is, and Esc stops it: see Stopping an apply), not as a change to
+  apply, and the listing syncs, as after another program's delete (see
+  Changes on disk): only the lines gone leave it, and the user's edits and
+  vim's undo of them stay, where showing it again, as after an apply,
+  would drop that. The sync asks nothing about a line that renamed it. It's
+  in the undo history as an apply of its own, `Undo::Lost`, so `u` with
+  nothing left to undo says it can't be undone, and Space u lists it, to be
+  deleted from there. Not from the path field, where it would be the open
+  dir, nor in a file or the scratchpad.
 - **Stopping an apply** (koil-core's `Progress`, `Koil::with_progress`; read
   its CLAUDE.md), also an undo and a create: `changing` gives koil-core one,
   which says how far it is and stops it, both from Qt's thread. While

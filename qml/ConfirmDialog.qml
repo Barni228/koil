@@ -197,6 +197,8 @@ ModalBox {
     // Enter took the picked ones, none of them. Until then the rows look
     // like a menu's, and the ones Enter takes are marked (see ListRow).
     readonly property bool showsBoxes: !takesCurrent || picks.pickedCount > 0
+    // Whether Enter answers nothing, only y (or a click) Yes (see ask).
+    property bool noEnter: false
     // What Yes and No are named, if not that (see ask).
     property string yesLabel
     property string noLabel
@@ -296,7 +298,9 @@ ModalBox {
     // answer's action does, with the picked lines; `current`, to have Yes
     // (its button, y and Enter) take the current line, or the lines v
     // selected, while none is picked, as Y does, so Enter on a line does
-    // it (pasting a register); `single`, with that, where only one line can
+    // it (pasting a register); `noEnter`, to have Enter answer nothing, for
+    // what can't be undone, which an Enter out of habit mustn't do: only y
+    // answers Yes, which shows it; `single`, with `current`, where only one line can
     // be taken (z='s fixes), so none can be picked; and `cut`, to show each line to pick from
     // on one line, cut off where the box ends, not wrapped; `search`, to
     // start with the list's search typed, unless it's asked again, as a
@@ -318,6 +322,7 @@ ModalBox {
         undoAction = options.undo || null;
         cancelOnly = !!options.cancel;
         takesCurrent = !!options.current;
+        noEnter = !!options.noEnter;
         cutLines = !!options.cut;
         yesLabel = options.yes || "";
         noLabel = options.no || "";
@@ -626,14 +631,15 @@ ModalBox {
 
     // A button of the question (`{ label, keys, answer }`): never with the
     // keys, which stay with the question. Yes is in the accent's color, as
-    // Enter answers it.
+    // Enter answers it (but see `noEnter`).
     component Choice: TextButton {
         required property var modelData
-        // Yes shows Enter's key, which answers it in every question, but
-        // in a list to pick several from (not a menu, which takes the
-        // current row: `takesCurrent`), where it shows y, as y does with
-        // the picked lines what Y does with the cursor's (d and D too).
-        readonly property bool showsEnter: modelData.answer === "yes"
+        // Yes shows Enter's key, which answers it in every question (but
+        // see `noEnter`), but in a list to pick several from (not a menu,
+        // which takes the current row: `takesCurrent`), where it shows y,
+        // as y does with the picked lines what Y does with the cursor's (d
+        // and D too).
+        readonly property bool showsEnter: modelData.answer === "yes" && !dialog.noEnter
             && (!dialog.picks.items.length || dialog.takesCurrent)
 
         objectName: "choice-" + modelData.answer
@@ -932,8 +938,10 @@ ModalBox {
                 list.scrollBy(-list.height);
             else if (event.key === Qt.Key_G || event.key === Qt.Key_Home || event.key === Qt.Key_End)
                 list.scrollTo(shift && event.key === Qt.Key_G || event.key === Qt.Key_End ? list.maxY : 0);
-            else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter)
-                dialog.answer("yes");
+            else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
+                if (!dialog.noEnter)
+                    dialog.answer("yes");
+            }
             else if (dialog.extra && event.key === dialog.extra.key && pick && shift)
                 dialog.answerHighlighted("extra");
             else if (event.key === Qt.Key_Y && pick && shift)

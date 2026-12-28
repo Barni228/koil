@@ -382,7 +382,7 @@ ApplicationWindow {
     // Koil's own keys (see Vim.commandKeys), which the shortcuts' list
     // shows under the user's, to run but not to change, as { keys, name,
     // normal, visual, where }: the modes they're in, as a shortcut's (all
-    // normal mode's, and Space q visual mode's too), and where they work,
+    // normal mode's, and Space q and Space d visual mode's too), and where they work,
     // if not everywhere. No shortcut can have them, start with them, or be
     // their start (in the same mode), so gs, which stands for the sort keys
     // after it, keeps them all.
@@ -394,6 +394,8 @@ ApplicationWindow {
             own("  ", qsTr("Apply the changes (in a file, save)")),
             own(" a", qsTr("Apply, listing the changes first"), listing),
             own(" u", qsTr("List the applies to undo"), listing),
+            Object.assign(own(" d", qsTr("Permanently delete the entry, not to the trash, after asking"), listing),
+                { visual: true }),
             own(" r", (macApp ? qsTr("Show the entry in Finder") : Qt.platform.os === "windows"
                 ? qsTr("Show the entry in Explorer") : qsTr("Show the entry in the file manager"))
                 + qsTr(" (in a file, the file)")),
@@ -2233,8 +2235,8 @@ ApplicationWindow {
 
     // Koil's keys in the listing and the path field, and the few in a file
     // (see Vim.commandKeys), with the argument of the Ex command that ran
-    // it, if any (:openwith's app).
-    function runKeyCommand(name, count, arg) {
+    // it, if any (:openwith's app), and its range (:rm's).
+    function runKeyCommand(name, count, arg, range) {
         if (name.startsWith("sort")) {
             sortBy(name.split(":")[1], name.startsWith("sortReverse"));
             return;
@@ -2245,6 +2247,7 @@ ApplicationWindow {
             save: () => save(false),
             applyAsking: () => applyChanges(false, true),
             undoApply: () => undoApply(),
+            deleteForGood: () => deleteForGood(count, range),
             reveal: () => reveal(),
             openInApp: () => openInApp(),
             openWith: () => openWith(arg),
@@ -2586,7 +2589,7 @@ ApplicationWindow {
         }
         const one = trash.count === 1;
         confirmDialog.ask("Empty the trash?",
-            (one ? "Its item (" : "Its " + trash.count + " items (") + trash.size + ") will be deleted for good: "
+            (one ? "Its item (" : "Its " + trash.count + " items (") + trash.size + ") will be permanently deleted: "
                 + "undoing what put " + (one ? "it" : "them") + " there can't bring " + (one ? "it" : "them")
                 + " back.", () => {
             const why = doc.emptyTrash();
@@ -4127,15 +4130,51 @@ ApplicationWindow {
     function askForGood(lines, then, back) {
         let done = false;
         const one = lines.length === 1;
-        confirmDialog.ask((one ? "This can't go to the trash. Delete it"
-            : "These " + lines.length + " can't go to the trash. Delete them") + " for good?",
+        confirmDialog.ask(one ? "This can't go to the trash. Permanently delete it?"
+            : "These " + lines.length + " can't go to the trash. Permanently delete them?",
             lines.join("\n"), () => {
                 done = true;
                 then();
             }, null, () => {
                 if (!done && back)
                     back();
-            }, { keywords: changeKeywords, yes: "Delete for Good", cancel: true });
+            }, { keywords: changeKeywords, yes: "Delete Permanently", cancel: true });
+    }
+
+    // Space d: deletes the entries on the cursor's line (and the `count` - 1
+    // after it), or the marked or selected ones (see Vim.linesForKey), or
+    // with :rm those of its `range`, for good, not to the trash, once the
+    // user says so: always, whatever the confirmChanges setting, as nothing
+    // brings them back, and with y alone, not Enter. It's done then and
+    // there, where they are on disk (a line that renames one too), and the
+    // other changes stay pending. The listing then shows it as it does
+    // what another program deleted (see syncListing), so what the user
+    // edited, and its undo, stay.
+    function deleteForGood(count, range) {
+        const lines = range ? range.lines : vim.linesForKey(count);
+        const found = JSON.parse(koil.pathsOnLines(editorView.textArea.latest.text, hiddenJson(editorView.hidden),
+            JSON.stringify(lines ? lineSpans(lines) : [[range.first - 1, range.last - 1]])));
+        if (found.message) {
+            vim.showError(found.message);
+            return;
+        }
+        // Koil must have the changes, which one of them may still have to
+        // copy or move something from (see Koil.deleteSteps).
+        if (!updateListing())
+            return;
+        const paths = JSON.stringify(found.paths), r = JSON.parse(koil.deleteSteps(paths));
+        if (r.message) {
+            vim.showError(r.message);
+            return;
+        }
+        const n = r.steps.length;
+        confirmDialog.ask("Permanently delete " + (n === 1 ? "it" : "these " + n) + "? This can't be undone.",
+            r.steps.join("\n"), () => {
+                usedHere();
+                report(JSON.parse(koil.deleteNow(paths)));
+                diskChanged = true;
+                Qt.callLater(syncListing);
+            }, null, null, { keywords: changeKeywords, yes: "Delete Permanently", cancel: true, noEnter: true });
     }
 
     // Shows what an apply, undo or discard did, `{ ok, message, spans }`,
@@ -5480,7 +5519,9 @@ ApplicationWindow {
             "!": "shell"
         }, root.sortKeys, root.activeView === pathView ? {
             "<S-CR>": "update"
-        } : {}, root.activeView === pathView && root.findIn ? {
+        } : {
+            " d": "deleteForGood"
+        }, root.activeView === pathView && root.findIn ? {
             "<Esc>": "cancelFind"
         } : {}, root.web ? {
             " i": "importFiles",
@@ -5527,9 +5568,11 @@ ApplicationWindow {
             " P": "quickLook"
         } : {})
         // With a selection too, so the list can run a shortcut on it.
-        visualCommandKeys: ({
+        visualCommandKeys: Object.assign({
             " q": "shortcuts"
-        })
+        }, root.listing && root.activeView === editorView ? {
+            " d": "deleteForGood"
+        } : {})
         // So Space u in a file says it does nothing there.
         ownKeys: root.ownShortcuts.map(s => s.keys)
         savedSettings: savedOptions
@@ -5548,7 +5591,7 @@ ApplicationWindow {
             root.quitsAfter = false;
             root.quitCommand(force, confirm, all);
         }
-        onKeyCommand: (name, count, arg) => root.runKeyCommand(name, count, arg)
+        onKeyCommand: (name, count, arg, range) => root.runKeyCommand(name, count, arg, range)
         onLinkRequested: (at, text, external) => root.openLink(at, text, external)
         onSpellingRequested: (keys, count) => root.spell(keys, count)
         // Words, or one regular expression, which can have spaces.

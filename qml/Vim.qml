@@ -226,7 +226,8 @@ QtObject {
     // Space and "<CR>" Enter. Only at the start of a command, so "d-" still
     // deletes up a line. Typing one emits keyCommand.
     property var commandKeys: ({})
-    // Like commandKeys, in visual mode (Space q, the shortcuts' list).
+    // Like commandKeys, in visual mode (Space q, the shortcuts' list, and
+    // Space d, which takes the selected lines: see linesForKey).
     property var visualCommandKeys: ({})
     // All of Koil's own keys, wherever they're commandKeys, written as
     // those are (" u", "K", "gs"): typed where they aren't, they say they
@@ -418,8 +419,9 @@ QtObject {
     signal registersRequested(string names)
     // One of commandKeys was typed, with its count (0 if none), or run as
     // an Ex command, with its argument, if it takes one (see commandKey;
-    // else "").
-    signal keyCommand(string name, int count, string arg)
+    // else ""), and its range ({ first, last, lines }, see exRange), if it
+    // was given one (else null).
+    signal keyCommand(string name, int count, string arg, var range)
     // :!command, with the lines of the range before it ({ first, last },
     // from 1), or null: Koil runs it in the shell, while vim waits (see
     // waiting). The lines go through it, and its output replaces them (see
@@ -2576,7 +2578,7 @@ QtObject {
         chainedRuns = cmd.shortcut || cmd.action === "@" || cmd.action === "Q" ? chainedRuns + 1 : 0;
         colKept = false;
         if (cmd.command) {
-            outside(() => keyCommand(cmd.command, cmd.count, ""));
+            outside(() => keyCommand(cmd.command, cmd.count, "", null));
             return;
         }
         if (cmd.shortcut) {
@@ -5567,6 +5569,21 @@ QtObject {
             ls = le + 1;
         }
         return starts;
+    }
+
+    // The lines a key of Koil's that acts on entries (Space d) is for, from
+    // 1, in order: those selected, which leaves visual mode (gv selects
+    // them again), else the marked ones, which stay marked, as it may ask
+    // first, else `count` from the cursor's on.
+    function linesForKey(count) {
+        const t = bufferText();
+        const starts = isVisual ? selectedLines(t) : marked.length ? validStarts(t, marked)
+            : lineStarts(t, cursor, Math.max(count, 1));
+        if (isVisual) {
+            lastVisual = visualState();
+            leaveVisual();
+        }
+        return starts.map(ls => Txt.lineOf(t, ls));
     }
 
     // `starts` (sorted) as the starts of the lines of t they're on, once
@@ -8824,7 +8841,10 @@ QtObject {
             { names: /^imp(?:o|or|ort)?!?$/, full: ["import"], keys: " i",
                 run: (arg, name) => commandKey(name.endsWith("!") ? " I" : " i", name) },
             { names: /^exp(?:o|or|ort)?$/, full: ["export"], keys: " e", takesArg: true,
-                run: (arg, name) => commandKey(" e", name, arg) }
+                run: (arg, name) => commandKey(" e", name, arg) },
+            // :rm is Space d, on the range's entries if it has one.
+            { names: /^rm$/, full: ["rm"], keys: " d", takesRange: true,
+                run: (arg, name, confirm, r) => commandKey(" d", name, "", r) }
         ];
     }
 
@@ -8833,11 +8853,12 @@ QtObject {
     // run where vim is, as if they were typed with no count, so it does the
     // same as they do there (:apply in a file saves), and fails where they
     // aren't keys (:undolist in a file). `arg` is the command's argument,
-    // for one that takes one (:openwith's app).
-    function commandKey(keys, name, arg) {
+    // for one that takes one (:openwith's app), and `range` its range (:rm's,
+    // see exRange), if it has one.
+    function commandKey(keys, name, arg, range) {
         const command = commandKeys[keys];
         if (command)
-            outside(() => keyCommand(command, 0, arg || ""));
+            outside(() => keyCommand(command, 0, arg || "", range && range.first !== undefined ? range : null));
         else
             showError(Txt.key(":" + name) + " does nothing here");
     }

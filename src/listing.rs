@@ -2494,6 +2494,79 @@ pub fn describe_create(koil: &Koil, error: &KoilError) -> String {
     describe_apply(koil, error) + &keys
 }
 
+/// What deleting `paths` for good now takes (`Koil::delete_steps`), like
+/// `actions`' lines, to ask first. Fails if it can't be done (see
+/// [`describe_delete`]): a change not applied yet has to copy or move
+/// something from there, or it's the home folder, or a disk.
+pub fn delete_steps(koil: &Koil, paths: &[PathBuf]) -> Result<Vec<String>, String> {
+    let steps = (koil.delete_steps(paths)).map_err(|e| describe_delete(koil, &e))?;
+    Ok(action_lines(koil, &steps))
+}
+
+/// Deletes `paths` for good now (`Koil::delete_now`), and returns what the
+/// status line says, like "`notes` permanently deleted" or "3 permanently
+/// deleted", or why it can't be done.
+pub fn delete_now(koil: &mut Koil, paths: &[PathBuf]) -> Result<String, String> {
+    // While it's there, which says whether it's a dir.
+    let steps = koil.delete_steps(paths);
+    let what = match steps.as_deref() {
+        Ok([Action::DeleteDir(path)]) => format!("`{}/`", relative(koil, path)),
+        Ok([Action::DeleteFile(path)]) => format!("`{}`", relative(koil, path)),
+        Ok(steps) => crate::info::grouped(steps.len() as u64),
+        Err(_) => String::new(),
+    };
+    match koil.delete_now(paths) {
+        Ok(_) => Ok(format!("{what} permanently deleted")),
+        Err(error) => Err(describe_delete(koil, &error)),
+    }
+}
+
+/// Why `Koil::delete_steps` or `Koil::delete_now` failed, as
+/// [`describe_apply`] says it: with the keys that apply the change it
+/// waits for, and what's gone by then.
+pub fn describe_delete(koil: &Koil, error: &KoilError) -> String {
+    let deleted = |done: usize, total: usize, partly: Option<String>| {
+        let partly = partly.map(|dir| format!("a part of {dir}"));
+        match (done, partly) {
+            (0, None) => "nothing was deleted".to_string(),
+            (0, Some(partly)) => format!("but {partly} was permanently deleted"),
+            (done, None) => format!("{done} of {total} were permanently deleted"),
+            (done, Some(partly)) => {
+                format!("{done} of {total} were permanently deleted, and {partly}")
+            }
+        }
+    };
+    match error {
+        KoilError::TakenFrom(_) => {
+            describe_apply(koil, error) + &format!(" ({})", key("Space Space"))
+        }
+        KoilError::ApplyStopped {
+            done,
+            total,
+            partly,
+        } => {
+            let partly = partly.as_ref();
+            let dir = partly.map(|dir| format!("`{}/`", relative(koil, dir)));
+            format!("Stopped, {}", deleted(done.len(), *total, dir))
+        }
+        KoilError::ApplyFailed {
+            action,
+            done,
+            total,
+            partly,
+            ..
+        } => {
+            let failed = format!(
+                "Failed to {}, {}",
+                action.message(|path| relative(koil, path)),
+                deleted(*done, *total, partly.then(|| "it".to_string()))
+            );
+            with_causes(failed, error)
+        }
+        _ => describe_apply(koil, error),
+    }
+}
+
 /// `keys` as a message for the status line names them, marked, so it shows
 /// them in a color of their own: what text.js's `key` gives, which says
 /// more. Only for what's shown there, which takes the marks out.

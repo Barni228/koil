@@ -2942,6 +2942,97 @@ fn test_create_now_several() {
     assert!(action_texts(&koil).is_empty());
 }
 
+/// What Space d deletes for good, and says: at once, whatever else is
+/// pending, but not what a change still has to copy. What's gone leaves the
+/// listing at the next sync, without a question, also a line that renamed
+/// it.
+#[test]
+fn test_delete_now() {
+    let (_temp, mut koil) = koil();
+    let rendered = render(&koil);
+    let (text, hidden) = edited(&rendered, |line, name| match name {
+        "notes" => Some(format!("{line}\n{}", line.replace("notes", "copy"))),
+        "file.rs" => Some(line.replace("file.rs", "main.rs")),
+        _ => Some(line.to_string()),
+    });
+    let settings = koil.settings().clone();
+    let updated = update(&mut koil, &rendered.path, &text, &hidden, &settings, None);
+    assert!(updated.ok, "{updated:?}");
+    let root = koil.current_dir().to_path_buf();
+    let paths = |names: &[&str]| -> Vec<PathBuf> { names.iter().map(|n| root.join(n)).collect() };
+    let refused = Err(format!(
+        "`copy notes -> copy` has to be applied first ({})",
+        key("Space Space")
+    ));
+    assert_eq!(delete_steps(&koil, &paths(&["dir", "notes"])), refused);
+    let both = paths(&["dir", "file.rs"]);
+    assert_eq!(
+        delete_steps(&koil, &both),
+        Ok(vec![
+            "DELETE dir/".to_string(),
+            "DELETE file.rs".to_string()
+        ])
+    );
+    assert_eq!(
+        delete_now(&mut koil, &both),
+        Ok("2 permanently deleted".to_string())
+    );
+    assert!(!both[0].exists() && !both[1].exists());
+    assert_eq!(action_texts(&koil), ["COPY   notes -> copy".to_string()]);
+    let (synced, text, _) = synced_text(&mut koil, &text, &hidden);
+    assert!(synced.questions.is_empty(), "{:?}", synced.questions);
+    assert_eq!(names(&text), ["notes", "copy"]);
+
+    koil.apply().unwrap();
+    fs::create_dir(root.join("new")).unwrap();
+    assert_eq!(
+        delete_now(&mut koil, &paths(&["new"])),
+        Ok("`new/` permanently deleted".to_string())
+    );
+    let gone = delete_now(&mut koil, &paths(&["new"])).unwrap_err();
+    assert!(
+        gone.starts_with("Failed to delete new, nothing was deleted: "),
+        "{gone}"
+    );
+}
+
+/// What's gone once deleting for good is stopped, or fails.
+#[test]
+fn test_describe_delete() {
+    let (_temp, koil) = koil();
+    let dir = koil.current_dir().join("dir");
+    let done = |n: usize| vec![Action::DeleteFile(dir.join("x")); n];
+    let stopped = |n: usize, partly: Option<&PathBuf>| {
+        let error = KoilError::ApplyStopped {
+            done: done(n),
+            total: 3,
+            partly: partly.cloned(),
+        };
+        describe_delete(&koil, &error)
+    };
+    assert_eq!(stopped(0, None), "Stopped, nothing was deleted");
+    assert_eq!(stopped(2, None), "Stopped, 2 of 3 were permanently deleted");
+    assert_eq!(
+        stopped(0, Some(&dir)),
+        "Stopped, but a part of `dir/` was permanently deleted"
+    );
+    assert_eq!(
+        stopped(1, Some(&dir)),
+        "Stopped, 1 of 3 were permanently deleted, and a part of `dir/`"
+    );
+    let error = KoilError::ApplyFailed {
+        action: Action::DeleteDir(dir.clone()),
+        done: 0,
+        total: 1,
+        partly: true,
+        source: std::io::Error::other("why"),
+    };
+    assert_eq!(
+        describe_delete(&koil, &error),
+        "Failed to delete dir/, but a part of it was permanently deleted: why"
+    );
+}
+
 // What a shell command could change: every copy, also of other files, as
 // the listing has them before an update reads it.
 #[test]
@@ -3121,6 +3212,7 @@ fn test_deleted_for_good() {
         action: Action::Copy(dir.join("notes"), dir.join("dir/new")),
         done: 0,
         total: 2,
+        partly: false,
         source: std::io::Error::other("the disk is full"),
     };
     assert_eq!(

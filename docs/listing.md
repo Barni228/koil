@@ -601,7 +601,8 @@
 - **Keys** (`commandKeys` in Vim.qml, only while a listing is shown, in the
   listing and the path field): `Space Space` applies (`Space a` too, but
   always asking first, whatever the setting: see Apply), `Space u` lists
-  the applies to undo (see Undo history), `Space r` shows the entry on
+  the applies to undo (see Undo history), `Space d` deletes the entry for
+  good (see Deleting now), `Space r` shows the entry on
   the cursor's line in Finder or Explorer, selected (`reveal`: where its
   ID is on disk, as Enter opens it; from the path field, the open dir; a
   new entry or a copy isn't on disk yet, so the status line says so, as
@@ -696,13 +697,14 @@
   (`entryPath`; in the scratchpad, what `<cfile>` stands for: the entry
   pasted on the cursor's line, or else the path under the cursor, as gf
   takes it, `linkTargetAt`, see Scratchpad). `Space q` lists the user's shortcuts
-  (see Shortcuts) everywhere, in visual mode too (`visualCommandKeys`), so
+  (see Shortcuts) everywhere, in visual mode too (`visualCommandKeys`, as
+  Space d is in the listing), so
   the list can run one on the selection, and `Space ,` opens Settings
   and `Space j` lists the recent folders (see Recent folders) everywhere
   (normal mode only). Each Space key is an Ex command
   too (in `exCommands`, `Vim.commandKey`), so a shortcut or `-c` can say
   what it does: `:apply` (`:ap`, Space Space), `:confirm apply` (Space a),
-  `:undolist` (`:undol`, Space u), `:reveal` (`:rev`), `:open` (`:o`),
+  `:undolist` (`:undol`, Space u), `:rm` (Space d), `:reveal` (`:rev`), `:open` (`:o`),
   `:z` (Space j, which takes words: see Recent folders),
   `:shortcuts` (`:sho`), `:settings` (`:sett`, as `:se` is `:set`; with
   arguments, `:set` for the saved settings: see Settings), `:preview`
@@ -713,8 +715,8 @@
   do where vim is (`:apply` in a file saves, and so does `:confirm apply`,
   as Space a isn't a key there), and where they aren't keys it's an error
   ("`:undolist` does nothing here"), which stops a macro or `-c`. They
-  take no argument (but `:openwith`'s app and `:z`'s words) and no range,
-  so not from visual mode, where `:` types one. A new Space key gets a command with it. Where Koil's keys aren't
+  take no argument (but `:openwith`'s app and `:z`'s words) and no range
+  (but `:rm`), so not from visual mode, where `:` types one. A new Space key gets a command with it. Where Koil's keys aren't
   keys (Space u in a file), or are only normal mode's (Space r in visual
   mode), typing them is an error that says so (see Unknown keys).
   They're only matched at the start of a normal-mode command (so `d-` and
