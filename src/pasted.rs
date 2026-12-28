@@ -1,12 +1,14 @@
-//! Entries yanked in a zip and pasted in a listing (see Zips in
-//! docs/files.md): unpacked in Koil's temp dir, and given IDs there, so
-//! koil copies them from there as it does any entry pasted from another
-//! dir. Without Qt.
+//! What's pasted in a listing that no listing showed, without Qt. Entries
+//! yanked in a zip (see Zips in docs/files.md): unpacked in Koil's temp
+//! dir, and given IDs there, so koil copies them from there as it does any
+//! entry pasted from another dir. And files copied in Finder or Explorer
+//! (see [`as_on_disk`]), which koil copies from where they are.
 
 use std::collections::{BTreeMap, HashMap};
+use std::ffi::OsString;
 use std::fs;
 use std::io;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
@@ -159,5 +161,75 @@ impl Unpacking {
             .map_err(|why| format!("Can't make a dir to unpack it in: {why}"))?;
         let path = archive::unpack_entry(zips, &zip, place, &dir, &self.stop)?;
         Ok((zip, stamp, path))
+    }
+}
+
+/// The files at `paths`, which another app copied to the clipboard, as koil
+/// has paths, so one it lists too is that entry (through no symlink but the
+/// file itself, and spelled as on disk), each with whether it's a dir. Not
+/// a whole disk, which has no name to paste.
+pub fn as_on_disk(koil: &Koil, paths: &[PathBuf]) -> Vec<(PathBuf, bool)> {
+    let mut dirs: HashMap<&Path, (PathBuf, Option<Names>)> = HashMap::new();
+    let mut found = Vec::new();
+    for path in paths {
+        let (Some(dir), Some(name)) = (path.parent(), path.file_name()) else {
+            continue;
+        };
+        let (dir, names) =
+            (dirs.entry(dir)).or_insert_with(|| (koil.read_location(dir, false).dir, None));
+        let mut path = dir.join(name);
+        // Qt gives an accent as one character with its letter, where the
+        // name can have it as one of its own.
+        if cfg!(target_os = "macos") && !name.is_ascii() {
+            let names = names.get_or_insert_with(|| Names::of(dir));
+            if let Some(name) = names.on_disk(&path) {
+                path = dir.join(name);
+            }
+        }
+        let is_dir = path.is_dir();
+        found.push((path, is_dir));
+    }
+    found
+}
+
+/// The names in a dir, by the number of the file each is of.
+#[derive(Default)]
+struct Names(HashMap<u64, Vec<OsString>>);
+
+impl Names {
+    #[cfg(unix)]
+    fn of(dir: &Path) -> Names {
+        use std::os::unix::fs::DirEntryExt;
+        let mut names = Names::default();
+        for item in fs::read_dir(dir).into_iter().flatten().flatten() {
+            names
+                .0
+                .entry(item.ino())
+                .or_default()
+                .push(item.file_name());
+        }
+        names
+    }
+
+    #[cfg(not(unix))]
+    fn of(_dir: &Path) -> Names {
+        Names::default()
+    }
+
+    /// The name of the file at `path`, as its dir has it: its own, if
+    /// there's one written so (a hard link has several).
+    #[cfg(unix)]
+    fn on_disk(&self, path: &Path) -> Option<&OsString> {
+        use std::os::unix::fs::MetadataExt;
+        let names = self.0.get(&path.symlink_metadata().ok()?.ino())?;
+        let own = names
+            .iter()
+            .find(|name| Some(name.as_os_str()) == path.file_name());
+        own.or(names.first())
+    }
+
+    #[cfg(not(unix))]
+    fn on_disk(&self, _path: &Path) -> Option<&OsString> {
+        None
     }
 }

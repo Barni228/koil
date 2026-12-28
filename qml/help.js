@@ -61,6 +61,11 @@ function sections(help) {
                     + "in the file it copies. Opening a file that applying copies (or `Space o`, or a "
                     + "shell command) makes the copies first, so they don't get your changes."],
                 ["`Space d`  `:rm`", "Permanently delete the entry on the line, not to the trash (see `:h rm`)."],
+                ...(web ? [] : [[isMac ? "`⌘V`  `\"+p`" : "`\"+p`", "Paste files copied in " + fileManager
+                    + ", as lines like those yanked in another dir: applying copies them here, and leaves them where "
+                    + "they are" + (isWindows ? ", also those you cut there" : "") + ". You can rename them first. "
+                    + (isMac ? "" : "(`Ctrl+V` does too while typing, and `Shift+Insert` always.) ")
+                    + "In a file, it pastes their names."]]),
                 ["`Space r`  `:reveal`", "Show the entry on the line in " + fileManager + " (from the path field, the "
                     + "open dir; in a file, the file; in the scratchpad, the entry pasted on the line, or "
                     + "the path under the cursor)."],
@@ -644,7 +649,8 @@ function sections(help) {
                 "mapping", "mappings"],
             rows: [
                 ["`\"+`  `\"*`", "The system clipboard, e.g. `\"+yy`. Plain `y` and `p` don't use it; "
-                    + (isMac ? "`⌘C` and `⌘V` do." : "`Ctrl+C` does, and `Ctrl+V` while typing or in the command line.")],
+                    + (isMac ? "`⌘C` and `⌘V` do." : "`Ctrl+C` does, and `Ctrl+V` while typing or in the command line.")
+                    + (web ? "" : " Files copied in " + fileManager + " paste in the listing (see `:h \"+p`).")],
                 ["`\"a` … `\"z`", "Named registers, e.g. `\"ayw`. `\"A` appends to `a`."],
                 ["`\"0`  `\"_`", "The last yank; the black hole (`\"_dd` changes no register)."],
                 ["`\"1` … `\"9`  `\"-`", "Deleted lines, the newest in `1`; text deleted within a line. `\"1p` then "

@@ -211,9 +211,13 @@ void setControlsStyle(const QString& style);
 
 // System clipboard access for the vim "+ and "* registers. Other registers
 // never touch the clipboard. Along with the text, Koil can store data of its
-// own (the texts hidden behind icons), which only Koil reads.
+// own (the texts hidden behind icons), which only Koil reads. And the paths
+// of the files another app copied there, as Finder and Explorer do, "" for
+// one that can't be read. On macOS in finder_mac.mm, as now and then Qt
+// gives only some of them, and goes on so: 2 of 5, on a busy computer.
 QString clipboardText();
 QString clipboardData();
+QStringList clipboardFiles();
 void setClipboardText(const QString& text, const QString& data);
 
 // Lays out a TextEdit's document as Koil does, in place of Qt's layout

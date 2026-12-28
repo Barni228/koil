@@ -105,7 +105,9 @@
   (`src/archive/tests.rs`) make zips in a temp dir.
 - `src/pasted.rs`: entries yanked in a zip and pasted in a listing,
   unpacked and given IDs before `Koil.update` reads them (see Zips), and
-  the dir what a command gets of a zip goes in (`for_command`).
+  the dir what a command gets of a zip goes in (`for_command`). And the
+  paths of files copied in Finder or Explorer as koil has them
+  (`as_on_disk`, see Pasted files).
 - `src/stored.rs`: how a file's text is stored, its encoding and line
   ends (`Stored`, `decode`, `encode`), and what stands in the editor for
   the characters Qt's text can't have (`HELD`; see Line ends). Its tests

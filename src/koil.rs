@@ -27,8 +27,8 @@ use crate::history::History;
 use crate::index::{self, Indexes};
 use crate::info::{self, Info};
 use crate::link;
-use crate::listing::{self, Hidden, Notes, Place, Steps};
-use crate::pasted::Pasted;
+use crate::listing::{self, CopyLines, Hidden, Notes, Place, Steps};
+use crate::pasted::{Pasted, as_on_disk};
 use crate::preview;
 use crate::recent::{self, Recent};
 use crate::sizes::{Measure, SizeOf, Sizes};
@@ -456,6 +456,14 @@ pub mod qobject {
         /// `pasted_looked` gives them.
         #[qinvokable]
         fn pasted_looks(self: &Koil, ids: &QStringList) -> QString;
+
+        /// What `files` (their paths), copied in Finder or Explorer, paste
+        /// as in the listing (see `listing::copy_lines`): `{ text, hidden,
+        /// colors, message }`, where `message` says why they can't be, if
+        /// the user stopped waiting for a share they're on, and then `text`
+        /// is empty.
+        #[qinvokable]
+        fn copy_lines(self: Pin<&mut Koil>, files: &QStringList) -> QString;
 
         /// The path the ID `id` (an icon's hidden text) stands for (see
         /// `listing::id_path`), or "" if koil doesn't know it.
@@ -2275,6 +2283,21 @@ impl qobject::Koil {
         rust.history.merge(&mut rust.koil);
         web::disk_changed();
         outcome(created)
+    }
+
+    fn copy_lines(mut self: Pin<&mut Self>, files: &QStringList) -> QString {
+        let paths = paths(files);
+        let slow = remote::any_network(paths.iter().map(PathBuf::as_path));
+        let files = (self.as_mut()).ask_koil(slow, move |koil, _| as_on_disk(koil, &paths));
+        to_json(&match files {
+            // Without changing Koil, which would stop a sync.
+            Some(files) if files.is_empty() => CopyLines::default(),
+            Some(files) => listing::copy_lines(&mut self.rust_mut().koil, files),
+            None => CopyLines {
+                message: STOPPED.to_string(),
+                ..CopyLines::default()
+            },
+        })
     }
 
     fn delete_steps(self: Pin<&mut Self>, paths: &QString) -> QString {

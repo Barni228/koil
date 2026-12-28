@@ -1213,6 +1213,25 @@
   (`freshClipboard`, which `getRegister` takes over Qt's, unless it's the
   text Koil copied last, whose data has its entries), or, if it couldn't,
   with Koil's own, saying why. A macro's keys aren't held.
+- **Pasted files**: files copied in Finder or Explorer paste in the listing
+  as lines, as if they were yanked where they are: their icons hide IDs
+  Koil gives them (`Koil::ids_for`, as for what's pasted from a zip), so
+  they can be renamed, `u` takes them back, and applying copies them, and
+  leaves them where they are (also those cut in Explorer: Koil can't tell
+  it they went). `Vim.clipboardFiles` (`copiedFiles` in main.qml) gives
+  the lines (`listing::copy_lines`) wherever `"+` pastes
+  (`clipboardToPaste`), and only there: `:reg`, the command line, the path
+  field, a file and the scratchpad have the text the other app gave with
+  them, their names. A path is made the one koil has for the file
+  (`pasted::as_on_disk`), as another would be another entry: its dir as
+  koil reads it (no symlinks), and on macOS a name with accents as its dir
+  has it, found by the file's number, as it comes written another way. The
+  paths come from `System.clipboardFiles`: on Windows Qt's, on macOS
+  AppKit's (`clipboardFiles` in finder_mac.mm), as on a busy computer Qt
+  gave 2 or 4 of 5 files now and then, and went on so. One that can't be
+  read (gone since: Finder's say which file by its number) is "", and then
+  nothing is pasted, and the status line says so, rather than paste the
+  others.
 - **Big dirs** (`target/debug/deps`, 260,000 files): opening one froze
   Koil for half a minute. macOS keeps fewer vnodes than that
   (`kern.maxvnodes`, 119,687 here), so every stat of its entries reads the

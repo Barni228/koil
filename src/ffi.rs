@@ -314,6 +314,11 @@ mod bridge {
         #[cxx_name = "clipboardData"]
         fn clipboard_data() -> QString;
 
+        /// The paths of the files copied to the system clipboard, if any,
+        /// "" for one that can't be read.
+        #[cxx_name = "clipboardFiles"]
+        fn clipboard_files() -> QStringList;
+
         /// Writes the system clipboard, with Koil-only `data` if not empty.
         #[cxx_name = "setClipboardText"]
         fn set_clipboard_text(text: &QString, data: &QString);

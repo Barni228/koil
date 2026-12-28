@@ -2460,6 +2460,23 @@ clipboardData()
   return {};
 }
 
+#ifndef Q_OS_MACOS
+QStringList
+clipboardFiles()
+{
+  QStringList files;
+  const auto* data = QGuiApplication::clipboard()->mimeData();
+  if (!data)
+    return files;
+  const auto urls = data->urls();
+  for (const auto& url : urls) {
+    if (url.isLocalFile())
+      files.append(url.toLocalFile());
+  }
+  return files;
+}
+#endif
+
 void
 setClipboardText(const QString& text, const QString& data)
 {

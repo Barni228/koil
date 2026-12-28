@@ -291,3 +291,78 @@ fn for_commands() {
     assert!(!second.exists() && !paste.exists());
     assert!(first != second && second != paste);
 }
+
+/// Files copied in Finder paste as lines that copy them, from where they
+/// are, and one that's listed is that entry, however its path was given.
+#[test]
+fn copied_files() {
+    let (temp, mut koil) = koil(&[("a", b"a")]);
+    let root = koil.current_dir().parent().unwrap().to_path_buf();
+    fs::create_dir_all(root.join("from/dir/sub")).unwrap();
+    fs::write(root.join("from/a.txt"), "a").unwrap();
+    fs::write(root.join("from/dir/b"), "b").unwrap();
+    // as the temp dir has it, through a symlink on macOS
+    let given = ["from/a.txt", "from/dir/", "out/there"].map(|name| temp.path().join(name));
+    let disk = root.ancestors().last().unwrap().to_path_buf();
+    let files = as_on_disk(&koil, &[given.as_slice(), &[disk]].concat());
+    let expected = [
+        ("from/a.txt", false),
+        ("from/dir", true),
+        ("out/there", false),
+    ];
+    assert_eq!(files, expected.map(|(name, dir)| (root.join(name), dir)));
+
+    let there = koil.id_of(&root.join("out/there")).unwrap();
+    let lines = listing::copy_lines(&mut koil, files);
+    let names: Vec<&str> = lines
+        .text
+        .lines()
+        .map(|l| l.split_once("  ").unwrap().1)
+        .collect();
+    assert_eq!(names, ["a.txt", "dir/", "there"]);
+    assert!(lines.text.ends_with('\n') && lines.message.is_empty());
+    assert_eq!(lines.hidden[2].text, there.0.to_string());
+    // again, they're the same entries
+    let again = as_on_disk(&koil, &given);
+    assert_eq!(listing::copy_lines(&mut koil, again), lines);
+
+    let pasted = lines.text.lines().zip(&lines.hidden).take(2);
+    let pasted: Vec<_> = pasted
+        .map(|(line, h)| (line.to_string(), h.text.clone()))
+        .collect();
+    let (text, hidden) = paste(&koil, &pasted);
+    assert!(update(&mut Pasted::default(), &mut koil, &text, hidden).ok);
+    koil.apply().unwrap();
+    for file in [
+        "out/a.txt",
+        "out/dir/b",
+        "out/there",
+        "from/a.txt",
+        "from/dir/b",
+    ] {
+        assert!(root.join(file).is_file(), "{file}");
+    }
+    assert!(root.join("out/dir/sub").is_dir());
+}
+
+/// An accent is written as on disk, where macOS finds the file however it's
+/// written.
+#[cfg(target_os = "macos")]
+#[test]
+fn copied_files_with_accents() {
+    let (_temp, koil) = koil(&[("a", b"a")]);
+    let dir = koil.current_dir().to_path_buf();
+    let (one, two) = ("\u{e9}t\u{e9}", "e\u{301}te\u{301}");
+    for (made, given) in [(one, two), (two, one), (one, one)] {
+        fs::write(dir.join(made), "").unwrap();
+        // another name of the same file
+        fs::hard_link(dir.join(made), dir.join("other")).unwrap();
+        let files = as_on_disk(&koil, &[dir.join(given), dir.join("other")]);
+        let found = |i: usize| files[i].0.file_name().unwrap().to_str().unwrap();
+        assert!([made, "other"].contains(&found(0)) && found(1) == "other");
+        fs::remove_file(dir.join("other")).unwrap();
+        let files = as_on_disk(&koil, &[dir.join(given)]);
+        assert_eq!(files, [(dir.join(made), false)]);
+        fs::remove_file(dir.join(made)).unwrap();
+    }
+}

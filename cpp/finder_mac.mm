@@ -5,7 +5,8 @@
 // pasteboard. And what Finder says is available on a volume
 // (importantCapacity), which only Foundation tells, the apps its Open
 // With lists (appsToOpen), which only AppKit does, mounting a share as
-// its Connect to Server does (mountShare), which only NetFS does, and the
+// its Connect to Server does (mountShare), which only NetFS does, the files
+// copied to the clipboard (clipboardFiles), which Qt can miss, and the
 // preview pane's thumbnails (makeThumbnail), which only Quick Look makes,
 // as its panel shows a file (quickLook, Space P), and what macOS knows of
 // a sound or an app (fileProperties). And the dot in a window's close
@@ -20,6 +21,7 @@
 #include <QtCore/QJsonObject>
 #include <QtCore/QPointer>
 #include <QtCore/QSize>
+#include <QtCore/QStringList>
 #include <QtGui/QColorSpace>
 #include <QtGui/QGuiApplication>
 #include <QtGui/QImage>
@@ -595,4 +597,21 @@ setUnsaved(QObject* window, bool unsaved)
     return;
   auto* view = (__bridge NSView*)reinterpret_cast<void*>(shown->winId());
   view.window.documentEdited = unsaved;
+}
+
+QStringList
+clipboardFiles()
+{
+  QStringList files;
+  for (NSPasteboardItem* item in NSPasteboard.generalPasteboard.pasteboardItems) {
+    if (![item.types containsObject:NSPasteboardTypeFileURL])
+      continue;
+    NSString* text = [item stringForType:NSPasteboardTypeFileURL];
+    NSURL* url = text ? [NSURL URLWithString:text] : nil;
+    // Finder's says which file by its number, which gives its path, if
+    // it's still there.
+    NSString* path = url.isFileURL ? url.filePathURL.path : nil;
+    files.append(path ? QString::fromNSString(path) : QString());
+  }
+  return files;
 }

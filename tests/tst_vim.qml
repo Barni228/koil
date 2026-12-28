@@ -7639,6 +7639,60 @@ TestCase {
         compare(render(), "<M:h1>  a\n<M:h1>  <M:h1>a");
     }
 
+    // Files copied in another app paste in the listing as lines that copy
+    // them, with what their icons hide, and elsewhere as the text it has
+    // for them.
+    function test_pasteCopiedFiles() {
+        const files = { text: mushroom + "  a\n" + chair + "  dir/\n", linewise: true, blockwise: false,
+            hidden: [{ at: 0, icon: mushroom, text: "7" }, { at: (mushroom + "  a\n").length, icon: chair, text: "8" }] };
+        let copied = files;
+        vim.clipboardFiles = () => vim.linePrefixes ? copied : null;
+        const lines = "<M:7>  a\n<C:8>  dir/";
+        loadListing("M  one\nM  two");
+        keys("\"+p");
+        compare(render(), "<M:h1>  one\n" + lines + "\n<M:h2>  two");
+        keys("u\"*P");
+        compare(render(), lines + "\n<M:h1>  one\n<M:h2>  two");
+        keys("u");
+        // Cmd+V, or Shift+Insert, as P; while typing, above the line.
+        const paste = isMac ? "<D-v>" : "<S-Ins>";
+        keys("j" + paste);
+        compare(render(), "<M:h1>  one\n" + lines + "\n<M:h2>  two");
+        keys("uggA" + paste + "x<Esc>");
+        compare(render(), lines + "\n<M:h1>  onex\n<M:h2>  two");
+        // In place of what's selected, and what p took is then in ".
+        loadListing("M  one\nM  two");
+        keys("V\"+p");
+        compare(render(), lines + "\n<M:h2>  two");
+        keys("Gp");
+        compare(render(), lines + "\n<M:h2>  two\n<M:h1>  one");
+        // They can't be read, which Koil says: nothing is pasted.
+        copied = "";
+        loadListing("M  one");
+        keys("\"+p");
+        keys("A" + paste + "<Esc>");
+        compare(render(), "<M:h1>  one");
+        // None copied: the text. And the command line has it always.
+        copied = null;
+        clipboard.text = "a\ndir";
+        keys("\"+p");
+        compare(render(), "<M:h1>  onea\ndir".replace("\ndir", "\n   dir"));
+        copied = files;
+        keys(":" + paste);
+        compare(vim.commandLine, ":a dir");
+        keys("<Esc>");
+        // Not in a file.
+        vim.linePrefixes = false;
+        load("x");
+        clipboard.text = "a\ndir";
+        keys("\"+p");
+        compare(editor.text, "xa\ndir");
+        // Another register is as it is.
+        loadListing("M  one");
+        keys("yyp");
+        compare(render(), "<M:h1>  one\n<M:h1>  one");
+    }
+
     // What another app copied has other line breaks than \n, which Qt makes
     // one of each: the hidden text after them stays on its lines, and undo
     // takes back what went in.
@@ -9709,6 +9763,7 @@ TestCase {
         shows("CTRL-D", "Ctrl keys", "`Ctrl-D`  `Ctrl-U`");
         shows("^x", "Ctrl keys", "`Ctrl-A`  `Ctrl-X`");
         shows("g<C-x>", "Ctrl keys", "`g Ctrl-A`  `g Ctrl-X`");
+        shows("\"+p", "The listing", isMac ? "`⌘V`  `\"+p`" : "`\"+p`");
         shows("g_CTRL-X", "Ctrl keys", "`g Ctrl-A`  `g Ctrl-X`");
         // The list of changes' keys, last, so vim's come first.
         shows("pick", "Picking changes");

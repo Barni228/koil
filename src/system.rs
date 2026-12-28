@@ -64,6 +64,11 @@ pub mod qobject {
         #[qinvokable]
         fn clipboard_data(self: &System) -> QString;
 
+        /// The paths of the files another app (Finder, Explorer) copied to
+        /// the clipboard, if any, "" for one that can't be read.
+        #[qinvokable]
+        fn clipboard_files(self: &System) -> QStringList;
+
         #[qinvokable]
         fn set_clipboard_text(self: &System, text: &QString, data: &QString);
 
@@ -660,6 +665,10 @@ impl qobject::System {
 
     fn clipboard_data(&self) -> QString {
         ffi::clipboard_data()
+    }
+
+    fn clipboard_files(&self) -> QStringList {
+        ffi::clipboard_files()
     }
 
     fn set_clipboard_text(&self, text: &QString, data: &QString) {

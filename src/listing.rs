@@ -169,6 +169,44 @@ fn counted(sizes: &dyn SizeOf) -> impl Fn(&Path) -> Option<u64> {
     }
 }
 
+/// Lines that copy files in a listing they're pasted in (see
+/// [`copy_lines`]).
+#[derive(Debug, Default, PartialEq, Eq, Serialize)]
+pub struct CopyLines {
+    /// Each with its line break, "" for none.
+    pub text: String,
+    /// Why there are none, if they couldn't be read.
+    pub message: String,
+    pub hidden: Vec<Hidden>,
+    /// As [`Rendered`]'s.
+    pub colors: HashMap<String, [String; 2]>,
+}
+
+/// The lines of `files` (each with whether it's a dir, see
+/// `pasted::as_on_disk`), as yanked where they are: their icons hide IDs
+/// that `koil` has for them, given now if it never listed them, so where
+/// they're pasted, applying copies them.
+pub fn copy_lines(koil: &mut Koil, files: Vec<(PathBuf, bool)>) -> CopyLines {
+    let mut lines = CopyLines::default();
+    let mut length = 0;
+    let ids = koil.ids_for(files.iter().map(|(path, _)| path.clone()).collect());
+    for (id, (path, is_dir)) in ids.into_iter().zip(files) {
+        let entry = Entry {
+            id: Some(id),
+            name: path.file_name().unwrap_or_default().into(),
+            is_dir,
+        };
+        let line = entry_line(&entry, &mut lines.colors);
+        lines
+            .hidden
+            .extend(line.hidden.map(|h| Hidden { at: length, ..h }));
+        lines.text.push_str(&line.text);
+        lines.text.push('\n');
+        length += utf16_len(&line.text) + 1;
+    }
+    lines
+}
+
 /// A line of the listing, and the ID its icon hides (at its start).
 struct Line {
     text: String,

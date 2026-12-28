@@ -17,6 +17,13 @@ QtObject {
     // data): backs the "+ and "* registers. No other register touches the
     // system clipboard. data is Koil's own (the hidden texts).
     property var clipboard: null
+    // What files another app copied to the clipboard (Finder, Explorer)
+    // paste as in Koil's listing, in place of the text it has for them: a
+    // function that gives lines as a register holds them (see
+    // getRegister), whose icons hide their IDs, or null if there are none
+    // (or it isn't the listing), or "" if they can't be read, which it
+    // says, and nothing is pasted.
+    property var clipboardFiles: null
     // Object with regexError(), regexMatches(), regexBefore() and
     // regexGroupNames() (System's): the regular expressions the search, :s
     // and the find bar look for, PCRE2's. Without one (the tests), they're
@@ -907,7 +914,7 @@ QtObject {
             }
             // Ctrl+V pastes too, also on macOS (where Paste is Cmd+V).
             if (event.matches(StandardKey.Paste) && !vimCtrlY || tok === "<C-v>") {
-                const r = getRegister("+");
+                const r = clipboardToPaste();
                 if (r)
                     insertPaste(r);
                 return true;
@@ -7262,10 +7269,18 @@ QtObject {
         setCursor(cursors.length ? editAll(p => put(p, p)) : put(s, e));
     }
 
+    // The clipboard as it pastes: in Koil's listing, files copied in
+    // another app are lines that copy them (see clipboardFiles).
+    function clipboardToPaste() {
+        const files = clipboardFiles ? clipboardFiles() : null;
+        return files === null ? getRegister("+") : files || null;
+    }
+
     // Register `reg` (see getRegister) as it pastes: in Koil's listing,
-    // text that starts with an entry's icon pastes as lines.
+    // text that starts with an entry's icon pastes as lines, and so do
+    // files on the clipboard.
     function registerToPaste(reg) {
-        const r = getRegister(reg);
+        const r = reg === "+" || reg === "*" ? clipboardToPaste() : getRegister(reg);
         if (!r || r.linewise || !pastesLines(r))
             return r;
         return { text: r.text.endsWith("\n") ? r.text : r.text + "\n", linewise: true, hidden: r.hidden, blockwise: false };

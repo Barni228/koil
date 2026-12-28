@@ -126,6 +126,9 @@ until you apply, and your edits stay while you go through other dirs.
   it's pasted, so a pasted line is a copy or a move, never a new empty file.
   `gh` (or hovering the mouse on the icon) shows the path an ID stands for.
   `Backspace` at the start of a name drops its ID, making the entry new.
+- **Pasting files from Finder or Explorer**: copy them there, then paste in
+  the listing (`Cmd+V`, or `"+p`). They're lines like those yanked in another
+  dir, so you can rename them, and applying copies them here.
 - **Marked lines**: `m` marks a line (in visual mode, the selected lines),
   and the cursor moves on as usual, so lines far apart can be marked. Then
   the keys of visual mode act on all of them, as if they were together:

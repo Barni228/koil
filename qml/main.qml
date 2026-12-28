@@ -2281,6 +2281,34 @@ ApplicationWindow {
             commands[name]();
     }
 
+    // What pastes from the clipboard in the listing when it has files
+    // copied in Finder or Explorer (see Vim.clipboardFiles): their lines,
+    // as if they were yanked where they are, so applying copies them here.
+    // Not what Koil copied, whose data has its entries.
+    function copiedFiles() {
+        const files = listing && activeView === editorView && !system.clipboardData() ? system.clipboardFiles() : [];
+        if (!files.length)
+            return null;
+        // Rather than only the others.
+        if (files.includes("")) {
+            vim.showError("Can't find " + (files.length === 1 ? "the file" : "all of the files") + " you copied: copy "
+                + (files.length === 1 ? "it" : "them") + " again");
+            return "";
+        }
+        const r = JSON.parse(koil.copyLines(files));
+        if (r.message) {
+            vim.showError(r.message);
+            return "";
+        }
+        if (!r.text)
+            return null;
+        // Before they're pasted, as coloring them in the middle of an edit
+        // would move their hidden text.
+        if (Object.keys(r.colors).some(icon => !iconColors[icon]))
+            iconColors = Object.assign({}, iconColors, r.colors);
+        return { text: r.text, linewise: true, hidden: r.hidden, blockwise: false };
+    }
+
     // !: the command line for a shell command on what % stands for (see
     // runShell), with the cursor before it: :!| %. With a count, or on the
     // marked lines, the range of those lines (as many as there are from
@@ -5428,6 +5456,7 @@ ApplicationWindow {
         scratchpad: root.scratchpad
         bangEntries: root.listing || root.zip !== null && root.zip.dir ? "%" : root.scratchpad ? "<cfile>" : ""
         clipboard: system
+        clipboardFiles: () => root.copiedFiles()
         regexEngine: system
         fileName: root.listing ? root.listedPath : root.filePath
         lineHeight: editorView.lineHeight
