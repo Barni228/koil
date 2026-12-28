@@ -93,6 +93,11 @@ cxx-qt-build = "0.10"
 # the exe's icon on Windows
 embed-resource = "3"
 
+# cxx-qt-build (0.10) gives the linker Qt's rpath twice, once for the QML
+# module, which macOS' ld warns of at every build, and nothing turns off
+[lints.rust]
+linker_messages = "allow"
+
 # `cargo release` tags a version only from main; CI builds the installers.
 [package.metadata.release]
 allow-branch = ["main"]
