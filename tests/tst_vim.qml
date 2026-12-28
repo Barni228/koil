@@ -1079,7 +1079,7 @@ TestCase {
         for (const [text, ks, result] of rows) {
             // Off macOS, Ctrl+A and Ctrl+X are Select All and Cut there (see
             // test_addKeysOffMac).
-            if (!isMac && /(?:[Vv]|gA).*[^g]<C-[ax]>$/.test(ks))
+            if (!isMac && /(?:[Vv]|gA)(?:.*[^g])?<C-[ax]>$/.test(ks))
                 continue;
             load(text);
             keys(ks);
