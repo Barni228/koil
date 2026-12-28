@@ -255,6 +255,9 @@ ApplicationWindow {
     // (see Vim.leaveBuffer), spot (see listingSpot), place (the question's,
     // see ConfirmDialog.place) }. A new question starts over.
     property var appliedFrom: []
+    // How far what Koil waits for is, if that changes the disk (see
+    // progressTimer): what Koil.progress gave last, or null.
+    property var progress: null
     // Whether something changed on disk that the listing may not show yet
     // (see syncListing), and whether what goes against the user's edits is
     // being asked about.
@@ -3659,10 +3662,11 @@ ApplicationWindow {
     // Applies the changes `picked` (indexes into what Koil.actions gave
     // last), then quits (`quit`), or if it was asked (`asked`), asks about
     // those left, if any, as the list was (`place`, see askAgain), whose u
-    // can then undo it (see appliedFrom). What it would delete for good,
-    // as it can't go to the trash (on a share), it asks about first (see
-    // askForGood), and then applies them with `forGood`; Cancel there asks
-    // the list again as it was.
+    // can then undo it (see appliedFrom); so it does if Esc stopped it, to
+    // go on with it or undo what it did, but then it doesn't quit. What it
+    // would delete for good, as it can't go to the trash (on a share), it
+    // asks about first (see askForGood), and then applies them with
+    // `forGood`; Cancel there asks the list again as it was.
     function applyPicked(picked, quit, asked, place, forGood) {
         const spot = listingSpot();
         // As vim starts over after it (see showListing).
@@ -3686,7 +3690,7 @@ ApplicationWindow {
         report(r);
         if (r.ok && quit)
             closeWindow();
-        else if (r.ok && asked)
+        else if (asked && (r.ok || r.stopped && !quit))
             askAgain(place);
     }
 
@@ -3744,8 +3748,9 @@ ApplicationWindow {
     // was picked, with the current line on its line, or the next one left
     // (see ConfirmDialog.ask's `again`). One whose text changed (a move
     // inside a dir that was renamed) is left out, as what was left after
-    // an apply or a discard of the picked ones was. Not after one that
-    // failed, whose error the status line shows, under the listing.
+    // an apply or a discard of the picked ones was. After an apply that
+    // was stopped too, whose changes left are picked still, but not after
+    // one that failed, whose error the status line shows, under the listing.
     function askAgain(place) {
         const left = JSON.parse(koil.actions());
         if (left.length)
@@ -4258,7 +4263,7 @@ ApplicationWindow {
     // changes, once autosave has saved what it can, as closing the window
     // asks about (see onClosing). native.h's askBeforeSessionEnds asks it.
     function keepsSession() {
-        if (koil.waiting && !koil.stoppable)
+        if (koil.waiting && koil.changesDisk)
             return "Still " + koil.waiting.toLowerCase();
         autoSaveFile();
         return unsavedChanges ? "Some changes aren't saved or applied yet" : "";
@@ -5318,6 +5323,21 @@ ApplicationWindow {
         onTriggered: root.refreshTimes()
     }
 
+    // Has the status line say how far an apply is, or an undo or a create
+    // (see Koil.progress), and that it's stopping, once Esc said so.
+    Timer {
+        id: progressTimer
+
+        interval: 100
+        repeat: true
+        running: koil.waiting !== "" && koil.changesDisk
+        onTriggered: root.progress = JSON.parse(koil.progress())
+        onRunningChanged: {
+            if (!running)
+                root.progress = null;
+        }
+    }
+
     // Checks the listing for problems once typing stops for a moment.
     Timer {
         id: checkTimer
@@ -6181,8 +6201,9 @@ ApplicationWindow {
 
         vim: vim
         theme: theme
-        waiting: koil.waiting
-        stoppable: koil.stoppable
+        waiting: root.progress ? root.progress.text : koil.waiting
+        // Not once it was asked to.
+        stoppable: !root.progress || !root.progress.stopping
     }
 
     // What Tab can complete in the command line, once it shows the options.

@@ -21,7 +21,7 @@ use devicons::Theme;
 use koil_core::apply::Undo;
 use koil_core::{
     Action, Applied, Conflict, ConflictKind, Edit, Entry, EntryErrorKind, EntryWarning, FindIndex,
-    Id, Koil, KoilError, Location, Metadata, OpenError, Pattern, Settings, SortBy, Undoable,
+    Id, Koil, KoilError, Location, Metadata, OpenError, Pattern, Settings, SoFar, SortBy, Undoable,
     UpdateError, UpdateOpenError, composed, in_drives, shown_name, with_slashes,
 };
 use serde::{Deserialize, Serialize};
@@ -687,6 +687,47 @@ pub fn show_size(bytes: u64) -> String {
         if size < 999.5 {
             break;
         }
+    }
+    shown
+}
+
+/// What the status line says of an apply, an undo or a create that's `so_far`,
+/// after what it's `doing`: the change it's at, if there are more, and what
+/// takes it long: how much it copied, of how much, and how many files and
+/// dirs it deleted for good. Like `Applying 3 of 12: 1.2 of 2.7 GB`.
+pub fn progress_text(doing: &str, so_far: &SoFar) -> String {
+    let SoFar {
+        done,
+        total,
+        copied,
+        to_copy,
+        deleted,
+    } = *so_far;
+    let grouped = |n: usize| crate::info::grouped(n as u64);
+    let mut shown = doing.to_string();
+    if total > 1 {
+        let at = grouped((done + 1).min(total));
+        shown.push_str(&format!(" {at} of {}", grouped(total)));
+    }
+    let mut parts = Vec::new();
+    let (size, whole) = (show_size(copied), show_size(to_copy));
+    if copied > to_copy {
+        // More than there was when it was counted.
+        parts.push(size);
+    } else if to_copy > 0 {
+        let unit = |size: &str| size.split_once(' ').map(|(_, unit)| unit.to_string());
+        // The unit once, if it's one.
+        let size = match unit(&size) == unit(&whole) {
+            true => size.split_once(' ').map_or("", |(number, _)| number),
+            false => &size,
+        };
+        parts.push(format!("{size} of {whole}"));
+    }
+    if deleted > 0 {
+        parts.push(format!("{} deleted", crate::info::grouped(deleted)));
+    }
+    if !parts.is_empty() {
+        shown.push_str(&format!(": {}", parts.join(", ")));
     }
     shown
 }
@@ -2441,6 +2482,13 @@ pub fn describe_apply(koil: &Koil, error: &KoilError) -> String {
 pub fn describe_create(koil: &Koil, error: &KoilError) -> String {
     let keys = match error {
         KoilError::NeedsChanges(_) => format!(" ({})", key("Space Space")),
+        // Nothing was asked to be applied.
+        KoilError::ApplyStopped { done, total, .. } => {
+            return match done.len() {
+                0 => "Stopped, nothing was made".to_string(),
+                done => format!("Stopped, {done} of {total} were made"),
+            };
+        }
         _ => String::new(),
     };
     describe_apply(koil, error) + &keys

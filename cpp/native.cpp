@@ -92,15 +92,15 @@ public:
   bool isEmpty() const override { return false; }
 };
 
-// Drops the user's input while waitForWork waits, but Esc, which stops
-// waiting if it can be (`stoppable`).
+// Drops the user's input while waitForWork waits, but Esc, which `work` is
+// told, and says whether to stop waiting.
 class WaitFilter : public QObject
 {
 public:
-  WaitFilter(QEventLoop* loop, bool stoppable)
+  WaitFilter(QEventLoop* loop, const Work& work)
     : QObject(loop)
     , loop(loop)
-    , stoppable(stoppable)
+    , work(work)
   {
   }
 
@@ -108,7 +108,7 @@ public:
   {
     switch (event->type()) {
       case QEvent::KeyPress:
-        if (stoppable && static_cast<QKeyEvent*>(event)->key() == Qt::Key_Escape) {
+        if (static_cast<QKeyEvent*>(event)->key() == Qt::Key_Escape && work.stop()) {
           stopped = true;
           loop->quit();
         }
@@ -151,7 +151,7 @@ public:
   }
 
   QEventLoop* loop;
-  bool stoppable;
+  const Work& work;
   bool stopped = false;
 };
 
@@ -1928,12 +1928,12 @@ keepPopupClicks()
 }
 
 bool
-waitForWork(const Work& work, bool stoppable)
+waitForWork(const Work& work)
 {
   if (work.done())
     return true;
   QEventLoop loop;
-  auto* filter = new WaitFilter(&loop, stoppable);
+  auto* filter = new WaitFilter(&loop, work);
   qApp->installEventFilter(filter);
   // The work's thread can't reach the loop, which goes once it's done:
   // it's asked every moment.

@@ -164,6 +164,10 @@ until you apply, and your edits stay while you go through other dirs.
   file you deleted was renamed), Koil asks. A file that changes is read
   again, as a change `u` takes back (if you changed it too, Koil asks
   first).
+- **A long apply** (a big copy, or a move to another disk) shows how far it
+  is, like `Applying 3 of 12: 1.2 of 2.7 GB`, and `Esc` stops it. A file it
+  was copying isn't left half copied, what was done stays, and the list
+  comes back with the rest, to go on (`y`) or to undo what was done (`u`).
 - **Problems**, like a name written twice or one Windows can't use, are
   underlined as you type. Errors block applying.
 - **Sizes**: sorted by size, each line shows its entry's, and dirs' are

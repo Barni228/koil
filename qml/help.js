@@ -41,6 +41,12 @@ function sections(help) {
                     + "In a file: save."],
                 ["`Space a`  `:conf apply`", "Apply, always listing the changes first (so does File > Apply "
                     + "Changes…)."],
+                // In a browser it runs on the page's own thread, so nothing shows meanwhile.
+                ...(web ? [] : [["`Esc`", "While Koil applies, undoes or copies, which the status line says how "
+                    + "far it is with: stop. A file or folder being copied isn't left half copied, what was done "
+                    + "stays, and the list comes back with the rest, where `y` goes on and `u` undoes what was "
+                    + "done. Only a folder deleted for good (where there's no trash) stops halfway, which keeps "
+                    + "what's left of it."]]),
                 ["󰄲", "In that list, pick what to apply now (the rest stays, to apply later), or to discard: "
                     + "see `:h pick`."],
                 ["`Space u`  `:undolist`", "Undo applies, or single changes of them, picked from all of them, also "

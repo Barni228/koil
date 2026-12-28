@@ -91,7 +91,8 @@
   `notify` (see Changes on disk): `DirWatch`, which opens no dir that others
   may want to rename.
 - `src/work.rs`: what may take long, on a thread of its own while the
-  window draws (`run`, see Waiting), and what nobody waits for, of which
+  window draws (`run`, see Waiting), with what Esc does to it (`OnEsc`,
+  see Stopping an apply), and what nobody waits for, of which
   only the newest matters (`Newest`: the previews, what's asked of a
   share as the user types, and the listing's syncs).
 - `src/allocated.rs`: on Windows, the space the files in a dir take on

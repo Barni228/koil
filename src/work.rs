@@ -14,15 +14,42 @@ use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
 use std::time::Duration;
 
+use koil_core::Progress;
+
 use crate::ffi;
 
+/// What Esc does while `run` waits for a job.
+#[derive(Clone)]
+pub enum OnEsc {
+    /// Stops waiting for it: it runs on, as it only reads, and what it
+    /// gives is dropped.
+    Leave,
+    /// Has the job stop, which changes the disk, as soon as it can, and
+    /// waits until it did, for what it gives.
+    Stop(Arc<Progress>),
+}
+
 /// Work running on a thread of its own, which `ffi::wait_for_work` waits
-/// for: whether it's done (or its thread panicked).
-pub struct Work(Arc<AtomicBool>);
+/// for: whether it's done (or its thread panicked), and what Esc does.
+pub struct Work {
+    done: Arc<AtomicBool>,
+    on_esc: OnEsc,
+}
 
 impl Work {
     pub fn done(&self) -> bool {
-        self.0.load(Ordering::Acquire)
+        self.done.load(Ordering::Acquire)
+    }
+
+    /// What Esc does (see `OnEsc`). Whether to stop waiting.
+    pub fn stop(&self) -> bool {
+        match &self.on_esc {
+            OnEsc::Leave => true,
+            OnEsc::Stop(progress) => {
+                progress.stop();
+                false
+            }
+        }
     }
 }
 
@@ -51,20 +78,22 @@ pub const READS_FOR: Duration = Duration::from_millis(500);
 /// waits for it for `moment` (like `BLOCKS_FOR`), and then in an event loop
 /// of its own (`ffi::wait_for_work`): the window draws, and Qt's timers and
 /// signals run (which mustn't change what the job is changing: see
-/// `Koil::waiting`), but the user's input is dropped, unless `stoppable`,
-/// where Esc stops waiting, and then it gives None: the job runs on, and
-/// what it gives is dropped. None too if the job panicked. On the web,
-/// which has no threads, it runs `job` itself.
+/// `Koil::waiting`), but the user's input is dropped, but Esc, which does
+/// what `on_esc` says: None if it stopped waiting. None too if the job
+/// panicked. On the web, which has no threads, it runs `job` itself.
 pub fn run<T: Send + 'static>(
     moment: Duration,
-    stoppable: bool,
+    on_esc: OnEsc,
     job: impl FnOnce() -> T + Send + 'static,
 ) -> Option<T> {
     if cfg!(target_os = "emscripten") {
         return Some(job());
     }
-    let work = Work(Arc::new(AtomicBool::new(false)));
-    let done = Done(work.0.clone());
+    let work = Work {
+        done: Arc::new(AtomicBool::new(false)),
+        on_esc,
+    };
+    let done = Done(work.done.clone());
     let (send, result) = mpsc::sync_channel(1);
     thread::spawn(move || {
         let _done = done;
@@ -75,9 +104,9 @@ pub fn run<T: Send + 'static>(
         Err(mpsc::RecvTimeoutError::Disconnected) => return None,
         Err(mpsc::RecvTimeoutError::Timeout) => {}
     }
-    // Also when the app quits while it waits, unless it can be stopped:
-    // an apply always ends, and its undo history is kept.
-    if !ffi::wait_for_work(&work, stoppable) && stoppable {
+    // Also when the app quits while it waits, unless it only reads: an
+    // apply always ends, and its undo history is kept.
+    if !ffi::wait_for_work(&work) && matches!(work.on_esc, OnEsc::Leave) {
         return None;
     }
     result.recv().ok()
@@ -191,6 +220,22 @@ mod tests {
     fn none(started: &Receiver<&'static str>) {
         let more = started.recv_timeout(Duration::from_millis(100));
         assert_eq!(more, Err(mpsc::RecvTimeoutError::Timeout));
+    }
+
+    /// Esc leaves what only reads to itself, and has what changes the disk
+    /// stop, which is waited for still.
+    #[test]
+    fn esc_stops() {
+        let work = |on_esc| Work {
+            done: Arc::default(),
+            on_esc,
+        };
+        assert!(work(OnEsc::Leave).stop());
+        let progress = Arc::new(Progress::default());
+        let work = work(OnEsc::Stop(progress.clone()));
+        assert!(!progress.is_stopping());
+        assert!(!work.stop() && !work.done());
+        assert!(progress.is_stopping());
     }
 
     /// Of many asked for while as many as can run do, only the last runs,

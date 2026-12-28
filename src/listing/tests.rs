@@ -1426,6 +1426,41 @@ fn id_text(koil: &Koil, name: &str) -> String {
     id.0.to_string()
 }
 
+/// What an apply says of how far it is: only what there's more than one of,
+/// and what there is to copy, or was deleted for good.
+#[test]
+fn test_progress_text() {
+    let text = |done, total, copied, to_copy, deleted| {
+        let so_far = SoFar {
+            done,
+            total,
+            copied,
+            to_copy,
+            deleted,
+        };
+        progress_text("Applying", &so_far)
+    };
+    assert_eq!(text(0, 0, 0, 0, 0), "Applying");
+    assert_eq!(text(0, 1, 0, 0, 0), "Applying");
+    // the change it's at, not how many are done
+    assert_eq!(text(0, 12, 0, 0, 0), "Applying 1 of 12");
+    assert_eq!(text(1233, 8000, 0, 0, 0), "Applying 1,234 of 8,000");
+    assert_eq!(text(12, 12, 0, 0, 0), "Applying 12 of 12");
+    let gb = 1_000_000_000;
+    assert_eq!(
+        text(0, 1, 6 * gb / 5, 27 * gb / 10, 0),
+        "Applying: 1.2 of 2.7 GB"
+    );
+    assert_eq!(
+        text(2, 12, gb / 2, 27 * gb / 10, 0),
+        "Applying 3 of 12: 500 MB of 2.7 GB"
+    );
+    // more than was counted
+    assert_eq!(text(0, 1, 2 * gb, gb, 0), "Applying: 2.0 GB");
+    assert_eq!(text(0, 1, 0, 0, 1234), "Applying: 1,234 deleted");
+    assert_eq!(text(1, 2, 5, 5, 1), "Applying 2 of 2: 5 of 5 B, 1 deleted");
+}
+
 #[test]
 fn test_show_size() {
     let sizes = [0, 999, 1000, 1234, 9949, 9950, 12_345, 999_499];

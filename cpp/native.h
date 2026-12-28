@@ -127,10 +127,11 @@ std::int64_t importantCapacity(const QString& path);
 
 // Waits for `work` in an event loop of its own, so the windows keep
 // drawing, and Qt's timers and signals run, but the user's input is
-// dropped: keys, clicks, the wheel, drops, closing a window. But Esc, if
-// `stoppable`, which stops waiting. True if it waited till the work was
-// done: not if it was stopped, nor if the app quit meanwhile.
-bool waitForWork(const Work& work, bool stoppable);
+// dropped: keys, clicks, the wheel, drops, closing a window. But Esc, which
+// has the work stop (an apply), or stops waiting for it (what only reads),
+// as Work::stop says. True if it waited till the work was done: not if it
+// stopped waiting, nor if the app quit meanwhile.
+bool waitForWork(const Work& work);
 
 // Mounts the SMB share `url` (`smb://host/share`) as Finder's Connect to
 // Server does (NetFS), asking for a name and password if it needs them

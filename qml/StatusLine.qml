@@ -15,8 +15,8 @@ Pane {
 
     required property Vim vim
     required property Theme theme
-    // What Koil waits for (an apply, a share's folder: see Koil.waiting),
-    // and whether Esc stops waiting.
+    // What Koil waits for (an apply, with how far it is, a share's folder:
+    // see Koil.waiting), and whether Esc stops it.
     property string waiting: ""
     property bool stoppable: false
     // The command line's parts in their colors (see Vim.commandLineParts),

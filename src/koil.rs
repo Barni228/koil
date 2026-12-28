@@ -10,8 +10,8 @@ use cxx_qt::{CxxQtThread, CxxQtType, Threading};
 use cxx_qt_lib::{QString, QStringList};
 use koil_core::apply::Undo;
 use koil_core::{
-    Action, Applied, Conflict, Id, KoilError, Pattern, Pending, Report, Settings, Sort, SortBy,
-    Watched,
+    Action, Applied, Conflict, Id, KoilError, Pattern, Pending, Progress, Report, Settings, Sort,
+    SortBy, Watched,
 };
 use notify::EventKind;
 use notify::event::ModifyKind;
@@ -35,7 +35,7 @@ use crate::sizes::{Measure, SizeOf, Sizes};
 use crate::skips::{self, Skips};
 #[cfg(windows)]
 use crate::watch;
-use crate::work::{self, BLOCKS_FOR, Newest};
+use crate::work::{self, BLOCKS_FOR, Newest, OnEsc};
 use crate::{cloud, remote, shell, web};
 
 /// Koil itself (koil-core): the dir or pattern that's open, the changes
@@ -69,8 +69,10 @@ pub mod qobject {
         /// calls that would change what the work changes do nothing then,
         /// but say it's busy.
         #[qproperty(QString, waiting)]
-        /// Whether Esc stops waiting.
-        #[qproperty(bool, stoppable)]
+        /// Whether that changes the disk (an apply, an undo, a create), so
+        /// it's waited for till it ends: Esc has it stop as soon as it can,
+        /// where it only stops waiting for anything else.
+        #[qproperty(bool, changes_disk)]
         type Koil = super::KoilRust;
 
         /// Emitted when something changed on disk that can change what
@@ -421,6 +423,14 @@ pub mod qobject {
         #[qinvokable]
         fn used_settings(self: &Koil) -> QString;
 
+        /// What the status line says while Koil waits (see `waiting`), as
+        /// JSON: `{ text, stopping }`, `text` like "Applying 3 of 12: 1.2
+        /// of 2.7 GB" while the disk is changed (see
+        /// `listing::progress_text`), or "Stopping", with `stopping` true,
+        /// once Esc said so. Asked now and then, as nothing tells it.
+        #[qinvokable]
+        fn progress(self: &Koil) -> QString;
+
         /// Whether the user stopped waiting (Esc) for what was asked last of
         /// those that wait (see `waiting`), so it isn't asked again.
         #[qinvokable]
@@ -642,7 +652,9 @@ pub struct KoilRust {
     find_skip: QString,
     dirs_first: bool,
     waiting: QString,
-    stoppable: bool,
+    changes_disk: bool,
+    /// How far what changes the disk is (see `changing`), while it runs.
+    progress: Option<Arc<Progress>>,
     /// See `was_stopped`.
     stopped: bool,
     koil: Current,
@@ -1267,22 +1279,23 @@ const STOPPED: &str = "Stopped waiting";
 
 impl qobject::Koil {
     /// Runs `job` on a thread of its own (see `work::run`, also for
-    /// `moment`), while `waiting` says what for, and Esc stops waiting if
-    /// `stoppable`; then it's None. None too if the job panicked. Called
-    /// while it waits already (a signal's), it runs `job` itself.
+    /// `moment` and `on_esc`), while `waiting` says what for; it's None if
+    /// Esc stopped waiting. None too if the job panicked. Called while it
+    /// waits already (a signal's), it runs `job` itself.
     fn in_work<T: Send + 'static>(
         mut self: Pin<&mut Self>,
         waiting: &str,
-        (moment, stoppable): (Duration, bool),
+        (moment, on_esc): (Duration, OnEsc),
         job: impl FnOnce() -> T + Send + 'static,
     ) -> Option<T> {
         if !self.waiting.is_empty() {
             return Some(job());
         }
-        self.as_mut().set_stoppable(stoppable);
+        let leaves = matches!(on_esc, OnEsc::Leave);
+        self.as_mut().set_changes_disk(!leaves);
         self.as_mut().set_waiting(QString::from(waiting));
-        let done = work::run(moment, stoppable, job);
-        self.as_mut().rust_mut().stopped = stoppable && done.is_none();
+        let done = work::run(moment, on_esc, job);
+        self.as_mut().rust_mut().stopped = leaves && done.is_none();
         self.as_mut().set_waiting(QString::default());
         done
     }
@@ -1293,26 +1306,26 @@ impl qobject::Koil {
     fn with_koil<T: Send + 'static>(
         mut self: Pin<&mut Self>,
         waiting: &str,
-        (moment, stoppable): (Duration, bool),
+        (moment, on_esc): (Duration, OnEsc),
         job: impl FnOnce(&mut koil_core::Koil, &Sizes) -> T + Send + 'static,
     ) -> Option<T> {
         // A sync would only be in its way.
         self.as_mut().rust_mut().koil.stop_reading();
         let (mut koil, sizes) = (self.koil.clone(), self.sizes.clone());
-        let (koil, result) = self
-            .as_mut()
-            .in_work(waiting, (moment, stoppable), move || {
-                let result = job(&mut koil, &sizes);
-                (koil, result)
-            })?;
+        let (koil, result) = self.as_mut().in_work(waiting, (moment, on_esc), move || {
+            let result = job(&mut koil, &sizes);
+            (koil, result)
+        })?;
         self.rust_mut().koil.set(koil);
         Some(result)
     }
 
     /// Runs `job`, which has Koil change files (an apply, an undo, a create),
     /// as `with_koil` does, keeping what it did as it goes, for a Koil
-    /// that's killed meanwhile (see `History::start`). It can't be stopped.
-    /// The history is merged after it.
+    /// that's killed meanwhile (see `History::start`), and telling how far
+    /// it is (see `progress`). Esc has it stop as soon as it can, which it
+    /// then fails with (`KoilError::ApplyStopped`, `UndoStopped`). The
+    /// history is merged after it.
     fn changing<T: Send + 'static>(
         mut self: Pin<&mut Self>,
         waiting: &str,
@@ -1320,15 +1333,22 @@ impl qobject::Koil {
     ) -> Option<T> {
         let running = self.as_mut().rust_mut().history.start();
         let indexes = self.indexes.clone();
-        self.with_koil(waiting, (BLOCKS_FOR, false), move |koil, _| {
-            let done = match running {
-                Some(running) => koil.recording(move |ran| running.add(ran), job),
-                None => job(koil),
-            };
-            // Before the watcher tells.
-            indexes.changed();
-            done
-        })
+        let progress = Arc::new(Progress::default());
+        self.as_mut().rust_mut().progress = Some(progress.clone());
+        let on_esc = OnEsc::Stop(progress.clone());
+        let done = self
+            .as_mut()
+            .with_koil(waiting, (BLOCKS_FOR, on_esc), move |koil, _| {
+                let done = koil.with_progress(progress, |koil| match running {
+                    Some(running) => koil.recording(move |ran| running.add(ran), job),
+                    None => job(koil),
+                });
+                // Before the watcher tells.
+                indexes.changed();
+                done
+            });
+        self.rust_mut().progress = None;
+        done
     }
 
     /// Runs `job`, which has Koil read the disk, as `with_koil` does, until
@@ -1346,7 +1366,7 @@ impl qobject::Koil {
         };
         let stop = Arc::new(AtomicBool::new(false));
         let stopped = Arc::clone(&stop);
-        let read = self.with_koil("Reading", (moment, true), move |koil, _| {
+        let read = self.with_koil("Reading", (moment, OnEsc::Leave), move |koil, _| {
             koil.until(stopped, job)
         });
         if read.is_none() {
@@ -1367,7 +1387,9 @@ impl qobject::Koil {
             return Some(job(&self.koil, &self.sizes));
         }
         let (koil, sizes) = (self.koil.clone(), self.sizes.clone());
-        self.in_work("Reading", (BLOCKS_FOR, true), move || job(&koil, &sizes))
+        self.in_work("Reading", (BLOCKS_FOR, OnEsc::Leave), move || {
+            job(&koil, &sizes)
+        })
     }
 
     fn watch(self: Pin<&mut Self>) {
@@ -1648,7 +1670,9 @@ impl qobject::Koil {
     fn skips(mut self: Pin<&mut Self>, dir: &QString, skip: &QString) -> QString {
         let stop = Arc::new(AtomicBool::new(false));
         let job = self.skips_in(dir, skip, Arc::clone(&stop));
-        let found = self.as_mut().in_work("Looking", (BLOCKS_FOR, true), job);
+        let found = self
+            .as_mut()
+            .in_work("Looking", (BLOCKS_FOR, OnEsc::Leave), job);
         found.unwrap_or_else(|| {
             stop.store(true, Ordering::Relaxed);
             to_json(&Skips {
@@ -1773,19 +1797,19 @@ impl qobject::Koil {
             Err(why) => return to_json(&failed(format!("Can't make a dir to unpack in: {why}"))),
         };
         let stop = unpacking.stop.clone();
-        let updated = self
-            .as_mut()
-            .with_koil("Unpacking", (BLOCKS_FOR, true), move |koil, _| {
-                let updated = match unpacking.give_ids(koil, &text, &mut hidden) {
-                    Ok(()) => update(koil, &text, &hidden),
-                    Err(problem) => listing::Updated {
-                        message: problem.message.clone(),
-                        problems: vec![problem],
-                        ..listing::Updated::default()
-                    },
-                };
-                (updated, unpacking)
-            });
+        let updated =
+            self.as_mut()
+                .with_koil("Unpacking", (BLOCKS_FOR, OnEsc::Leave), move |koil, _| {
+                    let updated = match unpacking.give_ids(koil, &text, &mut hidden) {
+                        Ok(()) => update(koil, &text, &hidden),
+                        Err(problem) => listing::Updated {
+                            message: problem.message.clone(),
+                            problems: vec![problem],
+                            ..listing::Updated::default()
+                        },
+                    };
+                    (updated, unpacking)
+                });
         let Some((updated, unpacking)) = updated else {
             stop.store(true, Ordering::Relaxed);
             return to_json(&failed(STOPPED.to_string()));
@@ -1873,7 +1897,7 @@ impl qobject::Koil {
         let stopped = Arc::clone(&stop);
         let paths = self
             .as_mut()
-            .in_work("Unpacking", (BLOCKS_FOR, true), move || {
+            .in_work("Unpacking", (BLOCKS_FOR, OnEsc::Leave), move || {
                 archive::unpack(&path, &places, &into, &stopped)
             });
         unpacked(paths.unwrap_or_else(|| {
@@ -1952,7 +1976,7 @@ impl qobject::Koil {
             _ => "",
         };
         let kind = match slow {
-            true => self.in_work("Reading", (BLOCKS_FOR, true), ask),
+            true => self.in_work("Reading", (BLOCKS_FOR, OnEsc::Leave), ask),
             false => Some(ask()),
         };
         QString::from(kind.unwrap_or_default())
@@ -1971,6 +1995,17 @@ impl qobject::Koil {
             "dirsFirst": settings.sort.dirs_first,
             "findSkip": settings.find_skip.join(","),
         }))
+    }
+
+    fn progress(&self) -> QString {
+        let waiting = self.waiting.to_string();
+        let stopping = self.progress.as_ref().is_some_and(|p| p.is_stopping());
+        let text = match &self.progress {
+            _ if stopping => "Stopping".to_string(),
+            Some(progress) => listing::progress_text(&waiting, &progress.so_far()),
+            None => waiting,
+        };
+        to_json(&json!({ "text": text, "stopping": stopping }))
     }
 
     fn was_stopped(&self) -> bool {
@@ -2093,7 +2128,7 @@ impl qobject::Koil {
 
     fn apply(mut self: Pin<&mut Self>, picked: &QString, for_good: bool) -> QString {
         let failed = |message: String, lost: Vec<String>| {
-            let failed = json!({ "ok": false, "message": message, "spans": [], "unapply": null, "forGood": lost });
+            let failed = json!({ "ok": false, "stopped": false, "message": message, "spans": [], "unapply": null, "forGood": lost });
             to_json(&failed)
         };
         if let Some(busy) = self.busy() {
@@ -2131,9 +2166,16 @@ impl qobject::Koil {
         // The apply it made, if it ran anything.
         // As many as the confirmation listed, not Koil's steps (a swap
         // takes three), of each kind, and how many are left to apply later.
-        let (changes, kinds) = (actions.len(), listing::action_kinds(&actions));
+        // Stopped, what it had done by then.
+        let stopped = match &applied {
+            Err(KoilError::ApplyStopped { done, .. }) => Some(done),
+            _ => None,
+        };
+        let done = stopped.unwrap_or(&actions);
+        let (changes, kinds) = (done.len(), listing::action_kinds(done));
+        let stopped = stopped.is_some();
         let history = this.koil.history();
-        let made = (applied.is_ok() && history.len() > had).then(|| history.last());
+        let made = ((applied.is_ok() || stopped) && history.len() > had).then(|| history.last());
         let unapply = made.flatten().map(|made| Unapply {
             time: made.time,
             changes,
@@ -2147,7 +2189,10 @@ impl qobject::Koil {
         };
         let applied = (applied
             .map(|report| counted_message(Report { changes, ..report }, "applied", &kinds, &left)))
-        .map_err(|e| listing::describe_apply(&this.koil, &e));
+        .map_err(|e| match stopped {
+            true => listing::describe_apply(&this.koil, &e) + &left,
+            false => listing::describe_apply(&this.koil, &e),
+        });
         // The sizes kept that it changed, before the watcher tells.
         for action in &actions {
             for path in action.removes().into_iter().chain(action.creates()) {
@@ -2160,7 +2205,7 @@ impl qobject::Koil {
             Ok(said) => (true, said),
             Err(message) => (false, (message, Vec::new())),
         };
-        let applied = json!({ "ok": ok, "message": message, "spans": spans, "unapply": unapply, "forGood": [] });
+        let applied = json!({ "ok": ok, "stopped": stopped, "message": message, "spans": spans, "unapply": unapply, "forGood": [] });
         to_json(&applied)
     }
 
@@ -2430,7 +2475,7 @@ impl qobject::Koil {
         }
         let path = self
             .as_mut()
-            .in_work("Connecting", (BLOCKS_FOR, true), move || {
+            .in_work("Connecting", (BLOCKS_FOR, OnEsc::Leave), move || {
                 remote::share_path(&location)
             });
         match path.flatten() {

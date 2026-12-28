@@ -238,6 +238,29 @@
   blocked, so the list doesn't show it so. The list to apply doesn't say
   which have no trash before: asking the disk for each line, for every
   list, would be slow on a share, and the question after says.
+- **Stopping an apply** (koil-core's `Progress`, `Koil::with_progress`; read
+  its CLAUDE.md), also an undo and a create: `changing` gives koil-core one,
+  which says how far it is and stops it, both from Qt's thread. While
+  it's waited for, main.qml's `progressTimer` asks `Koil.progress` for what
+  the status line says 10 times a second, as each step telling it would be
+  thousands of events: "Applying 3 of 12: 1.2 of 2.7 GB… (Esc to stop)"
+  (`listing::progress_text`: the change it's at, counted as the question
+  lists them, so a swap is two; what's copied of what there is to copy,
+  which a move to another disk is too; and how many files were deleted for
+  good). Sizes rather than a percent, as 1% of a big copy can take minutes,
+  and then nothing seems to happen. Esc doesn't wait for the file it's
+  at, which can be all of it: what it's copying is removed again, so each
+  change is made whole or not at all ("Stopping" meanwhile, as removing many
+  files takes a moment), but a swap, once begun, is finished. Only a delete
+  for good stops halfway through a folder, as that keeps what's left, and
+  the status line says a part of it is gone. What was done is in the
+  history, and what wasn't is pending still ("Stopped, 3 of 12 changes were
+  applied, 9 left", as an error, as "Stopped waiting" is). As after an
+  apply that left some out, the question is asked again (`askAgain`), with
+  those left picked: y goes on, and u undoes what was done (`Koil.apply`
+  gives its `unapply` then too), which the listing's own `u` couldn't while
+  changes are pending. Not when it wasn't asked, nor quitting (ZZ, `:conf q`),
+  where the window stays open. A create that was stopped opens nothing.
 - **Waiting** (work.rs; `waitForWork` in native.cpp): an apply, an
   undo and a create (Enter on a copy, and the copies made before a
   command or a file opens: a big folder's froze the window), what's
@@ -263,19 +286,21 @@
   `QEventLoop`, so the window draws: `Koil.waiting` ("Applying",
   "Reading", "Undoing", "Copying", "Creating", "Unpacking", "Connecting")
   shows in the status line, where
-  the position is ("Reading… (Esc to stop)" if `stoppable`), and a
+  the position is ("Reading… (Esc to stop)"), and a
   `WaitFilter` on the app drops the user's input (keys, clicks, the
   wheel, drops; a window's Close is refused, so quitting is too), but
-  Esc, which stops waiting for a read: `work::run` gives None, what the
+  Esc, which does what `work::OnEsc` says (the filter asks `Work::stop`).
+  It stops waiting for a read (`Leave`): `work::run` gives None, what the
   read gives is dropped, and Koil is as it was ("Stopped waiting"), its settings too, as
   `:set`, the sort menu and `g.` show them (`keepUsedSettings`: `gsm`
   stopped was then in use for vim, so `gsm` again did nothing); a walk
   ends there too (koil-core's `Koil::until`), but what waits for a server
   goes on; and `render` then shows the listing without what it asks the
   disk for (`listing::render_read`: where links point, which files can be
-  run), as koil has read it by then. An apply, an undo or a create can't be
-  stopped: it changes the disk, and
-  its history must be kept (if the app quits meanwhile, it still waits).
+  run), as koil has read it by then. An apply, an undo or a create
+  (`Koil.changesDisk`) isn't left to itself, as its history must be kept
+  (if the app quits meanwhile, it still waits): Esc has it stop (`Stop`),
+  and it's waited for until it did (see Stopping an apply).
   The work's thread can't reach the loop, which polls it every 10 ms.
   Qt's timers and signals do run in the loop: `syncListing` and
   `sortCounted` (`midway`), `checkFile` and `checkTimer` hold back while

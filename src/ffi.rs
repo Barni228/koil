@@ -61,6 +61,10 @@ mod bridge {
 
         /// Whether the work is done, or its thread ended.
         fn done(self: &Work) -> bool;
+
+        /// Esc, while it's waited for (see `work::OnEsc`). Whether to stop
+        /// waiting.
+        fn stop(self: &Work) -> bool;
     }
 
     unsafe extern "C++" {
@@ -267,10 +271,10 @@ mod bridge {
         fn important_capacity(path: &QString) -> i64;
 
         /// Waits for `work` in an event loop of its own, the user's input
-        /// dropped, but Esc if `stoppable`, which stops waiting (see
-        /// native.h). True if it waited till the work was done.
+        /// dropped, but Esc, which it tells the work (see native.h). True
+        /// if it waited till the work was done.
         #[cxx_name = "waitForWork"]
-        fn wait_for_work(work: &Work, stoppable: bool) -> bool;
+        fn wait_for_work(work: &Work) -> bool;
 
         /// Mounts the SMB share `url` (`smb://host/share`), as Finder's
         /// Connect to Server does, asking for a name and password if it
