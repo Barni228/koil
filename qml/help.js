@@ -41,6 +41,8 @@ function sections(help) {
                     + "In a file: save."],
                 ["`Space a`  `:conf apply`", "Apply, always listing the changes first (so does File > Apply "
                     + "Changes…)."],
+                ["Pending", "What there is to apply, also in other dirs, shows in the status line as you edit, like "
+                    + "`2 DELETE · 1 MOVE`; dimmed, it's from before an error that the listing has now."],
                 // In a browser it runs on the page's own thread, so nothing shows meanwhile.
                 ...(web ? [] : [["`Esc`", "While Koil applies, undoes or copies, which the status line says how "
                     + "far it is with: stop. A file or folder being copied isn't left half copied, what was done "

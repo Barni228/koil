@@ -101,8 +101,11 @@ fn copies() {
     ];
     let (text, hidden) = paste(&koil, &lines);
 
-    // Before the update, they're new entries with nothing wrong.
-    assert_eq!(listing::check(&koil, &text, &hidden), []);
+    // Before the update, they're new entries with nothing wrong, counted
+    // as the copies it makes them.
+    let checked = listing::check(&koil, &text, &hidden);
+    assert_eq!(checked.problems, []);
+    assert_eq!(checked.pending.unwrap().text, "5 COPY · 1 ADD");
     let pending = listing::pending_lines(&koil, &text, &hidden, &Default::default());
     assert_eq!(pending.pending, [1, 2, 3, 4, 5]);
     // Enter copies one, rather than creating it.

@@ -32,9 +32,15 @@ ApplicationWindow {
     // field (see Editor.problems).
     property var problems: []
     property var pathProblems: []
-    // Whether Koil is still looking for `problems`, on a share whose server
-    // is slow (see checkListing).
+    // Whether Koil is still looking for `problems`, as the listing has many
+    // changes, or is on a share whose server is slow (see checkListing).
     property bool checking: false
+    // How many changes of each kind there are to apply, also in other dirs,
+    // which the status line shows, as listing::Pending: `{ text, spans }`;
+    // and whether that's from before, as the listing has an error now, or
+    // is another one, which Koil is still looking at.
+    property var pendingKinds: ({ text: "", spans: [] })
+    property bool pendingKindsOld: false
     // The editor vim edits: the listing's (or the file's), the path field,
     // or the command-line window (see activate).
     property Editor activeView: editorView
@@ -2113,28 +2119,42 @@ ApplicationWindow {
         return hiddenMade.json;
     }
 
-    // Finds the listing's problems. On a share whose server takes a while to
-    // answer, they come later (see listingChecked), and until then those
-    // found last stay, but none of another listing's (`shown`: it was shown
-    // anew).
+    // Finds the listing's problems, and what's pending in it. With many
+    // changes, or on a share whose server takes a while to answer, they come
+    // later (see listingChecked), and until then those found last stay, but
+    // no problems of another listing's (`shown`: it was shown anew).
     function checkListing(shown) {
         checkTimer.stop();
-        koilAtText();
-        const found = listing ? koil.check(editorView.textArea.text, hiddenJson(editorView.hidden)) : "[]";
-        checking = found === "";
-        if (!checking)
-            problems = JSON.parse(found);
-        else if (shown)
+        if (!listing) {
+            checking = false;
             problems = [];
+            return;
+        }
+        koilAtText();
+        const found = koil.check(editorView.textArea.text, hiddenJson(editorView.hidden));
+        checking = found === "";
+        if (!checking) {
+            takeChecked(JSON.parse(found));
+        } else if (shown) {
+            problems = [];
+            pendingKindsOld = true;
+        }
     }
 
-    // The problems checkListing asked for last, which took a while to find.
-    // Edited since, they're of another text, and it's checked again in a
-    // moment.
+    // What checkListing asked for last, which took a while to find. Edited
+    // since, it's of another text, which is checked again in a moment.
     function listingChecked(found) {
         checking = false;
         if (listing && !checkTimer.running)
-            problems = JSON.parse(found);
+            takeChecked(JSON.parse(found));
+    }
+
+    // Shows what Koil found in the listing (a listing::Checked).
+    function takeChecked(found) {
+        problems = found.problems;
+        pendingKindsOld = found.pending === null;
+        if (!pendingKindsOld)
+            pendingKinds = found.pending;
     }
 
     // Find and Replace (`replace`): in :help while it's open (its `/`),
@@ -4243,14 +4263,19 @@ ApplicationWindow {
             }, null, null, { keywords: changeKeywords, yes: "Delete Permanently", cancel: true, noEnter: true });
     }
 
+    // Where the words of kinds of change are in `text` (`spans`, see
+    // listing::kinds), each with its kind, which colors it.
+    function kindSpans(text, spans) {
+        return spans.map(([start, length]) => [start, length, changeKeywords[text.slice(start, start + length)]]);
+    }
+
     // Shows what an apply, undo or discard did, `{ ok, message, spans }`,
     // or why it failed: the words of the kinds of change an apply or undo
     // made in their colors (`spans`, see listing::kinds), as in the list
     // it asked about.
     function report(r) {
-        const kind = ([start, length]) => [start, length, changeKeywords[r.message.slice(start, start + length)]];
         if (r.ok)
-            vim.showMessage(r.message, false, (r.spans || []).map(kind));
+            vim.showMessage(r.message, false, kindSpans(r.message, r.spans || []));
         else
             vim.showError(r.message);
     }
@@ -5307,7 +5332,7 @@ ApplicationWindow {
         onPreviewRead: (path, preview) => root.previewRead(path, preview)
         onInfoRead: (path, info) => root.infoRead(path, info)
         onPastedLooked: (ids, looks) => root.scratchLooked(ids, looks)
-        onChecked: problems => root.listingChecked(problems)
+        onChecked: found => root.listingChecked(found)
         onPathColored: (line, syntax) => {
             if (root.listing && line === root.pathLine)
                 root.pathSyntax = JSON.parse(syntax);
@@ -6317,6 +6342,10 @@ ApplicationWindow {
         waiting: root.progress ? root.progress.text : koil.waiting
         // Not once it was asked to.
         stoppable: !root.progress || !root.progress.stopping
+        // Not over a file, whose they aren't.
+        pending: root.listing ? root.pendingKinds.text : ""
+        pendingSpans: root.kindSpans(root.pendingKinds.text, root.pendingKinds.spans)
+        pendingOld: root.pendingKindsOld
     }
 
     // What Tab can complete in the command line, once it shows the options.

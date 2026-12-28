@@ -983,17 +983,56 @@ pub(crate) fn utf16_len(s: &str) -> usize {
     s.chars().map(char::len_utf16).sum()
 }
 
-/// The warnings and errors in the edited listing (see `Koil::check`), sorted
-/// by line.
-pub fn check(koil: &Koil, text: &str, hidden: &[Hidden]) -> Vec<Problem> {
+/// What [`check`] says of the listing as it's edited.
+#[derive(Debug, Default, PartialEq, Eq, Serialize)]
+pub struct Checked {
+    /// Its warnings and errors, sorted by line.
+    pub problems: Vec<Problem>,
+    /// What applying would do, had it been updated. None with an error, as
+    /// it can't be read then.
+    pub pending: Option<Pending>,
+}
+
+/// How many changes of each kind there are to apply (see [`kinds`]), also
+/// in other dirs. Empty if there are none.
+#[derive(Debug, Default, PartialEq, Eq, Serialize)]
+pub struct Pending {
+    pub text: String,
+    pub spans: Vec<[usize; 2]>,
+}
+
+/// Reads the edited listing into a copy of `koil`, as the next update will
+/// into it: what's wrong with it, and what's pending then.
+pub fn check(koil: &Koil, text: &str, hidden: &[Hidden]) -> Checked {
     let parsed = read(koil, text, hidden);
     let mut problems = parsed.problems.clone();
-    match koil.check(&parsed.entries) {
-        Ok(warnings) => problems.extend(warning_problems(&parsed, &warnings)),
+    let mut read = koil.clone();
+    let mut pending = None;
+    match read.update(&parsed.entries) {
+        Ok(warnings) => {
+            // With one already, the line it's on wasn't read.
+            pending = problems.is_empty().then(|| pending_kinds(&read, &parsed));
+            problems.extend(warning_problems(&parsed, &warnings));
+        }
         Err(error) => problems.extend(update_problems(koil, &parsed, &error)),
     }
     problems.sort_by_key(|p| p.line);
-    problems
+    Checked { problems, pending }
+}
+
+/// What applying would do, `koil` having read `parsed`. An entry from a zip
+/// is new to it, but the update makes it a copy (see [`Zipped`]).
+fn pending_kinds(koil: &Koil, parsed: &Parsed) -> Pending {
+    let zipped: HashSet<PathBuf> = (parsed.zipped.iter())
+        .map(|zipped| koil.current_dir().join(&parsed.entries[zipped.entry].name))
+        .collect();
+    let changes = koil.changes();
+    let words = changes.iter().map(|change| match &change.action {
+        Action::CreateFile(path) | Action::CreateDir(path) if zipped.contains(path) => "COPY",
+        action => action_word(action),
+    });
+    let (text, spans) = kinds(&count_kinds(words), 0);
+    Pending { text, spans }
 }
 
 fn update_problems(koil: &Koil, parsed: &Parsed, error: &UpdateError) -> Vec<Problem> {

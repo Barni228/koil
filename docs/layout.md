@@ -25,7 +25,8 @@
 - `src/install.rs`: the `koil` command on macOS, which the Settings window
   installs and removes (see The koil command). Its tests use a temp dir.
 - `src/listing.rs`: the listing as text, without Qt: `render`, `parse`
-  (and `read`, through koil-core's `read_shown`), `check`, `update` (read
+  (and `read`, through koil-core's `read_shown`), `check` (its problems,
+  and how many changes are pending), `update` (read
   it into koil, then navigate), a path as QML takes it (`unicode`), the confirmations'
   lines (`actions`, `history`), the path field's regex parts
   (`path_syntax`), what Tab completes in it (`complete`), the file `:e`
@@ -94,8 +95,8 @@
 - `src/work.rs`: what may take long, on a thread of its own while the
   window draws (`run`, see Waiting), with what Esc does to it (`OnEsc`,
   see Stopping an apply), and what nobody waits for, of which
-  only the newest matters (`Newest`: the previews, what's asked of a
-  share as the user types, and the listing's syncs).
+  only the newest matters (`Newest`: the previews, what's asked of the
+  disk as the user types, and the listing's syncs).
 - `src/allocated.rs`: on Windows, the space the files in a dir take on
   disk (`allocated_in`), as the dir has it (see Dir sizes).
 - `src/archive.rs`: what a zip has, from its index (`Archive`), and what

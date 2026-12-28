@@ -85,10 +85,10 @@ pub mod qobject {
         #[qsignal]
         fn synced(self: Pin<&mut Koil>);
 
-        /// The problems of the listing given to `check` last, which that
-        /// couldn't give at once, as it gives them, on the GUI thread.
+        /// What `check` found in the listing given to it last, which it
+        /// couldn't give at once, as it gives it, on the GUI thread.
         #[qsignal]
-        fn checked(self: Pin<&mut Koil>, problems: QString);
+        fn checked(self: Pin<&mut Koil>, found: QString);
 
         /// The parts of the pattern in the path field `line`, given to
         /// `path_syntax` last, which that couldn't give at once, as it gives
@@ -303,10 +303,12 @@ pub mod qobject {
         ) -> QString;
 
         /// The warnings and errors in the listing `text`, whose icons hide
-        /// `hidden` (JSON, as vim keeps it), as a list of `listing::Problem`.
-        /// On a share, whose server may not answer, they're looked for on a
-        /// thread, and if that takes more than a moment, this gives "", and
-        /// `checked` then gives them, unless it's asked again meanwhile.
+        /// `hidden` (JSON, as vim keeps it), and how many changes of each
+        /// kind it has to apply, as `listing::Checked` (`{ problems,
+        /// pending }`). They're looked for on a thread, and if that takes
+        /// more than a moment (many changes, or a share whose server may
+        /// not answer), this gives "", and `checked` then gives them,
+        /// unless it's asked again meanwhile.
         #[qinvokable]
         fn check(self: Pin<&mut Koil>, text: &QString, hidden: &QString) -> QString;
 
@@ -720,9 +722,9 @@ pub struct KoilRust {
     /// reading the last one, as it isn't waited for any more.
     previews: Newest<Option<PathBuf>, PREVIEWS>,
     preview_stop: Mutex<Arc<AtomicBool>>,
-    /// What's asked of a share as the user types (see `check` and
-    /// `path_syntax`), each apart, and how many times the problems were
-    /// asked for: only the last ones are given.
+    /// What's asked as the user types that can take a while (see `check`
+    /// and `path_syntax`), each apart, and how many times the problems
+    /// were asked for: only the last ones are given.
     typed: Newest<Typed, 1>,
     checks: u64,
     /// Finds what words being typed find (see `find`), those on a share
@@ -815,6 +817,9 @@ impl DerefMut for Current {
 #[derive(Clone, PartialEq, Eq, Hash)]
 enum Typed {
     Problems,
+    /// Those on a share, apart: one whose server is gone would hold up the
+    /// others.
+    RemoteProblems,
     Path,
     /// What the scratchpad shows of what's pasted in it.
     Pasted,
@@ -1773,20 +1778,24 @@ impl qobject::Koil {
         // Those pasted: the others are the open dir's.
         let ids = hidden.iter().filter_map(|h| h.text.parse().ok().map(Id));
         let pasted = ids.filter(|&id| !self.koil.is_listed(id));
-        if !self.reads_remote(&[]) && !self.any_remote(pasted) {
+        let lane = match self.reads_remote(&[]) || self.any_remote(pasted) {
+            true => Typed::RemoteProblems,
+            false => Typed::Problems,
+        };
+        if cfg!(target_os = "emscripten") {
             return to_json(&listing::check(&self.koil, &text, &hidden));
         }
-        let (koil, thread) = (self.koil.clone(), self.qt_thread());
+        let (koil, thread) = (self.koil.shared(), self.qt_thread());
         let job = move || listing::check(&koil, &text, &hidden);
-        let give = move |problems| {
+        let give = move |found| {
             let _ = thread.queue(move |koil| {
                 if koil.checks == this {
-                    koil.checked(to_json(&problems));
+                    koil.checked(to_json(&found));
                 }
             });
         };
-        let problems = (self.typed).run_for(BLOCKS_FOR, Typed::Problems, job, give);
-        problems.map_or(QString::default(), |problems| to_json(&problems))
+        let found = (self.typed).run_for(BLOCKS_FOR, lane, job, give);
+        found.map_or(QString::default(), |found| to_json(&found))
     }
 
     fn update(

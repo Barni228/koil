@@ -4624,6 +4624,82 @@ TestCase {
         compare(position.textFormat, Text.PlainText);
     }
 
+    // The changes there are to apply show before the position, each kind in
+    // its color, and after the keys typed, so those don't move them. They
+    // give their room to a command line, to what's waited for, and to a
+    // message that needs it, but don't come and go as the cursor moves.
+    function test_statusPending() {
+        load("one two three\n".repeat(1200));
+        const bar = createTemporaryObject(statusLineComponent, tc.Window.contentItem,
+            { y: 250, width: 1200, vim: vim, theme: theme });
+        const pending = findChild(bar, "pending"), position = findChild(bar, "position");
+        const status = findChild(bar, "status"), typed = findChild(bar, "keys");
+        const left = item => item.mapToItem(bar, 0, 0).x, right = item => left(item) + item.width;
+        verify(!pending.visible);
+        compare(right(status), left(position));
+
+        bar.pending = "2 DELETE · 1 MOVE";
+        bar.pendingSpans = [[2, 6, "delete"], [13, 4, "rename"]];
+        verify(pending.visible);
+        const word = (kind, text) => "<font color=\"" + theme.changeColor(kind) + "\">" + text + "</font>";
+        compare(pending.text, "2 " + word("delete", "DELETE") + " · 1 " + word("rename", "MOVE"));
+        compare(pending.opacity, 1);
+        const at = left(pending);
+        compare(right(pending), left(position));
+        compare(right(status), at);
+        // beside a message
+        vim.showMessage("3 changes applied");
+        verify(pending.visible);
+        keys("<Esc>2d");
+        compare(typed.text, "2d");
+        compare(left(pending), at);
+        compare(right(typed), at);
+        keys("<Esc>");
+        compare(typed.text, "");
+        // from before, while the listing has an error
+        bar.pendingOld = true;
+        verify(pending.visible && pending.opacity < 1);
+        bar.pendingOld = false;
+
+        keys(":s");
+        verify(!pending.visible);
+        compare(right(status), left(position));
+        keys("<Esc>");
+        verify(pending.visible);
+        bar.waiting = "Applying";
+        verify(!pending.visible);
+        bar.waiting = "";
+        verify(pending.visible);
+        // The narrowest it fits in, wherever the cursor is.
+        for (let width = 100; !pending.visible || width === 100; width += 5)
+            bar.width = width;
+        for (const line of ["9G", "10G", "100G", "1000G", "$", "gg"]) {
+            keys(line);
+            verify(pending.visible, line);
+            verify(left(pending) >= bar.leftPadding, line);
+        }
+        bar.width -= 10;
+        verify(!pending.visible);
+        compare(right(status), left(position));
+        bar.width += 10;
+        verify(pending.visible);
+        // Zoomed in, it doesn't fit there, and zoomed out again it does.
+        const size = vim.fontSize;
+        vim.fontSize = size * 1.5;
+        verify(!pending.visible);
+        vim.fontSize = size;
+        verify(pending.visible);
+        // A message there's no room for beside it has all of it, until it
+        // goes, or in insert mode, until the user types on.
+        vim.showMessage("3 changes applied");
+        verify(!pending.visible);
+        keys("j");
+        compare(vim.message, "");
+        verify(pending.visible);
+        bar.pending = "";
+        verify(!pending.visible);
+    }
+
     // The mouse selects in the message, for Copy, until the editor's cursor
     // moves; a click only drops what's selected.
     function test_messageMouse() {

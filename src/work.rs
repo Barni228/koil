@@ -2,8 +2,8 @@
 //! drawing: what the user waits for (see `run`), an apply, and reading the
 //! listing (a pattern's walk, or a share's folder, see remote.rs, which can
 //! take minutes once its server is gone); and what they don't (see
-//! `Newest`), reading it again as it changes, the preview pane's and a
-//! share's problems.
+//! `Newest`), reading it again as it changes, the preview pane's and the
+//! listing's problems.
 
 use std::collections::HashMap;
 use std::collections::hash_map::Entry;

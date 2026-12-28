@@ -73,7 +73,9 @@
   (and `|`) count from its end. A line without one (that doesn't start
   with an icon or a space, then two spaces) is plain.
 - **Problems**: `Koil::check` runs 200 ms after the last edit
-  (`checkTimer`; on a share on a thread, see Waiting), and gives `{ line, column, severity, message }`; Editor.qml
+  (`checkTimer`; on a thread, see Waiting), and gives `{ line, column,
+  severity, message }` of each, and what's pending (see Pending changes in
+  docs/apply.md); Editor.qml
   draws each from `column` (where the name starts) to the line's end.
   Everything else (squiggles, the message after the line, the hover, `gh`)
   works as before. A failed update gives the path's problems apart

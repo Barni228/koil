@@ -6,8 +6,9 @@ import QtQuick.Controls
 import "text.js" as Txt
 
 // The status line under the editor: vim's message, mode or command line
-// (with its cursor and selection, which the mouse sets too), and the
-// cursor's position or what vim or Koil waits for. A command line too long
+// (with its cursor and selection, which the mouse sets too), the changes
+// there are to apply, and the cursor's position or what vim or Koil waits
+// for. A command line too long
 // for it wraps, its rows before the last over the editor (see Long command
 // lines), and so does a message (see Long messages).
 Pane {
@@ -19,6 +20,12 @@ Pane {
     // see Koil.waiting), and whether Esc stops it.
     property string waiting: ""
     property bool stoppable: false
+    // How many changes of each kind there are to apply (`2 DELETE · 1
+    // MOVE`, or "" for none), the parts of it in a color (as Vim's
+    // messageLook has them), and whether that's from before, so dimmed.
+    property string pending: ""
+    property var pendingSpans: []
+    property bool pendingOld: false
     // The command line's parts in their colors (see Vim.commandLineParts),
     // and where each of its rows starts (see wrapCommandLine): none
     // without one.
@@ -112,6 +119,11 @@ Pane {
         return r + 1 < rows.length ? rows[r + 1] : bar.vim.commandLine.length + 1;
     }
 
+    // How wide `text` is in `font` (statusFont's, whose changes it follows).
+    function textWidth(text, font) {
+        return text && font.pixelSize > 0 ? statusFont.advanceWidth(text) : 0;
+    }
+
     // How wide the command line's [from, to) is.
     function commandWidth(from, to) {
         return to > from ? statusFont.advanceWidth(bar.vim.commandLine.slice(from, to)) : 0;
@@ -183,7 +195,7 @@ Pane {
 
         objectName: "status"
         anchors.left: parent.left
-        anchors.right: position.left
+        anchors.right: keysView.left
         // A message too long to fit loses its middle, as its end often
         // says why (a path can be long): one that changes as it comes, or
         // one folded (see messageView). Styled text loses only its end.
@@ -377,6 +389,40 @@ Pane {
         }
     }
 
+    // The keys typed of a command so far. Before what's pending, so that
+    // stays where it is as they're typed.
+    Label {
+        id: keysView
+
+        objectName: "keys"
+        anchors.right: pendingView.left
+        font: position.font
+        textFormat: Text.PlainText
+        text: position.waitingFor ? "" : bar.vim.pendingKeys
+    }
+
+    // The changes to apply. Not while a command line needs the room, nor a
+    // message (until the user types on) or the mode that doesn't fit beside
+    // them. With room for any position in most files, so they don't come
+    // and go as the cursor moves.
+    Label {
+        id: pendingView
+
+        readonly property string beside: bar.vim.message !== "" && !bar.vim.messageRead ? bar.vim.message : bar.mode.text
+        readonly property real room: bar.availableWidth - bar.textWidth(beside, statusFont.font)
+            - Math.max(position.width, bar.textWidth("    99999:999", statusFont.font))
+
+        objectName: "pending"
+        visible: bar.pending !== "" && !position.waitingFor && bar.vim.commandLine === "" && implicitWidth <= room
+        width: visible ? implicitWidth : 0
+        anchors.right: position.left
+        leftPadding: 2 * bar.vim.fontSize
+        opacity: bar.pendingOld ? 0.5 : 1
+        font: position.font
+        textFormat: Text.StyledText
+        text: bar.coloredHtml(bar.pending, bar.pendingSpans)
+    }
+
     Label {
         id: position
 
@@ -394,6 +440,6 @@ Pane {
         // would be found again at every key it runs. Or what vim waits
         // for (a shell command), or Koil (an apply, a share's folder).
         textFormat: waitingFor ? Text.StyledText : Text.PlainText
-        text: waitingFor ? bar.coloredHtml(stop.text, stop.spans) : bar.vim.pendingKeys + "    " + bar.vim.positionLabel()
+        text: waitingFor ? bar.coloredHtml(stop.text, stop.spans) : "    " + bar.vim.positionLabel()
     }
 }

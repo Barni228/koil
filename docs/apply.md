@@ -121,6 +121,31 @@
   quitting is whether to quit without the changes; there, what's left out is lost with them
   ("Apply 2 of these 5 changes and quit without the rest?"), and there's
   no Discard, as No quits without them all.
+- **Pending changes** (`listing::Pending`, `StatusLine.pending`): how
+  many changes of each kind there are to apply, "2 DELETE · 1 MOVE",
+  shows in the status line before the position, in the words, order and
+  colors an apply says what it did in. A deleted line is just gone, and
+  what's changed in another dir isn't in the listing, so only the
+  title's `•` said there was any of it. On the right, as messages, the
+  mode and the command line take the left in turn. It's what applying
+  would list now, before any update: `listing::check` reads the edits
+  into a copy of koil-core's Koil anyway, to find the problems, and
+  counts that one's `changes`, so it comes 200 ms after the last edit,
+  with them. An entry pasted from a zip is new to that copy, but counted
+  as the COPY the update makes it. With an error the edits can't be
+  read, so there's no telling: the counts from before stay, dimmed
+  (`pendingKindsOld`), as none would say nothing is pending; so do they
+  while another listing's are still being counted. Counting 5,000
+  changes takes some 100 ms, over three times what the check did, so
+  it's all on a thread (see Waiting). It isn't shown over a file, whose
+  changes it would seem to be, nor with a command line, nor a message
+  (until the user types on) or a mode that doesn't fit beside it, which
+  would lose its middle or go over the text. Else it shows wherever it
+  fits, with room left for a position of five digits and three (`room`):
+  it was hidden once it took more than half of what the position left,
+  so four kinds went as the cursor got to line 10, whose position is a
+  digit longer. The keys typed of a command (`keysView`) are left of it,
+  or each would move it.
 - **Undo history** (`undoApply`, koil-core's `Koil::undoable` and
   `Koil::undo_some`): `Space u` (from the listing or the path field)
   updates (vim's undo may have taken the buffer back past an update) and
@@ -345,7 +370,10 @@
   problems (`check`) and the path field's colors (`pathSyntax`) are looked
   for on a thread (`Newest`, one at a time, then the last one asked for),
   which Qt's waits 50 ms for, and come later if it takes more (`checked`,
-  `pathColored`; `checking` meanwhile, for `sortCounted`). Measured with
+  `pathColored`; `checking` meanwhile, for `sortCounted`). The problems are
+  so on this computer's disks too, as counting many changes takes a while
+  (see Pending changes), in a lane of their own (`Typed::Problems`), which
+  a share that hangs doesn't hold up. Measured with
   the server paused (`docker pause`) and smbfs's cache run out (30 s):
   `-` from a file froze for 15 s in `render`'s `looks`, and so did the
   check after a key, and `pathSyntax` after both. So does a check of a

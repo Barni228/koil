@@ -741,7 +741,7 @@ fn test_update_errors() {
     );
     assert_eq!(updated.message, problems[0].3);
     // check says the same, without changing anything
-    assert_eq!(check(&koil, &text, &hidden), updated.problems);
+    assert_eq!(check(&koil, &text, &hidden).problems, updated.problems);
 }
 
 /// `text` as the editor gives it back: Qt ends a line at each of these, or
@@ -812,10 +812,66 @@ fn test_dir_named_as_the_home_dir() {
 fn test_check_warnings() {
     let (_temp, koil) = koil();
     let text = format!("{}\n-dash", render(&koil).text);
-    let problems = check(&koil, &text, &render(&koil).hidden);
+    let checked = check(&koil, &text, &render(&koil).hidden);
+    let problems = checked.problems;
     assert_eq!(problems.len(), 1);
     assert_eq!(problems[0].line, 3);
     assert_eq!(problems[0].severity, Severity::Warning);
+    // it can be applied all the same
+    assert_eq!(checked.pending.unwrap().text, "1 ADD");
+}
+
+/// What's pending is counted as the listing is edited, before an update
+/// reads it: what applying would list after one.
+#[test]
+fn test_check_pending() {
+    let (_temp, mut koil) = koil();
+    let pending = |koil: &Koil, text: &str, hidden: &[Hidden]| check(koil, text, hidden).pending;
+    let rendered = render(&koil);
+    assert_eq!(
+        pending(&koil, &rendered.text, &rendered.hidden),
+        Some(Pending::default())
+    );
+    let (text, hidden) = edited(&rendered, |line, name| match name {
+        "file.rs" => Some(line.replace("file.rs", "main.rs")),
+        "notes" => None,
+        _ => Some(format!("{line}\nnew/inside.txt")),
+    });
+    let found = pending(&koil, &text, &hidden).unwrap();
+    assert_eq!(found.text, "2 ADD · 1 DELETE · 1 MOVE");
+    assert_eq!(found.spans, [[2, 3], [10, 6], [21, 4]]);
+    assert!(!koil.has_changes());
+    // the update has as many
+    assert!(update_listing(&mut koil, &text, &hidden).ok);
+    let rendered = render(&koil);
+    let shown = pending(&koil, &rendered.text, &rendered.hidden);
+    let mut texts = action_texts(&koil);
+    texts.sort();
+    assert_eq!(
+        texts.iter().map(|t| &t[..3]).collect::<Vec<_>>(),
+        ["ADD", "ADD", "DEL", "MOV"]
+    );
+    assert_eq!(shown.unwrap().text, found.text);
+
+    // those of another dir count too
+    let settings = koil.settings().clone();
+    navigate(&mut koil, &rendered.path, &settings, Some("dir"));
+    let rendered = render(&koil);
+    let text = format!("{}\nmore", rendered.text);
+    let found = pending(&koil, &text, &rendered.hidden).unwrap();
+    assert_eq!(found.text, "3 ADD · 1 DELETE · 1 MOVE");
+
+    // with an error there's no telling: the same name twice, and an icon
+    // that hides no ID, whose line would count as deleted
+    let twice = format!("{text}\nmore");
+    assert_eq!(pending(&koil, &twice, &rendered.hidden), None);
+    let icon = "\u{f15b}".to_string();
+    let hidden = [Hidden {
+        at: 0,
+        text: "no ID".into(),
+        icon: icon.clone(),
+    }];
+    assert_eq!(pending(&koil, &format!("{icon}  a"), &hidden), None);
 }
 
 #[test]
@@ -1294,7 +1350,7 @@ fn test_name_not_unicode() {
         .position(|n| *n == name.to_string_lossy())
         .unwrap();
     assert_eq!(pending(&koil, text, hidden), Vec::<usize>::new());
-    assert_eq!(check(&koil, text, hidden), []);
+    assert_eq!(check(&koil, text, hidden).problems, []);
     let path = koil.current_dir().join(&name);
     let why = format!(
         "Koil can't use `{}`, as its path isn't valid Unicode",
