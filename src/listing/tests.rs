@@ -2106,6 +2106,108 @@ fn test_up() {
     assert_eq!(render(&koil).names, ["src/", "a.rs"]);
 }
 
+/// Where `g-` goes from the entry `name` of the listing `text`, once it's
+/// opened: the listing there, and the line `g-` puts the cursor on.
+fn go_to_folder(
+    koil: &mut Koil,
+    (text, hidden): (&str, &[Hidden]),
+    name: &str,
+) -> (Rendered, Option<usize>) {
+    let line = text.split('\n').position(|line| line.ends_with(name));
+    let to = folder_on_line(koil, text, hidden, line.unwrap());
+    assert_eq!((to.message.as_str(), to.hidden), ("", false));
+    let (path, settings) = (show_path(koil.current_dir()), koil.settings().clone());
+    let updated = super::update(koil, &path, text, hidden, &settings, Some(&to.open), None);
+    assert!(updated.ok && updated.moved, "{updated:?}");
+    let rendered = render(koil);
+    let on = rendered.names.iter().position(|name| *name == to.from);
+    (rendered, on)
+}
+
+#[test]
+fn test_folder_on_line() {
+    let files = ["a/b/bob.rs", "a/b/z", "a/.bob/x", "bob", "~/bob"];
+    let (_temp, mut koil) = koil_with(&["a/b/bobs", "a/.bob", "~"], &files);
+    let dir = show_path(koil.current_dir());
+    let settings = koil.settings().clone();
+    // in a dir's own listing there's nowhere to go
+    let rendered = render(&koil);
+    let on = |koil: &Koil, line| folder_on_line(koil, &rendered.text, &rendered.hidden, line);
+    assert_eq!(on(&koil, 0), Folder::default());
+    assert_eq!(on(&koil, 9).message, NO_ENTRY);
+    // but there is for what words find in it: the dir a file is in
+    let find = |koil: &mut Koil| {
+        assert!(navigate_finding(koil, &dir, "bob", &settings).ok);
+        let rendered = render(koil);
+        (rendered.text, rendered.hidden)
+    };
+    let (text, hidden) = find(&mut koil);
+    let (there, at) = go_to_folder(&mut koil, (&text, &hidden), "a/b/bob.rs");
+    assert_eq!((there.path, there.finds), (format!("{dir}/a/b"), None));
+    assert_eq!(there.names, ["bobs/", "bob.rs", "z"]);
+    assert_eq!(at, Some(1));
+    // the one a dir is in, not the dir
+    let (text, hidden) = find(&mut koil);
+    let (there, at) = go_to_folder(&mut koil, (&text, &hidden), "a/b/bobs/");
+    assert_eq!((there.path, at), (format!("{dir}/a/b"), Some(0)));
+    // the open dir itself, without the words
+    let (text, hidden) = find(&mut koil);
+    let (there, at) = go_to_folder(&mut koil, (&text, &hidden), "  bob");
+    assert_eq!((there.path, there.finds), (dir.clone(), None));
+    assert_eq!(there.names[at.unwrap()], "bob");
+    // a dir named as the home dir is written
+    let (text, hidden) = find(&mut koil);
+    let (there, at) = go_to_folder(&mut koil, (&text, &hidden), "~/bob");
+    assert_eq!((there.path, at), (format!("{dir}/~"), Some(0)));
+}
+
+#[test]
+fn test_folder_on_line_edited() {
+    let files = ["a/bob.rs", "a/z", "b/y"];
+    let (_temp, mut koil) = koil_with(&["a", "b"], &files);
+    let dir = show_path(koil.current_dir());
+    let settings = koil.settings().clone();
+    assert!(navigate_finding(&mut koil, &dir, "bob", &settings).ok);
+    // one renamed, copied and moved is on the line it then has there
+    let rendered = render(&koil);
+    let (text, hidden) = edited(&rendered, |line, _| {
+        Some(format!(
+            "{}\n{}",
+            line.replace("bob", "rob"),
+            line.replace("a/bob", "b/bob")
+        ))
+    });
+    let mut other = koil.clone();
+    let (there, at) = go_to_folder(&mut koil, (&text, &hidden), "a/rob.rs");
+    assert_eq!(
+        (there.names, at),
+        (vec!["rob.rs".to_string(), "z".to_string()], Some(0))
+    );
+    let (there, at) = go_to_folder(&mut other, (&text, &hidden), "b/bob.rs");
+    assert_eq!(
+        (there.names, at),
+        (vec!["bob.rs".to_string(), "y".to_string()], Some(0))
+    );
+}
+
+#[test]
+fn test_folder_on_line_hidden() {
+    let (_temp, mut koil) = koil_with(&["a"], &["a/.env"]);
+    let dir = show_path(koil.current_dir());
+    let settings = koil.settings().clone();
+    // words find a hidden file they name, which its dir's listing leaves out
+    assert!(navigate_finding(&mut koil, &dir, ".env", &settings).ok);
+    let rendered = render(&koil);
+    let to = folder_on_line(&koil, &rendered.text, &rendered.hidden, 0);
+    let expected = Folder {
+        open: "a".to_string(),
+        from: ".env".to_string(),
+        hidden: true,
+        message: String::new(),
+    };
+    assert_eq!(to, expected);
+}
+
 #[test]
 fn test_slashed() {
     assert_eq!(slashed("dir", true), "dir/");

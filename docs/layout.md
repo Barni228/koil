@@ -29,7 +29,8 @@
   it into koil, then navigate), a path as QML takes it (`unicode`), the confirmations'
   lines (`actions`, `history`), the path field's regex parts
   (`path_syntax`), what Tab completes in it (`complete`), the file `:e`
-  opens (`file_at`), what Enter opens (`target_on_line`), which lines are
+  opens (`file_at`), what Enter opens (`target_on_line`), where `-` and
+  `g-` go (`up`, `folder_on_line`), which lines are
   copies (`copies`, read into a copy of the Koil: `with_listing`) and the
   copies of a file to make before it changes (`copies_of`), what's shown after
   each line when sorted by size, items or a date (`notes`), and whatever it's

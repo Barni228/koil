@@ -8937,6 +8937,8 @@ QtObject {
                 run: (arg, name) => commandKey(" f", name, arg) },
             // And K, :info.
             { names: /^inf(?:o)?$/, full: ["info"], keys: "K", run: (arg, name) => commandKey("K", name) },
+            // And g-, :folder (not :fo, which is vim's :fold).
+            { names: /^folder$/, full: ["folder"], keys: "g-", run: (arg, name) => commandKey("g-", name) },
             // And Space p, :preview, the preview pane.
             { names: /^pre(?:v|vi|vie|view)?$/, full: ["preview"], keys: " p",
                 run: (arg, name) => commandKey(" p", name) },

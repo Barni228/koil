@@ -2021,6 +2021,52 @@ pub fn up(koil: &Koil, text: &str, hidden: &[Hidden], line: usize, count: usize)
     }
 }
 
+/// Where `g-` goes (see [`folder_on_line`]).
+#[derive(Debug, Default, PartialEq, Eq, Serialize)]
+pub struct Folder {
+    /// What [`update`] opens, relative to the open dir; empty if that's all
+    /// that's listed, so there's nowhere to go.
+    pub open: String,
+    /// The entry there to put the cursor on, as its line there names it.
+    pub from: String,
+    /// Whether it's listed there only with hidden entries (see [`hidden`]).
+    pub hidden: bool,
+    /// Why there's none, if there isn't.
+    pub message: String,
+}
+
+/// Where `g-` goes: the dir that the entry on `line` is in, on that entry,
+/// by its name on the line, as an update then lists it there, also if it's
+/// renamed, new or a copy. In a pattern's listing that can be the open dir
+/// itself, without the pattern.
+pub fn folder_on_line(koil: &Koil, text: &str, hidden: &[Hidden], line: usize) -> Folder {
+    let failed = |message: String| Folder {
+        message,
+        ..Folder::default()
+    };
+    let parsed = read(koil, text, hidden);
+    let Some(i) = parsed.spots.iter().position(|&(l, _)| l == line) else {
+        return failed(NO_ENTRY.to_string());
+    };
+    let entry = &parsed.entries[i];
+    let parent = entry.name.parent().unwrap_or(Path::new(""));
+    let open = match parent.as_os_str().is_empty() {
+        true if koil.pattern().is_none() => return Folder::default(),
+        true => Ok(".".to_string()),
+        false => dir_named(parent),
+    };
+    let name = entry.name.file_name().unwrap_or_default();
+    match open {
+        Ok(open) => Folder {
+            open,
+            from: slashed(name.to_string_lossy().into_owned(), entry.is_dir),
+            hidden: self::hidden(&koil.current_dir().join(&entry.name)),
+            message: String::new(),
+        },
+        Err(message) => failed(message),
+    }
+}
+
 /// The file `:e` opens for `location`, if it's one on disk: read as the
 /// path field reads a location (quotes, `\`, `~`, from the open dir: see
 /// `Koil::read_location`), but as written first, as a dir is, so a name

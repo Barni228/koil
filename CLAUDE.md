@@ -18,7 +18,7 @@ the only record of why things are as they are. A section named elsewhere
 | File | Sections |
 |---|---|
 | `docs/layout.md` | Layout |
-| `docs/listing.md` | The listing, Prefixes, Problems, Messages, Long messages, The path field, Finding, Path history, Back and forward, Recent folders, Completion, Drives, Shares, Keys, Preview, Update, Colors, Clipboard, Pasted files, Big dirs, Names a line can't have, Paths that aren't Unicode |
+| `docs/listing.md` | The listing, Prefixes, Problems, Messages, Long messages, The path field, Finding, Path history, Back and forward, Recent folders, Completion, Drives, Shares, Keys, The entry's dir, Preview, Update, Colors, Clipboard, Pasted files, Big dirs, Names a line can't have, Paths that aren't Unicode |
 | `docs/apply.md` | Apply and undo, Undo history, Deleting for good, Deleting now, Stopping an apply, Waiting, Changes on disk, Quitting (both), Closing the window |
 | `docs/sizes.md` | Info, Sorting, Dir sizes, Kept sizes, Stale sizes |
 | `docs/files.md` | Files, Line ends, Saving, Names Windows reads as another, `:e`, Files changed on disk, Saving over a change, Autosave, Scratchpad, Zips, Syntax, Spelling, Links, Matching brackets |

@@ -6002,6 +6002,7 @@ TestCase {
         load("one two\nthree");
         vim.commandKeys = {
             "g.": "hidden",
+            "g-": "folder",
             "gi": "gitignore"
         };
         keyCommands.clear();
@@ -6010,10 +6011,13 @@ TestCase {
         keys("gUiw");
         compare(render(), "ONE two\nthree");
         keys("3g.gi");
-        compare(keyCommands.signalArguments.map(a => [a[0], a[1]]), [["hidden", 3], ["gitignore", 0]]);
+        // :folder is g-.
+        keys("g-:folder<CR>");
+        compare(keyCommands.signalArguments.map(a => [a[0], a[1]]),
+            [["hidden", 3], ["gitignore", 0], ["folder", 0], ["folder", 0]]);
         keys("gx");
         compare(vim.pendingKeys, "");
-        compare(keyCommands.count, 2);
+        compare(keyCommands.count, 4);
     }
 
     // The user's shortcuts run their keys as a macro does, with a count,

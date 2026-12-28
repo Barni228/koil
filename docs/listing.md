@@ -669,7 +669,8 @@
   (`3-`: `../../..`), where a pattern is a level of its own (`Koil.up`,
   `listing::up`): `dir/*` goes to `dir`, on the dir or file there that
   the cursor's entry is in (`src/` of `src/main.rs`), then to the dir
-  it's in, `[` and `]` back and forward (see Back and forward), `_`
+  it's in, `g-` (`:folder`) opens the dir the entry is in, on it (see The
+  entry's dir), `[` and `]` back and forward (see Back and forward), `_`
   the scratchpad (see Scratchpad), `!` a shell
   command on the entry (see Shell commands), Tab goes to
   the other editor (`activate`), `g.`,
@@ -691,8 +692,8 @@
   updates, so vim stays in the field. In a file, `Space Space` saves (as
   `:w`: `save`), `!` is Koil's too, and with a path, so are `-`
   (`leaveFile`): back to the listing, on the file's line, a level up, so
-  `3-` goes two up from there (`goUp`), `_`: the scratchpad over the
-  file, and `Space r`, `Space o`, `Space O` and `K`, which take the file,
+  `3-` goes two up from there (`goUp`), `g-`: to its own dir, `_`: the
+  scratchpad over the file, and `Space r`, `Space o`, `Space O` and `K`, which take the file,
   as `%` does
   (`entryPath`; in the scratchpad, what `<cfile>` stands for: the entry
   pasted on the cursor's line, or else the path under the cursor, as gf
@@ -709,7 +710,8 @@
   `:shortcuts` (`:sho`), `:settings` (`:sett`, as `:se` is `:set`; with
   arguments, `:set` for the saved settings: see Settings), `:preview`
   (`:pre`, Space p, see Preview), `:quicklook` (`:ql`, Space P), and
-  `K`'s, `:info` (`:inf`). It looks its keys
+  `K`'s, `:info` (`:inf`), and `g-`'s, `:folder` (whole, as `:fo` is
+  vim's `:fold`). It looks its keys
   up in `commandKeys` and emits
   `keyCommand` as if they were typed, with no count, so it does what they
   do where vim is (`:apply` in a file saves, and so does `:confirm apply`,
@@ -726,6 +728,35 @@
   `<S-CR>`, a motion like `<CR>`, and plain `<CR>` everywhere else
   (insert mode, the command line), but in the path field's insert mode,
   which hands it to normal mode.
+- **The entry's dir** (`goToEntryDir` in main.qml, `Koil.folderOnLine`,
+  `listing::folder_on_line`): `g-` (`:folder`) opens the dir the entry on
+  the cursor's line is in, with the cursor on it, as a file found with
+  `Space F` had no way to its folder but Finder's: `-` goes to where the
+  words looked, on the first dir of the entry's path. So it's for the
+  listings with entries of other dirs, what words find and patterns, where
+  an entry of the open dir itself goes to that dir's own listing. A dir
+  goes to the one it's in too, as Enter opens it. In a dir's listing the
+  status line says it's there already: not an error, as a macro or `-c`
+  with it is then where it wanted to be.
+  - The entry is taken by its name on the line, not where its ID is on
+    disk (as Space r does): the update that opens the dir reads the edits,
+    so there it's listed as the line has it, renamed, copied, new or moved
+    to another dir, and by its name on disk the cursor wouldn't find it.
+  - A hidden one turns `:set hidden` on (`Folder::hidden`), as Open in
+    Koil does (`showFileDir`), as words that start with a `.` find those
+    also while they aren't shown, and its dir's listing would leave it out.
+  - From words being typed, it lists them first, as Enter, and takes the
+    best, and from the path field it takes the listing's cursor's entry, as
+    `-`, but goes to the listing, as the entry is what it's for.
+  - It's gone to, not walked to as with Enter and `-` (see Back and
+    forward), so `[` always comes back to what was found, and the dir
+    counts as a recent folder.
+  - In a file it's the file's dir, on it (`showFileDir`), where `-` goes
+    back to the listing it was opened from, which can be what words found;
+    in a zip, the zip's dir, as Space r shows the zip. In the scratchpad
+    it's that of the entry pasted on the line, or of the path under the
+    cursor (`entryPath`). Unsaved changes are asked about first
+    (`askToSave`), as for a drop.
 - **Preview** (`PreviewPane.qml`; `:h preview`): `Space p` (`:preview`,
   View > Preview) shows a pane right of the listing and the scratchpad,
   under the path field, with what the entry on the cursor's line is,

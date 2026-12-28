@@ -15,6 +15,7 @@ until you apply, and your edits stay while you go through other dirs.
 | `Space d`      | Permanently delete the entry, after asking (`dd` and apply use the trash)       |
 | `Enter`        | Open the dir or file on the line                                                |
 | `-`            | The dir above (`3-`: three up). In a file, back to the listing                  |
+| `g-`           | The dir the entry is in, like that of a file you found with `Space F`           |
 | `[` `]`        | Back and forward through the dirs you stopped in (`Cmd+[` `Cmd+]` on macOS too) |
 | `Tab`          | Go between the listing and the path field over it                               |
 | `g.` `gi` `gr` | Toggle hidden files, hiding what git ignores, and reading the path as a regex   |

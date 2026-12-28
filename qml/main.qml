@@ -418,6 +418,7 @@ ApplicationWindow {
             own("<CR>", qsTr("Open the dir or file on the line"), listing),
             own("<S-CR>", qsTr("Update, staying in the path field"), qsTr("Path field")),
             own("-", qsTr("The dir above (in a file, back to the listing)")),
+            own("g-", qsTr("The dir the entry is in, on the entry (in a file, the file's)")),
             own("[", qsTr("Back to the dir you did something in before (in a file, back to the listing)")),
             own("]", qsTr("Forward again, to the dir [ went back from"), listing),
             own("<Tab>", qsTr("Go between the listing and the path field"), listing),
@@ -2255,6 +2256,7 @@ ApplicationWindow {
             preview: () => togglePreview(),
             quickLook: () => toggleQuickLook(),
             parent: () => goUp(count),
+            folder: () => goToEntryDir(),
             open: () => openLine(count),
             openPath: () => openPath(),
             switch: () => switchView(),
@@ -2382,6 +2384,42 @@ ApplicationWindow {
         const p = activeView === editorView ? vim.cursor : editorView.saved?.cursor ?? 0;
         const up = JSON.parse(koil.up(t, hiddenJson(editorView.hidden), Txt.lineOf(t, p) - 1, count));
         walkTo(up.open, up.from);
+    }
+
+    // g-: the dir that the entry on the cursor's line is in (the
+    // listing's cursor, also from the path field, as `-`), on that entry,
+    // by its name on the line, even if that isn't on disk yet (see
+    // Koil.folderOnLine). From words being typed, the best of what they
+    // find, which is listed first. In a file, the file's dir, and in the
+    // scratchpad, that of what's under the cursor (see entryOnDisk). It's
+    // gone to, not walked to (see walkTo), so `[` comes back.
+    function goToEntryDir() {
+        if (!listing) {
+            const path = entryPath();
+            // Its name in the listing, which can rename it.
+            const name = filePath && openedFrom ? Txt.nameOf(openedFrom) : "";
+            if (path)
+                askToSave(() => showFileDir(path, kindAt(path), name));
+            return;
+        }
+        if (findIn && (found || targetKey(fieldTarget()) !== location) && !updateListing())
+            return;
+        // The entry is what it's for, so also from the path field, as Enter
+        // there.
+        activate(editorView);
+        koilAtText();
+        const t = editorView.textArea.text;
+        const to = JSON.parse(koil.folderOnLine(t, hiddenJson(vim.hidden), Txt.lineOf(t, vim.cursor) - 1));
+        if (to.message) {
+            vim.showError(to.message);
+        } else if (!to.open) {
+            vim.showMessage("Already in its folder");
+        } else {
+            // As showFileDir: or it wouldn't be listed there.
+            if (to.hidden)
+                vim.showHidden = true;
+            updateListing(to.open, to.from);
+        }
     }
 
     // Enter in the listing, or a folder in a zip: opens the dir or file on
@@ -5537,6 +5575,7 @@ ApplicationWindow {
             " F": "findHome",
             "K": "info",
             "-": "parent",
+            "g-": "folder",
             "[": "goBack",
             "]": "goForward",
             "<CR>": root.activeView === pathView ? "openPath" : "open",
@@ -5574,6 +5613,7 @@ ApplicationWindow {
             " O": "openWith",
             "K": "info",
             "-": "back",
+            "g-": "folder",
             "[": "leave",
             "_": "scratch"
         } : {}, root.zip && root.zip.dir ? {
@@ -5588,6 +5628,7 @@ ApplicationWindow {
             " O": "openWith",
             "K": "info",
             "-": "back",
+            "g-": "folder",
             "[": "leave",
             "<CR>": "open",
             "_": "scratch"
@@ -6551,10 +6592,11 @@ ApplicationWindow {
     // dir's, given with a `/` after it), and "Open in Koil" on a file (or an
     // app, which Finder shows as one, so it's a dir's). A hidden one turns
     // hidden entries on (`:set hidden`, until Koil quits), or it wouldn't be
-    // listed. `kind` is what it is (see Koil.kindAt). False if it can't be
+    // listed. `kind` is what it is (see Koil.kindAt), and `as` its name in
+    // the listing, if that's not its name on disk. False if it can't be
     // opened (see openFolder).
-    function showFileDir(path, kind) {
-        const name = Txt.nameOf(path);
+    function showFileDir(path, kind, as) {
+        const name = as || Txt.nameOf(path);
         if (doc.isHidden(path))
             vim.showHidden = true;
         return openFolder(doc.dirOf(path), kind === "dir" ? name + "/" : name);

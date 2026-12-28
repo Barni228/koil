@@ -2,7 +2,7 @@
 
 - **Files**: Enter on a file, File > Open (and a file on the command line)
   leave the listing (updating it first, so its edits stay in koil) for a
-  plain editor: no colors or problems, only `-`, `_`, `!`, `Space r`,
+  plain editor: no colors or problems, only `-`, `g-`, `_`, `!`, `Space r`,
   `Space o`, `Space O` and `Space Space` (a save) of `commandKeys`, and `:w` saves. `-` goes back to what's still open in koil, on `openedFrom` (the
   entry Enter was on), with the column and view it had (`fileSpot`), or
   for a file opened otherwise, opens its dir. Enter
@@ -349,7 +349,7 @@
   a register, so they can be put aside and pasted back into a listing,
   and meanwhile work as in the listing, by the ID of the icon their
   line starts with (`listing::pasted_entry`), wherever the cursor is on
-  it: `gh` shows its path, `K`, `Space r`, `Space o` and `Space O` take it
+  it: `gh` shows its path, `K`, `g-`, `Space r`, `Space o` and `Space O` take it
   (`entryOnDisk`, and K's box follows the cursor's column too,
   `infoSpot`, as a path written is the one under it), gf opens it, and
   `!` with a count, in visual mode or on marked lines types a `<cfile>`

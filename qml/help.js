@@ -22,7 +22,7 @@ function sections(help) {
     return [
         {
             title: "The listing",
-            tags: ["koil", "listing", "list", "entry", "entries", "update", "apply", "-", "[", "]", "back",
+            tags: ["koil", "listing", "list", "entry", "entries", "update", "apply", "-", "g-", "[", "]", "back",
                 "forward", "enter",
                 "<cr>", "cr", "path", "pattern", "glob", "folder", "dir", "undo", "tab", "<tab>", "g.", "gi",
                 "gr", "gs", "sorting", "_", ":_", ":_put", ":_pu", "_put", "_pu", "scratch", "scratchpad",
@@ -128,6 +128,10 @@ function sections(help) {
                     + (isWindows ? ", and above a drive's root (`C:/`), the drives, at `/`" : "")
                     + ". In a file: back to the listing, and in the scratchpad, to where you were (`3-`: and "
                     + "`-` twice more from there)."],
+                ["`g-`  `:folder`", "Open the dir the entry on the line is in, with the cursor on it: that of a "
+                    + "file you found (see `:h find`), or that a pattern lists. `[` goes back. In a file: its own "
+                    + "dir, where `-` goes back to what you opened it from (in a zip, the zip's). In the "
+                    + "scratchpad: that of the entry pasted on the line, or of the path under the cursor."],
                 ["`[`  `]`", "Back to the dir you stopped at before (`3[`: three back), and forward again, as "
                     + "a browser's back and forward, but not through the dirs you only passed with `Enter` "
                     + "or `-`: only those you did something in (an edit, a file opened, a yank, `m`, `K`, a "
@@ -149,7 +153,7 @@ function sections(help) {
                     + "they're fixed. In a command, `%` is a file of its text (`!wc -w`), and `<cfile>` "
                     + "the path under the cursor (`:!rm <cfile>`). Entries pasted there look and work as in "
                     + "the listing: colored, with where a link points after the line, and the dir of one "
-                    + "that isn't in the open dir. `Enter`, `gf`, `gh`, `K`, `Space r`, `Space o` and `!` "
+                    + "that isn't in the open dir. `Enter`, `gf`, `gh`, `g-`, `K`, `Space r`, `Space o` and `!` "
                     + "take the one on the line, its icon counts as indentation (`^`, `I` and `gg` go to "
                     + "the name, and `w` and `b` past it; `0` to the icon), and `!` with a count, a selection or marked lines types "
                     + "`<cfile>` for a command on them (`Vj!`, then `git add`)."],
@@ -1183,6 +1187,8 @@ function sections(help) {
                 ["`↑`  `↓`", "The words you found by before (`k` and `j` once you aren't typing)."],
                 ["`Esc`", "Stop typing, to edit the words with vim's keys. `Esc` again (or the first, with no "
                     + "words) goes back to the listing as it was."],
+                ["`g-`", "From what's found: to the folder that the entry on the line is in, with the cursor on it. "
+                    + "`[` comes back to what's found."],
                 ["`-`  `[`", "From what's found: to the dir it looked in, or to where you were before."],
                 ["`gr`", "Turn the words into the regex that finds the same, to change it in ways they can't say. "
                     + "There's no way back to words."],
