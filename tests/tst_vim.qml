@@ -4695,21 +4695,20 @@ TestCase {
         field.vim.startCommand(["0", "v", "t", "/"]);
         compare(field.vim.mode, "visual");
         // the selection's, and the text's in it, left of the cursor
-        const color = String(theme.highlight), area = field.textArea;
+        const area = field.textArea;
         const left = Math.ceil(area.positionToRectangle(0).x) + 1, right = Math.floor(area.positionToRectangle(6).x) - 1;
         const y = Math.floor(field.height / 2);
-        let image = null;
-        const others = () => {
-            let n = 0;
-            for (let x = left; x < right; x++)
-                n += String(image.pixel(x, y)) !== color ? 1 : 0;
-            return n;
-        };
+        let others = 0;
         tryVerify(() => {
-            image = grabImage(field);
-            return others() < right - left;
+            // The color as it is in this image: macOS has another for a
+            // window that isn't active, which this one can become any time.
+            const image = grabImage(field), color = String(theme.highlight);
+            others = 0;
+            for (let x = left; x < right; x++)
+                others += String(image.pixel(x, y)) !== color ? 1 : 0;
+            return others < right - left;
         });
-        verify(others() > 5, others() + " of " + (right - left));
+        verify(others > 5, others + " of " + (right - left));
     }
 
     // The cursor stays in view as the view gets smaller, or its lines wrap
