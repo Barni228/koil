@@ -208,7 +208,17 @@
   so they can't be undone: it's what one that can't be
   undone is picked for (its box filled in the error's color, with a
   cross; `a` picks only the others). An older step that needed one deleted is then checked
-  against the disk without it. Undoing always asks (a `u` too many mustn't change files
+  against the disk without it. `A`, or Select Unavailable, a button that's there only
+  if there are any, picks all that can't be undone (`PickList.pickStuck`),
+  so `A` and `d` clear them out: only those that are `stuck`
+  (koil-core's `UndoableStep::stuck`), blocked by themselves, as one
+  blocked only for a step it needs may well be undone once that one is
+  forgotten (a folder renamed, then a file made in it that's gone now:
+  the rename can still be undone), and never a step a stuck one needs,
+  which may be fine. They're not deleted on their own, as some come
+  back: what's on a drive or a share that isn't connected is gone too,
+  and a path that's taken can be free again, and the newest `KEPT` are
+  all there ever are. Undoing always asks (a `u` too many mustn't change files
   unasked). The history lasts across sessions (`History` in history.rs):
   it's in `history.json` in Koil's data dir (`~/Library/Application
   Support/Koil` on macOS, `%APPDATA%\Koil` on Windows), the newest

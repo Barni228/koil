@@ -65,10 +65,14 @@
   they're laid out `listHeight`, counted too, without which it would
   have no height to make rows in). By a list to pick from's buttons are
   a ? button (the keys no button shows, see Help window), Select All
-  (`a`) and how many are picked; where the box is too narrow for the list's buttons
+  (`a`), Select Unavailable (`A`, only where a line is `stuck`: the undo
+  history's, see there) and how many are picked; where the box is too narrow for the list's buttons
   and the choices side by side, the choices go under them (`buttons`, a
   grid of one column then, by `sideBySide`, their width in one row, so
-  the box's width doesn't depend on which it is). The layout doesn't
+  the box's width doesn't depend on which it is), and the list's buttons
+  on as many lines as they need (`tools`, a `Flow`, `oneLine` wide if
+  there's room: with four of them they went past the box's edge in a
+  window under 560 pixels). The layout doesn't
   shrink a button under its width: in one row they went past the box's
   edge in a narrow window. The lines to pick from can be in groups
   (`ask`'s `groups`, the undo history's applies): each a heading row over
@@ -216,14 +220,14 @@
 - **Lists to pick from** (PickList.qml, ListSearch.qml): the keys of the
   undo history's list are every such list's, whatever it looks like. A
   `PickList` is the list without a look (a `QtObject`): its lines
-  (`load`: `{ text, needs, picked, blocked, group }` each, and `groups`),
+  (`load`: `{ text, needs, picked, blocked, stuck, group }` each, and `groups`),
   which are picked, the rows as shown (`rows`), the cursor (`row`,
   `rowShown`, `cursorRows`), the rows `v` selected (`anchor`,
   `selectedRows`), the group the cursor is in, the search, and what the
   keys do with those. What draws one makes its rows from that, its own
   way (ConfirmDialog's `ListRow`, ShortcutsWindow's `ExportRow`), and
   gives each key event it gets to `key`, which says whether it was the
-  list's (`j`, `k`, `g`, `G`, Space, `x`, `a`, `v`, `/`, `i` in one that
+  list's (`j`, `k`, `g`, `G`, Space, `x`, `a`, `A`, `v`, `/`, `i` in one that
   starts with its search, with groups `l`,
   `h` and Tab, and Esc while it ends something, `stepBack`; and vim's
   scrolling keys, which move the cursor, as the view follows it: Ctrl-D

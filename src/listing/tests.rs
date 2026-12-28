@@ -3361,6 +3361,8 @@ fn test_history() {
         Some("Can't be undone: `main.rs` is gone")
     );
     assert!(list.steps[1].blocked.is_none());
+    let stuck: Vec<bool> = list.steps.iter().map(|step| step.stuck).collect();
+    assert_eq!(stuck, [true, false, false]);
 
     // and where it was applied, from another dir
     let dir = show_path(koil.current_dir());
@@ -3375,6 +3377,37 @@ fn test_history() {
         list.applies[1].steps,
         [format!("MOVE    {dir}/notes3 -> {dir}/notes2")]
     );
+}
+
+/// A step that can't be undone only for another it needs isn't stuck: it
+/// can be, once that one is forgotten.
+#[test]
+fn test_history_stuck() {
+    let (temp, mut koil) = koil();
+    let root = koil.current_dir().to_path_buf();
+    apply_rename(&mut koil, "dir", "dir2");
+    let new = Entry {
+        id: None,
+        name: "dir2/new".into(),
+        is_dir: false,
+    };
+    let entries = [koil.listing(), vec![new]].concat();
+    koil.update(&entries).unwrap();
+    koil.apply().unwrap();
+    fs::remove_file(temp.path().join("dir2/new")).unwrap();
+    let list = history(&koil).unwrap();
+    let steps: Vec<(bool, bool)> = (list.steps.iter())
+        .map(|step| (step.blocked.is_some(), step.stuck))
+        .collect();
+    assert_eq!(steps, [(true, true), (true, false)]);
+
+    let kept = koil.history()[..1].to_vec();
+    koil.set_history(kept);
+    let list = history(&koil).unwrap();
+    assert_eq!(list.steps[0].text, "MOVE    dir2/ -> dir");
+    assert!(list.steps[0].blocked.is_none() && !list.steps[0].stuck);
+    koil.undo().unwrap();
+    assert!(root.join("dir").is_dir());
 }
 
 /// What an apply deleted for good, where there was no trash, is a RESTORE

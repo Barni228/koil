@@ -34,7 +34,9 @@ import "text.js" as Txt
 // isn't yet, as the first j does). A row can be one Yes can't do (an apply
 // that can't be undone), with a crossed out box, dimmed, which can't be
 // picked, unless the question has a button for the picked lines (see
-// below): then Yes is off while one is picked (and a leaves them out). Yes
+// below): then Yes is off while one is picked (and a leaves them out), and
+// A, or a button that shows only if there are any, picks those that are
+// blocked by themselves (see PickList.pickStuck), for that button. Yes
 // is off while none are picked, as that button is, unless the question
 // has Yes take the current row then (see ask's `current`: the registers,
 // where Enter pastes the one the cursor is on). A line to pick can take
@@ -251,7 +253,9 @@ ModalBox {
     // can also have `picked: false` (left out at first) and `blocked` (Yes
     // can't do it, nor then a line that needs it; it can be picked only
     // for `extra`, see below, and starts left out; if it's why, as text, the
-    // line of its text that ends with that is in the error's color), and
+    // line of its text that ends with that is in the error's color),
+    // `stuck` (it's blocked by itself, not only for a line it needs, so A
+    // picks it for `extra`), and
     // `lead`, `{ length, color }`: that many characters at its text's start
     // are in that color (when an apply was made, by how old it is), or a
     // list of those, each after the one before (a register's type, then
@@ -517,14 +521,15 @@ ModalBox {
         return Object.assign(picks.place(), { y: list.contentY - list.originY });
     }
 
-    // Whether `choice` ("yes", "no", "cancel", "extra", "undo", or "all",
-    // Select All) can be answered now: with lines to pick from, Yes and
+    // Whether `choice` ("yes", "no", "cancel", "extra", "undo", "all",
+    // Select All, or "stuck", Select Unavailable) can be answered now: with lines to pick from, Yes and
     // the button apart only once one is picked (unless they take the
-    // current row, `takesCurrent`), and Select All if Yes can do any of
-    // those that show.
+    // current row, `takesCurrent`), Select All if Yes can do any of
+    // those that show, and Select Unavailable if any of those is stuck.
     function canAnswer(choice) {
         const none = picks.items.length > 0 && picks.pickedCount === 0;
         return choice === "all" ? picks.items.some((item, i) => !item.blocked && picks.isShown(i))
+            : choice === "stuck" ? picks.pickBlocked && picks.stuckShown
             : choice === "yes" ? !picks.blockedPicked && (!none || takesCurrent)
             : choice === "extra" ? extra !== null && (!none || takesCurrent)
             : choice === "undo" ? undoAction !== null : true;
@@ -534,10 +539,11 @@ ModalBox {
     // (Y, D: see answerHighlighted), which Yes can't do if one of
     // them is a line it can't do.
     function answer(choice, lines) {
-        // Select All's, which leaves the question open.
-        if (choice === "all") {
+        // Select All's and Select Unavailable's, which leave the question
+        // open.
+        if (choice === "all" || choice === "stuck") {
             if (canAnswer(choice))
-                picks.clickAll();
+                choice === "all" ? picks.clickAll() : picks.clickStuck();
             return;
         }
         // Yes (or the button apart) with none picked, where it takes the
@@ -1077,22 +1083,32 @@ ModalBox {
         }
 
         // The buttons: the list's on the left, and the choices on the
-        // right, or under them where the box is too narrow for both.
+        // right, or under them where the box is too narrow for both (the
+        // list's then go on as many lines as they need).
         GridLayout {
             id: buttons
 
             // How wide they are side by side.
-            readonly property real sideBySide: tools.implicitWidth + columnSpacing + answers.implicitWidth
+            readonly property real sideBySide: tools.oneLine + columnSpacing + answers.implicitWidth
 
             Layout.fillWidth: true
             columns: dialog.picks.items.length && sideBySide > dialog.availableWidth ? 1 : 2
             columnSpacing: 8 * dialog.zoom
             rowSpacing: 8 * dialog.zoom
 
-            RowLayout {
+            // Each as wide as whole pixels, as a layout would have it: a
+            // Flow leaves the next one's border between two pixels.
+            Flow {
                 id: tools
 
+                // How wide they are on one line, whatever room they have.
+                readonly property real oneLine: {
+                    const shown = [helpButton, allButton, stuckButton, extraItem, countText].filter(item => item.visible);
+                    return shown.reduce((sum, item) => sum + Math.ceil(item.implicitWidth) + spacing, 0) - (shown.length ? spacing : 0);
+                }
+
                 Layout.fillWidth: true
+                Layout.preferredWidth: oneLine
                 spacing: 8 * dialog.zoom
 
                 // The list's keys, in the help (`?` too).
@@ -1118,8 +1134,20 @@ ModalBox {
                     }
                 }
                 Choice {
+                    id: allButton
+
+                    width: Math.ceil(implicitWidth)
                     visible: dialog.picks.items.length > 0 && !dialog.picks.single
                     modelData: ({ label: dialog.picks.allPicked ? qsTr("Select None") : qsTr("Select All"), keys: "a", answer: "all" })
+                }
+                // Those that can't be done, for the button after it: only
+                // where there are any, as there mostly are none.
+                Choice {
+                    id: stuckButton
+
+                    width: Math.ceil(implicitWidth)
+                    visible: dialog.picks.pickBlocked && dialog.picks.hasStuck
+                    modelData: ({ label: qsTr("Select Unavailable"), keys: "A", answer: "stuck" })
                 }
                 // In an item of its own, which the pointer is on while the
                 // button is off too, as a control that's off isn't told.
@@ -1127,7 +1155,7 @@ ModalBox {
                     id: extraItem
 
                     visible: dialog.extra !== null
-                    implicitWidth: extraButton.implicitWidth
+                    implicitWidth: Math.ceil(extraButton.implicitWidth)
                     implicitHeight: extraButton.implicitHeight
 
                     HoverHandler {
@@ -1153,14 +1181,16 @@ ModalBox {
                 // hidden (see showsBoxes): there's room for it all the
                 // same, so the box keeps its width.
                 Text {
-                    Layout.fillWidth: true
-                    Layout.leftMargin: 4 * dialog.zoom
+                    id: countText
+
+                    height: helpButton.height
+                    leftPadding: 4 * dialog.zoom
+                    verticalAlignment: Text.AlignVCenter
                     visible: dialog.picks.items.length > 0
                     opacity: dialog.showsBoxes ? 1 : 0
                     text: qsTr("%1 of %2").arg(dialog.picks.pickedCount).arg(dialog.picks.items.length)
                     font.pixelSize: Math.round(12 * dialog.zoom)
                     color: dialog.theme.dim
-                    elide: Text.ElideRight
                 }
             }
 

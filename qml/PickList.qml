@@ -20,7 +20,7 @@ import "text.js" as Txt
 // Ctrl-B, or PageDown and PageUp, a page: see movePage), Ctrl-E and Ctrl-Y
 // scroll a row without moving it, Space or x picks it or leaves it out,
 // along with the lines it needs or that need it, and a picks all of them,
-// or none if all are. v
+// or none if all are (A those that can't be done, see pickStuck). v
 // selects rows, from the current one to where j and k take it, and Space
 // or x then picks them all, or leaves them all out if they're all picked,
 // which ends the selection, as Esc and v do. / searches (see Search), and
@@ -134,6 +134,10 @@ QtObject {
     readonly property bool blockedPicked: items.some((item, i) => item.blocked && picked[i])
     readonly property bool allPicked: !items.some((item, i) => !item.blocked && !picked[i] && isShown(i))
         && items.some((item, i) => !item.blocked && isShown(i))
+    // Whether any line can't be done by itself (load's `stuck`), which A
+    // picks, and whether one of those shows.
+    readonly property bool hasStuck: items.some(item => item.stuck === true)
+    readonly property bool stuckShown: items.some((item, i) => item.stuck === true && isShown(i))
     // The row j and k move (its index in `rows`, which is a line's own
     // without groups or a search), and Space picks or leaves out, and
     // whether it's shown (see moveRow), and the other end of the rows v
@@ -176,6 +180,8 @@ QtObject {
     // line can also have `picked: false` (left out at first; else it's
     // picked), `blocked` (it can't be done, nor then a line that needs it:
     // it starts left out, and can be picked only with `pickBlocked`),
+    // `stuck` (it's blocked by itself, not only for a line it needs: what
+    // A picks, with `pickBlocked`),
     // `searchIn`, the parts of its text the search goes through, if not
     // all of it, as `[start, end]` pairs, each a line of its own to a
     // regex's ^ and $ (a register's name and each line it holds, not its
@@ -265,7 +271,7 @@ QtObject {
     // field's: j, k, Up and Down (moveRow), g, G, Home and End
     // (moveToEnd), PageDown and PageUp, and with Ctrl alone D, U, F and B
     // (movePage), E and Y (scroll), Space and x (toggleSelected), v, a
-    // (pickAll), / (startFilter), and in a list that starts with its
+    // (pickAll), A (pickStuck), / (startFilter), and in a list that starts with its
     // search i, with groups l, h, Left, Right and Tab (goIn, goOut), and
     // Esc, if it ends something (see stepBack). No other key with a
     // modifier but Shift is one.
@@ -321,8 +327,10 @@ QtObject {
             rowShown = true;
             anchor = anchor < 0 && !single ? row : -1;
         } else if (k === Qt.Key_A) {
+            // A picks nothing where no line is stuck, rather than all, as a
+            // does: the d after it would then take those that can be done.
             rowShown = true;
-            clickAll();
+            event.modifiers & Qt.ShiftModifier ? clickStuck() : clickAll();
         } else if (k === Qt.Key_Escape) {
             return stepBack();
         } else {
@@ -896,6 +904,25 @@ QtObject {
     function clickAll() {
         anchor = -1;
         pickAll();
+    }
+
+    // Those that are stuck (see load), and no others, or none if they all
+    // are picked; searching, of the lines that show, with the picks there
+    // are. Alone, without the lines they need, which may well be done: a
+    // stuck line is picked to be forgotten, not done.
+    function pickStuck() {
+        if (single || !pickBlocked || !stuckShown)
+            return;
+        const stuck = i => items[i].stuck === true && isShown(i);
+        const all = items.some((item, i) => stuck(i) && !picked[i]);
+        picked = picked.map((p, i) => stuck(i) ? all : shown !== null && p);
+        syncRows();
+    }
+
+    // Select Unavailable: A, without showing the current row.
+    function clickStuck() {
+        anchor = -1;
+        pickStuck();
     }
 
     // A click on row `i`: picks it or leaves it out, as Space on it. With

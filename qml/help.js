@@ -1275,6 +1275,9 @@ function sections(help) {
                     + "does."],
                 ["`v`", "Select several lines; `v` or `Esc` ends it."],
                 ["`a`", "Pick all, or none (searching, of the lines shown)."],
+                ["`A`", "In `Space u`: pick those that can't be undone, or none, so `d` deletes them from the "
+                    + "history. Not one that can be undone once those are deleted. Look through them first: "
+                    + "what's on a drive or a share that isn't connected counts as gone too."],
                 ["`/`", "Search: only the lines with every word typed show, as you type, like the changes "
                     + "to a file by its name. A word can also be in an apply's heading (its dir). Case counts "
                     + "only with an uppercase letter. One that starts with `\\v` is a regex, all of the rest, "

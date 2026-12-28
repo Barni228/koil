@@ -2811,6 +2811,10 @@ pub struct HistoryStep {
     /// Why it can't be undone now (see `UndoableStep::blocked`), if it
     /// can't.
     pub blocked: Option<String>,
+    /// Whether it can't be undone either once the others that can't are
+    /// forgotten (see `UndoableStep::stuck`), so forgetting it too loses
+    /// nothing.
+    pub stuck: bool,
 }
 
 /// Koil's undo history (`Koil::undoable`), newest first, as headings and
@@ -2846,6 +2850,7 @@ pub fn history(koil: &Koil) -> Result<HistoryList, String> {
                 step,
                 needs: each.needs.iter().map(|&(j, k)| starts[j] + k).collect(),
                 blocked,
+                stuck: each.stuck,
             });
         }
         let time = show_time(applied.time);

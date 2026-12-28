@@ -3978,7 +3978,8 @@ ApplicationWindow {
     // current apply's or step's, or those of the rows v selected: see
     // undoLines), and Delete from History (d, D) forgets them, once
     // the user confirms it. Those that can't be undone now say why, and
-    // can be picked only to delete them. `keep` asks it as a question was
+    // can be picked only to delete them, which A does (those that couldn't
+    // be without the others either: `stuck`, see listing::HistoryStep). `keep` asks it as a question was
     // (see askToApply).
     function undoApply(keep) {
         const history = undoHistory();

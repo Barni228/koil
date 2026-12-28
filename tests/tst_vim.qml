@@ -11430,6 +11430,94 @@ TestCase {
         confirm.answer("cancel");
     }
 
+    // A picks the lines that are blocked by themselves (`stuck`), as its
+    // button does, which is there only with any, for the button apart:
+    // not those blocked only for one they need, nor what a stuck one
+    // needs. In other lists it does nothing.
+    function test_confirmStuck() {
+        const why = { blocked: "`x` is gone" };
+        const line = (text, group, more) => Object.assign({ text: text, needs: [], group: group, picked: false, stuck: false },
+            more);
+        const lines = [
+            line("TRASH new", 0, Object.assign({ stuck: true }, why)),
+            line("MOVE b -> a", 0),
+            line("MOVE dir2 -> dir", 1, Object.assign({ needs: [0] }, why)),
+            line("MOVE a -> c", 1, Object.assign({ needs: [1], stuck: true }, why)),
+            line("TRASH d", 2)
+        ];
+        let chosen = null, extra = null;
+        const options = {
+            groups: ["one", "two", "three"].map(text => ({ key: text, text: text })),
+            extra: { label: "Delete", key: Qt.Key_D, action: picked => extra = picked }
+        };
+        const ask = lines => confirm.ask("Undo?", lines, picked => chosen = picked, null, null, options);
+        ask(lines);
+        tryCompare(confirm, "opened", true);
+        const button = findChild(confirm.contentItem, "choice-stuck");
+        verify(button.visible);
+        compare(button.keys, "A");
+        // In place of what was picked, and again, none.
+        keyClick(Qt.Key_A);
+        compare(confirm.picks.picked, [false, true, false, false, true]);
+        keyClick(Qt.Key_A, Qt.ShiftModifier);
+        compare(confirm.picks.picked, [true, false, false, true, false]);
+        verify(confirm.picks.rowShown);
+        verify(!confirm.canAnswer("yes"));
+        keyClick(Qt.Key_A, Qt.ShiftModifier);
+        compare(confirm.picks.pickedCount, 0);
+        // Once it's in its place, after Select All.
+        const all = findChild(confirm.contentItem, "choice-all");
+        tryVerify(() => button.x >= all.x + all.width);
+        mouseClick(button);
+        compare(confirm.picks.picked, [true, false, false, true, false]);
+        verify(confirm.opened);
+
+        // Searching, of the lines that show, with the picks there are.
+        confirm.picks.setFilter("dir2");
+        verify(!confirm.canAnswer("stuck"));
+        keyClick(Qt.Key_A, Qt.ShiftModifier);
+        compare(confirm.picks.picked, [true, false, false, true, false]);
+        confirm.picks.setFilter("new");
+        keyClick(Qt.Key_A, Qt.ShiftModifier);
+        compare(confirm.picks.picked, [false, false, false, true, false]);
+        keyClick(Qt.Key_A, Qt.ShiftModifier);
+        compare(confirm.picks.picked, [true, false, false, true, false]);
+        confirm.picks.setFilter("");
+        keyClick(Qt.Key_D);
+        compare(extra, [0, 3]);
+        compare(chosen, null);
+        verify(!confirm.opened);
+
+        // With none stuck, there's no button, and A picks nothing, not all.
+        ask(lines.filter(line => !line.blocked).map(line => Object.assign({}, line, { needs: [] })));
+        tryCompare(confirm, "opened", true);
+        verify(!button.visible);
+        keyClick(Qt.Key_A, Qt.ShiftModifier);
+        compare(confirm.picks.pickedCount, 0);
+        keyClick(Qt.Key_Escape);
+        tryCompare(confirm, "opened", false);
+    }
+
+    // However narrow the box is, no button of the list's goes past its
+    // edge: they go on as many lines as they need.
+    function test_confirmNarrowButtons() {
+        const confirm = createTemporaryObject(confirmComponent, tc, { theme: theme });
+        confirm.ask("Undo?", [{ text: "A", needs: [], blocked: "gone", stuck: true }, { text: "B", needs: [] }], () => {}, null,
+            null, { extra: { label: "Delete from History", key: Qt.Key_D, action: () => {} } });
+        tryCompare(confirm, "opened", true);
+        const names = ["helpButton", "choice-all", "choice-stuck", "choice-extra", "choice-yes", "choice-no"];
+        for (const width of [confirm.width, 420, 260]) {
+            confirm.width = width;
+            for (const name of names) {
+                const button = findChild(confirm.contentItem, name);
+                verify(button.visible, name);
+                tryVerify(() => button.mapToItem(confirm.contentItem, button.width, 0).x <= confirm.availableWidth + 0.5, 5000,
+                    name + " at " + width);
+            }
+        }
+        confirm.close();
+    }
+
     // A list to pick from has a ? button, which asks for the help on its
     // keys, as ? does once it's let go (the Shift it's typed with can go
     // first), and the question stays open; a list of text has neither.
