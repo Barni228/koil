@@ -10502,7 +10502,7 @@ TestCase {
     // Enter or Esc keeps it, and Esc in the list shows all of it again. Picks stay, shown or not, and Select All is
     // of the lines that show.
     function test_confirmSearch() {
-        const lines = () => ["TRASH bob", "MOVE a -> Bob2", "CREATE alice", "TRASH docs/bob  & <x>"]
+        const lines = () => ["TRASH bob", "MOVE a -> Bob2", "ADD    alice", "TRASH docs/bob  & <x>"]
             .map(text => ({ text: text, needs: [], picked: false }));
         const shown = () => confirm.picks.rows.map(at => at.item);
         let chosen = null;
@@ -10614,7 +10614,7 @@ TestCase {
         compare(confirm.picks.row, 2);
         // Yes takes the picked lines, shown or not.
         keyClick(Qt.Key_Slash);
-        keyClick(Qt.Key_D);
+        keyClick(Qt.Key_X);
         keyClick(Qt.Key_Return);
         compare(shown(), [2]);
         confirm.ask("Apply?", lines(), picked => chosen = picked, null, null, { again: true });
@@ -10915,7 +10915,7 @@ TestCase {
     // is, and a match of nothing shows the line, but underlines nothing.
     function test_confirmSearchRegex() {
         const line = (text, group) => ({ text: text, needs: [], group: group, picked: false });
-        const lines = [line("TRASH a.log", 0), line("MOVE a_log -> b.rs", 0), line("CREATE Cargo.toml", 1),
+        const lines = [line("TRASH a.log", 0), line("MOVE a_log -> b.rs", 0), line("ADD    Cargo.toml", 1),
             line("TRASH x(1)", 1)];
         const groups = [{ key: "1", text: "now  ~/src" }, { key: "2", text: "1 day ago  ~/docs" }];
         const shown = () => confirm.picks.rows.filter(at => at.item !== undefined).map(at => at.item);
@@ -10985,7 +10985,7 @@ TestCase {
         const line = (text, group, more) => Object.assign({ text: text, needs: [], group: group, picked: false }, more);
         const lines = [
             line("TRASH bob", 0), line("MOVE a -> b", 0),
-            line("CREATE c", 1),
+            line("ADD    c", 1),
             line("MOVE bob1", 2), line("MOVE x", 2), line("MOVE bob2", 2), line("TRASH bob3", 2), line("MOVE bob4", 2),
             line("MOVE bob5", 2), line("MOVE y", 2, { needs: [3] })
         ];
@@ -10994,7 +10994,7 @@ TestCase {
             { key: "2", text: "1 day ago  ~/docs" },
             { key: "3", text: "2 days ago  ~/src", open: false, note: "7 changes" }
         ];
-        const options = { groups: groups, keywords: { MOVE: "rename", TRASH: "delete", CREATE: "create" }, showRow: true };
+        const options = { groups: groups, keywords: { MOVE: "rename", TRASH: "delete", ADD: "create" }, showRow: true };
         const shown = () => confirm.picks.rows.map(at => at.group !== undefined ? "g" + at.group
             : at.more !== undefined ? "m" + at.more : at.item);
         const pickedLines = () => confirm.picks.picked.map((p, i) => p ? i : -1).filter(i => i >= 0);

@@ -2336,19 +2336,21 @@ pub fn actions(koil: &Koil) -> Vec<ActionLine> {
 fn action_text(koil: &Koil, action: &Action) -> String {
     let path = |p: &Path| relative(koil, p);
     let dir = |p: &Path| slashed(path(p), p.is_dir());
-    let word = action_word(action);
+    // As wide as the longest, so what follows lines up.
+    let word = format!("{:<6}", action_word(action));
     match action {
         Action::CreateFile(p) | Action::DeleteFile(p) => format!("{word} {}", path(p)),
         Action::CreateDir(p) | Action::DeleteDir(p) => format!("{word} {}/", path(p)),
-        Action::Rename(s, d) | Action::Copy(s, d) => format!("{word:<6} {} -> {}", dir(s), path(d)),
+        Action::Rename(s, d) | Action::Copy(s, d) => format!("{word} {} -> {}", dir(s), path(d)),
     }
 }
 
 /// The word `action`'s line starts with (see [`action_text`]), which the
-/// GUI colors by the change it stands for.
+/// GUI colors by the change it stands for. ADD, as CREATE looks too much
+/// like DELETE.
 fn action_word(action: &Action) -> &'static str {
     match action {
-        Action::CreateFile(_) | Action::CreateDir(_) => "CREATE",
+        Action::CreateFile(_) | Action::CreateDir(_) => "ADD",
         Action::DeleteFile(_) | Action::DeleteDir(_) => "DELETE",
         Action::Rename(..) => "MOVE",
         Action::Copy(..) => "COPY",

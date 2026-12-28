@@ -17,8 +17,11 @@
   list as it scrolls. The word a line starts with is
   colored by the change it stands for (`root.changeKeywords`, passed to
   `ask` by the apply, undo and create questions only, as a conflict's
-  lines are paths; `theme.changeColor`): CREATE and RESTORE green, DELETE
-  and TRASH red, MOVE yellow, COPY blue (`rowParts`). Yes applies the
+  lines are paths; `theme.changeColor`): ADD and RESTORE green, DELETE
+  and TRASH red, MOVE yellow, COPY blue (`rowParts`). ADD was CREATE,
+  which is as long as DELETE and ends as it does, so little but the color
+  told them apart; sentences and buttons still say create ("Create it?",
+  "`notes` created"). Yes applies the
   picked lines (`Koil.apply(picked)`, indexes into the `shown` actions
   `actions()` kept, given to `Koil::apply_only`, so only what the user saw
   is applied), and the rest stay pending, to apply later: koil-core moves
@@ -29,8 +32,8 @@
   of each kind it applied too, as the undo history's closed groups count
   theirs, most first ("8 changes applied (5 DELETE · 2 MOVE · 1 COPY)",
   `listing::action_kinds`, `kinds`), each word in its color in the list
-  (`spans`, which `report` gives `Vim.showMessage`): "5D 2M 1C" was shorter, but C is
-  CREATE as much as COPY, and other words ("5 deleted") would be a second
+  (`spans`, which `report` gives `Vim.showMessage`): "5D 2M 1C" was shorter, but C was
+  CREATE (now ADD) as much as COPY, and other words ("5 deleted") would be a second
   name for what the list just said. Leaving a line
   out isn't discarding it: Discard (`d`, `ask`'s `extra`, as Delete from
   History is in the undo history's) takes the picked lines back instead
@@ -38,7 +41,7 @@
   without those that need one, which couldn't be applied, so it can
   discard more than is picked; nothing on disk changes), says how many
   of each kind it took back, as an apply does ("4 changes discarded (2
-  CREATE · 1 DELETE · 1 MOVE)": what's no longer pending, so those that
+  ADD · 1 DELETE · 1 MOVE)": what's no longer pending, so those that
   went with the picked ones too; "discarded" says it did none, as the
   list's colors are those of changes not made yet), and shows the
   listing again as an edit (`showListing` not `moved`, as the IDs stay),

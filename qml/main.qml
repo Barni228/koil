@@ -122,7 +122,7 @@ ApplicationWindow {
     // (listing::action_text and undo_text), and the kind of change each is,
     // which colors it (see ConfirmDialog.keywords).
     readonly property var changeKeywords: ({
-        CREATE: "create",
+        ADD: "create",
         RESTORE: "create",
         DELETE: "delete",
         TRASH: "delete",

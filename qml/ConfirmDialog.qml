@@ -44,7 +44,7 @@ import "text.js" as Txt
 // from's buttons are how many are picked, and a ? button, which, as `?`,
 // asks for the help on the keys that aren't a button's (helpRequested),
 // shown in a window of its own, so this box stays. The word that starts a line of the list can be colored by what
-// it stands for, like CREATE in green, and a question can have one more
+// it stands for, like ADD in green, and a question can have one more
 // button, on the left, apart from the choices, which does something with
 // the picked lines, and is off while none are (see ask). Copy copies the
 // list: the rows v selected, or all of it. The lines to pick from can be in

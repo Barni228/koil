@@ -120,12 +120,12 @@ fn copies() {
     let updated = update(&mut pasted, &mut koil, &text, hidden.clone());
     assert!(updated.ok, "{updated:?}");
     let expected = [
+        "ADD    new/".to_string(),
         format!("COPY   {shown}/big -> big"),
         format!("COPY   {shown}/more.mcpack -> more.mcpack"),
         format!("COPY   {shown}/more.mcpack/b.txt -> b.txt"),
         format!("COPY   {shown}/src/ -> new/code"),
         format!("COPY   {shown}/src/main.rs -> main.rs"),
-        "CREATE new/".to_string(),
     ];
     assert_eq!(actions(&koil), expected);
     // A command changes none of them, so they needn't be made first.

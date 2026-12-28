@@ -694,8 +694,8 @@ fn test_update_actions() {
     assert_eq!(
         actions,
         [
-            "CREATE new/",
-            "CREATE new/inside.txt",
+            "ADD    new/",
+            "ADD    new/inside.txt",
             "DELETE notes",
             "MOVE   file.rs -> main.rs"
         ]
@@ -2908,8 +2908,8 @@ fn test_create_now() {
     assert_eq!(
         create_steps(&koil, &path),
         Ok(vec![
-            "CREATE new/".to_string(),
-            "CREATE new/file.txt".to_string()
+            "ADD    new/".to_string(),
+            "ADD    new/file.txt".to_string()
         ])
     );
     assert_eq!(
@@ -2919,7 +2919,7 @@ fn test_create_now() {
     assert!(temp.path().join("new/file.txt").is_file());
     assert_eq!(
         action_texts(&koil),
-        ["DELETE notes", "CREATE other"].map(String::from)
+        ["DELETE notes", "ADD    other"].map(String::from)
     );
     // `new/` has an ID now, so it isn't pending
     let rendered = render(&koil);
@@ -2967,7 +2967,7 @@ fn test_copy_now() {
             paths: copies.to_vec(),
             steps: [
                 "COPY   notes -> notes 2",
-                "CREATE new/",
+                "ADD    new/",
                 "COPY   notes -> new/notes"
             ]
             .map(String::from)
@@ -2994,7 +2994,7 @@ fn test_copy_now() {
     );
     assert_eq!(
         action_texts(&koil),
-        ["CREATE other", "CREATE new/", "COPY   notes -> new/notes"].map(String::from)
+        ["ADD    other", "ADD    new/", "COPY   notes -> new/notes"].map(String::from)
     );
     // its own entry now, not pending
     let rendered = render(&koil);
@@ -3006,7 +3006,7 @@ fn test_copy_now() {
         create_now(&mut koil, &made[..1]),
         Ok("`new/notes` copied".to_string())
     );
-    assert_eq!(action_texts(&koil), ["CREATE other"].map(String::from));
+    assert_eq!(action_texts(&koil), ["ADD    other"].map(String::from));
 }
 
 // Several are made at once, and the status line says what they are.
