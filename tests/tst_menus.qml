@@ -155,6 +155,11 @@ TestCase {
     // A click on an open menu's name closes it, and one on another item
     // does what it says: the text has the keys after either.
     function test_clicksAndBack() {
+        // With windows, Qt puts a MenuBar's menus in the Mac's own menu bar,
+        // so a click in the window opens none (Koil has MacMenuBar there);
+        // offscreen they're in the window on a Mac too.
+        if (Qt.platform.pluginName === "cocoa")
+            skip("The menus are in the Mac's menu bar here");
         const click = item => mouseClick(item, item.width / 2, item.height / 2);
         for (let i = 1; i <= 2; i++) {
             click(bar.itemAt(2));

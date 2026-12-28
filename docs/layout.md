@@ -328,7 +328,9 @@
   keys alone; `tests/tst_settings.qml`, the Settings window's Restore
   Defaults; `tests/tst_menus.qml`, the menu bar's keys (those with Alt
   only on Windows, with windows: Qt gives it to menus where the
-  platform's do).
+  platform's do; and none on macOS with windows, where Qt puts a
+  `MenuBar`'s menus in the system's, which no click in the window
+  opens).
 - `scripts/`: `bundle-macos.sh` (makes the `.app`), `package-macos.sh` (the
   `.dmg`), `package-windows.ps1` (windeployqt, then the Inno Setup
   installer), `make-icons.sh` (the icons, from `packaging/icon.png`),
