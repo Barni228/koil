@@ -11636,9 +11636,10 @@ TestCase {
         verify(!confirm.canAnswer("yes"));
         keyClick(Qt.Key_A, Qt.ShiftModifier);
         compare(confirm.picks.pickedCount, 0);
-        // Once it's in its place, after Select All.
+        // Once it's in its place, after Select All, or under it, where
+        // they don't fit on a line (without fonts, see needFonts).
         const all = findChild(confirm.contentItem, "choice-all");
-        tryVerify(() => button.x >= all.x + all.width);
+        tryVerify(() => button.x >= all.x + all.width || button.y >= all.y + all.height);
         mouseClick(button);
         compare(confirm.picks.picked, [true, false, false, true, false]);
         verify(confirm.opened);
@@ -11672,6 +11673,7 @@ TestCase {
     // However narrow the box is, no button of the list's goes past its
     // edge: they go on as many lines as they need.
     function test_confirmNarrowButtons() {
+        needFonts();
         const confirm = createTemporaryObject(confirmComponent, tc, { theme: theme });
         confirm.ask("Undo?", [{ text: "A", needs: [], blocked: "gone", stuck: true }, { text: "B", needs: [] }], () => {}, null,
             null, { extra: { label: "Delete from History", key: Qt.Key_D, action: () => {} } });
