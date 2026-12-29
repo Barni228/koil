@@ -335,10 +335,14 @@
     again if it ran, and takes the value away as Koil is uninstalled (only the
     user's who uninstalls it: another's runs nothing then, as the file's
     gone).
-  - Written on macOS, where only the Rust was compiled for Windows, and the
-    Settings row tested: not run on Windows yet. There,
+  - Tried on Windows 11 with a debug build beside Qt's DLLs, as installed:
+    turned on and off as Settings does, and pressed in Explorer with a file
+    selected, a folder, and nothing. Not tried: the installer's part, and
+    Windows starting it as the user signs in.
     `cargo test --bin koil-shortcut -- --ignored` checks what's selected in
-    a real Explorer window, which it opens.
+    a real Explorer window, which it opens. Its window's class
+    (`WNDCLASSW`) is in the `windows` crate only with the feature
+    `Win32_Graphics_Gdi`, without which nothing of Koil built on Windows.
 - **Open With**: Koil offers to open text files but isn't made the default
   app of a type another app opens. On macOS, `Info.plist` claims, at the
   `Alternate` rank (`None` isn't in Open With at all), `public.text`

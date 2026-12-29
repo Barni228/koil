@@ -93,9 +93,11 @@ windows-sys = { version = "0.101", features = [
     "Win32_UI_WindowsAndMessaging",
 ] }
 # Explorer's COM interfaces, which windows-sys hasn't, for what's selected in
-# it (koil-shortcut alone); the version the trash crate has
+# it (koil-shortcut alone), and for its window's class, which takes Gdi's
+# types; the version the trash crate has
 windows = { version = "0.62", features = [
     "Win32_Foundation",
+    "Win32_Graphics_Gdi",
     "Win32_Security",
     "Win32_System_Com",
     "Win32_System_Environment",
