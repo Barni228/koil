@@ -632,6 +632,9 @@ TestCase {
             vim: Vim {
                 editor: field.textArea
                 flickable: field.flickable
+                // Without one, Qt takes any font: macOS' emoji, on a screen
+                // with a pixel a point (CI's).
+                fontFamily: editor.font.family
             }
             system: QtObject {
                 function setText(editor, text) {
@@ -4765,26 +4768,33 @@ TestCase {
     function test_pathFieldSelection() {
         needFonts();
         const field = createTemporaryObject(pathFieldComponent, tc.Window.contentItem, { theme: theme, findBar: findBar });
-        field.setText("MMMMMMMM/MMMM");
+        field.setText("MM    MM/MMMM");
         field.vim.reset([]);
         waitForRendering(field);
         field.vim.startCommand(["0", "v", "t", "/"]);
         compare(field.vim.mode, "visual");
-        // the selection's, and the text's in it, left of the cursor
-        const area = field.textArea;
-        const left = Math.ceil(area.positionToRectangle(0).x) + 1, right = Math.floor(area.positionToRectangle(6).x) - 1;
-        const y = Math.floor(field.height / 2);
-        let others = 0;
-        tryVerify(() => {
-            // The color as it is in this image: macOS has another for a
-            // window that isn't active, which this one can become any time.
-            const image = grabImage(field), color = String(theme.highlight);
-            others = 0;
+        const area = field.textArea, y = Math.floor(field.height / 2);
+        // How many pixels between two characters are the selection's, and
+        // how many aren't. The color as it is in this image: macOS has
+        // another for a window that isn't active, which this one can become
+        // any time.
+        const count = (image, from, to) => {
+            const color = String(theme.highlight), n = { selection: 0, others: 0 };
+            const left = Math.ceil(area.positionToRectangle(from).x) + 1, right = Math.floor(area.positionToRectangle(to).x) - 1;
             for (let x = left; x < right; x++)
-                others += String(image.pixel(x, y)) !== color ? 1 : 0;
-            return others < right - left;
+                n[String(image.pixel(x, y)) === color ? "selection" : "others"]++;
+            return n;
+        };
+        // The selection shows between the letters: on a screen with a pixel
+        // a point (CI's), smoothing tints nearly every pixel across them.
+        let image = null;
+        tryVerify(() => {
+            image = grabImage(field);
+            return count(image, 2, 6).selection > 0;
         });
-        verify(others > 5, others + " of " + (right - left));
+        // and the letters over it
+        const letters = count(image, 0, 2);
+        verify(letters.others > 5, JSON.stringify(letters));
     }
 
     // The cursor stays in view as the view gets smaller, or its lines wrap
