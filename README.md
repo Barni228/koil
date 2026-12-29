@@ -219,7 +219,12 @@ Download the installer from the
 [latest release](https://github.com/Barni228/koil/releases/latest).
 
 **macOS**: open the `.dmg` and drag Koil to Applications. The app isn't
-signed, so clear the quarantine flag before the first launch:
+signed with an Apple developer certificate, so macOS blocks it the first
+time. To allow it, open Koil once and close the warning (_Done_, not _Move
+to Trash_), then go to _System Settings → Privacy & Security_, scroll down
+to _Security_ and click _Open Anyway_ next to the message about Koil.
+
+Or, instead, clear the quarantine flag in a terminal:
 
 ```sh
 xattr -cr "/Applications/Koil.app"
