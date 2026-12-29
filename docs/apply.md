@@ -95,8 +95,9 @@
   the selection, as `v`, `a`, a click and Esc do (Esc cancels only
   then). The uppercase of a key that acts on the picked lines acts on
   the current line, or those `v` selected, picked or not, in any list to
-  pick from (`answerHighlighted`, `answer`'s `lines`, `chosenLines`; the
-  first only shows the current line, if it isn't yet, as `j` does): `Y`
+  pick from (`answerHighlighted`, `answer`'s `lines`, `chosenLines`;
+  Shift shows the current line, if it isn't yet, and the buttons show
+  `Y` and `D` while it's held, see Questions): `Y`
   (Yes; not on a line Yes can't do) and `D` (Shift and the button
   apart's key: Discard here, Delete from History in the undo history,
   which lists what it deletes, `forgetApplies`). What takes more than was

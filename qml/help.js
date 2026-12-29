@@ -1264,8 +1264,9 @@ function sections(help) {
             tags: ["pick", "picking", "picked", "discard", "changes", "applies"],
             intro: "`Space Space`, `Space a` and `Space u` list the changes to pick from. `Space u` lists "
                 + "each apply's under a heading: there the cursor is on all of an apply, until `l` goes "
-                + "into it. Uppercase keys act on what the cursor is on, picked or not. The list stays "
-                + "open while changes are left.",
+                + "into it. Uppercase keys act on what the cursor is on, picked or not: hold `Shift`, and "
+                + "the buttons and the question are about that. The list stays open while changes are "
+                + "left.",
             rows: [
                 ["`j`  `k`", "Move down or up."],
                 ["`g`  `G`", "Go to the first or last line."],

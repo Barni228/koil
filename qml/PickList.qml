@@ -819,9 +819,15 @@ QtObject {
             setPicked(lines, lines.some(i => !picked[i]));
     }
 
-    // The current line, or the lines v selected, which ends the selection.
+    // The current line (a heading's are its group's), or the lines v
+    // selected, picked or not: what an uppercase key acts on.
+    function highlightedLines() {
+        return linesOf(anchor < 0 ? row : Math.min(anchor, row), Math.max(anchor, row), false);
+    }
+
+    // Those, which ends the selection.
     function chosenLines() {
-        const lines = linesOf(anchor < 0 ? row : Math.min(anchor, row), Math.max(anchor, row), false);
+        const lines = highlightedLines();
         anchor = -1;
         return lines;
     }

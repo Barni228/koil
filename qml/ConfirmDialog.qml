@@ -30,8 +30,9 @@ import "text.js" as Txt
 // question can also have u, which answers it with its own action (see
 // ask's `undo`). Y, and Shift and the key of the button apart (D), do what
 // y and the button do, but with the current row, or the rows v selected,
-// whether they're picked or not (and only show the current row, if it
-// isn't yet, as the first j does). A row can be one Yes can't do (an apply
+// whether they're picked or not. While Shift is held the buttons say so:
+// they show Y and D, a click on them does what those do, and the question
+// is about those rows (see `shifted`). A row can be one Yes can't do (an apply
 // that can't be undone), with a crossed out box, dimmed, which can't be
 // picked, unless the question has a button for the picked lines (see
 // below): then Yes is off while one is picked (and a leaves them out), and
@@ -63,16 +64,47 @@ import "text.js" as Txt
 ModalBox {
     id: dialog
 
-    // The clipboard, for Copy, and the regexes the list's search runs
-    // (main.qml's System); none in the tests.
+    // The clipboard, for Copy, the regexes the list's search runs, and
+    // whether Shift is down (main.qml's System); none in the tests.
     property var system: null
     // macOS's keys (see main.qml's isMac).
     property bool isMac: Qt.platform.os === "osx"
 
     // The question, or a function of how many lines are picked (and which)
-    // that gives it (see ask).
+    // that gives it (see ask); with Shift held, of the highlighted ones,
+    // which Y takes.
     property var question: ""
-    readonly property string text: typeof question === "function" ? question(picks.pickedCount, picks.picked) : question
+    readonly property string text: typeof question !== "function" ? question
+        : shifted && showsBoxes ? question(shiftedLines.length, whetherIn(shiftedLines), true)
+        : question(picks.pickedCount, picks.picked, false)
+    // Whether Shift is held, as far as the keys said, or the system (see
+    // readShift); and whether Yes and the button apart are Y and D for
+    // it: in a list to pick from, but not while its search is typed, which
+    // Shift types capitals in. `shiftedLines` are the lines they take
+    // then, those highlighted, which shows the cursor if it wasn't yet.
+    property bool shiftHeld: false
+    readonly property bool shifted: shiftHeld && picks.items.length > 0 && !picks.filtering
+    readonly property var shiftedLines: shifted ? picks.highlightedLines() : []
+    onShiftedChanged: {
+        if (shifted)
+            picks.rowShown = true;
+    }
+
+    // Whether each line to pick from is one of `lines`.
+    function whetherIn(lines) {
+        const which = picks.items.map(() => false);
+        for (const i of lines)
+            which[i] = true;
+        return which;
+    }
+
+    // Asks the system whether Shift is held, for what no key here said: as
+    // a question opens (asked again after Y, with Shift still down), and as
+    // the window gets the keys, or loses them, and with them Shift's
+    // release (after Cmd+Shift+4, say).
+    function readShift() {
+        shiftHeld = visible && content.Window.active && !!system?.shiftHeld();
+    }
     // The list as text, a row a line, if it's not one to pick from.
     property string details
     readonly property var lines: details === "" ? [] : details.split("\n")
@@ -263,7 +295,9 @@ ModalBox {
     // through, if not all of it (see PickList.load); and
     // `group`, the index of the group it's in (see `groups`): then
     // `question` can be a function of how many are picked (and the list of
-    // whether each is), and `yes` gets the indexes of the picked ones.
+    // whether each is, and whether they're the highlighted ones instead,
+    // as Shift is held: "the picked folder" isn't what they are), and
+    // `yes` gets the indexes of the picked ones.
     // `options` can have `keywords`, which colors the word a line of the
     // list starts with by the kind of change it stands for (see
     // `keywords`), if it's one of them; `showRow`, to highlight the current
@@ -331,6 +365,8 @@ ModalBox {
         yesLabel = options.yes || "";
         noLabel = options.no || "";
         const pick = Array.isArray(details);
+        // Until the list is this one's (see readShift, below).
+        shiftHeld = false;
         // The keys are the question's, not a search's that was typed.
         content.focus = true;
         heldHeight = 0;
@@ -383,6 +419,7 @@ ModalBox {
             restHeight = listHeight;
             picks.startFilter(false);
         }
+        readShift();
     }
 
     // The keywords the lines `lines` start with and how many do, most
@@ -526,7 +563,12 @@ ModalBox {
     // the button apart only once one is picked (unless they take the
     // current row, `takesCurrent`), Select All if Yes can do any of
     // those that show, and Select Unavailable if any of those is stuck.
-    function canAnswer(choice) {
+    // With `lines` (Y's and D's), whether Yes or the button apart can take
+    // those, picked or not.
+    function canAnswer(choice, lines) {
+        if (lines)
+            return lines.length > 0 && (choice === "extra" ? extra !== null
+                : choice === "yes" && !lines.some(i => picks.items[i].blocked));
         const none = picks.items.length > 0 && picks.pickedCount === 0;
         return choice === "all" ? picks.items.some((item, i) => !item.blocked && picks.isShown(i))
             : choice === "stuck" ? picks.pickBlocked && picks.stuckShown
@@ -553,9 +595,7 @@ ModalBox {
             answerHighlighted(choice);
             return;
         }
-        const can = !lines ? canAnswer(choice) : choice === "extra" ? extra !== null
-            : choice === "yes" && !lines.some(i => picks.items[i].blocked);
-        if (!can)
+        if (!canAnswer(choice, lines))
             return;
         const action = choice === "yes" ? yesAction : choice === "no" ? noAction
             : choice === "extra" ? extra?.action : choice === "undo" ? undoAction : null;
@@ -577,7 +617,7 @@ ModalBox {
 
     // Y and D: answers `choice` with the current line, or the lines
     // v selected, but only shows the current line if it isn't yet, as the
-    // first j does (see PickList.cursorLines).
+    // first j does (see PickList.cursorLines); Shift does by itself.
     function answerHighlighted(choice) {
         const lines = picks.cursorLines();
         if (lines.length)
@@ -625,6 +665,7 @@ ModalBox {
         listWidth, buttons.sideBySide, (picks.items.length ? 480 : 280) * zoom) + 2 * padding)
     closePolicy: Popup.CloseOnPressOutside
     onClosed: {
+        shiftHeld = false;
         // Not typing a search any more, so the next question has the keys.
         picks.filtering = false;
         content.focus = true;
@@ -644,21 +685,24 @@ ModalBox {
         // see `noEnter`), but in a list to pick several from (not a menu,
         // which takes the current row: `takesCurrent`), where it shows y,
         // as y does with the picked lines what Y does with the cursor's (d
-        // and D too).
+        // and D too). With Shift held they show those, and a click does
+        // what they do (see `shifted`); but a menu with none picked still
+        // shows Enter's, as it takes the current row either way.
+        readonly property bool shifted: dialog.shifted && (modelData.answer === "yes" || modelData.answer === "extra")
         readonly property bool showsEnter: modelData.answer === "yes" && !dialog.noEnter
-            && (!dialog.picks.items.length || dialog.takesCurrent)
+            && (!dialog.picks.items.length || dialog.takesCurrent && !(shifted && dialog.showsBoxes))
 
         objectName: "choice-" + modelData.answer
         theme: dialog.theme
         focusPolicy: Qt.NoFocus
         primary: modelData.answer === "yes"
-        enabled: dialog.canAnswer(modelData.answer)
+        enabled: dialog.canAnswer(modelData.answer, shifted ? dialog.shiftedLines : null)
         text: modelData.label
-        keys: showsEnter ? "↵" : modelData.keys
+        keys: showsEnter ? "↵" : shifted ? modelData.keys.toUpperCase() : modelData.keys
         // While a search is typed, the keys type into it, and Enter keeps
         // it, but in a list that started with it, where it answers Yes.
         keysOff: dialog.picks.filtering && !(showsEnter && dialog.picks.searchFirst)
-        onClicked: dialog.answer(modelData.answer)
+        onClicked: shifted ? dialog.answerHighlighted(modelData.answer) : dialog.answer(modelData.answer)
     }
 
     // A row of the list: a line of `details`, or a line to pick from, with
@@ -904,7 +948,14 @@ ModalBox {
         spacing: 12 * dialog.zoom
         focus: true
 
+        // The keys' Shift goes to another window with them.
+        Window.onActiveChanged: {
+            if (dialog.visible)
+                dialog.readShift();
+        }
         Keys.onPressed: event => {
+            // Also while the search is typed, whose field leaves Shift.
+            dialog.shiftHeld = event.key === Qt.Key_Shift || (event.modifiers & Qt.ShiftModifier) !== 0;
             // The search's, which it left.
             if (dialog.picks.filtering)
                 return;
@@ -945,8 +996,9 @@ ModalBox {
             else if (event.key === Qt.Key_G || event.key === Qt.Key_Home || event.key === Qt.Key_End)
                 list.scrollTo(shift && event.key === Qt.Key_G || event.key === Qt.Key_End ? list.maxY : 0);
             else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
+                // What Yes shows: with Shift, Y.
                 if (!dialog.noEnter)
-                    dialog.answer("yes");
+                    pick && shift ? dialog.answerHighlighted("yes") : dialog.answer("yes");
             }
             else if (dialog.extra && event.key === dialog.extra.key && pick && shift)
                 dialog.answerHighlighted("extra");
@@ -966,8 +1018,11 @@ ModalBox {
                 return;
             event.accepted = true;
         }
-        // `?` let go (not the Shift it's typed with, which can go first).
+        // Shift let go; and `?` (not the Shift it's typed with, which can
+        // go first).
         Keys.onReleased: event => {
+            if (event.key === Qt.Key_Shift && !event.isAutoRepeat)
+                dialog.shiftHeld = false;
             const modifier = [Qt.Key_Shift, Qt.Key_Control, Qt.Key_Meta, Qt.Key_Alt].includes(event.key);
             if (helpAfterKey.running && !modifier && !event.isAutoRepeat)
                 Qt.callLater(dialog.askHelp, false);

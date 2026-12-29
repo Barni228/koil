@@ -58,6 +58,12 @@ pub mod qobject {
         #[qml_element]
         type System = super::SystemRust;
 
+        /// Whether Shift is down now, whichever window had the keys as it
+        /// was pressed or let go (a question's Y and D, see
+        /// ConfirmDialog.qml).
+        #[qinvokable]
+        fn shift_held(self: &System) -> bool;
+
         #[qinvokable]
         fn clipboard_text(self: &System) -> QString;
 
@@ -674,6 +680,10 @@ impl qobject::System {
 
     fn clipboard_files(&self) -> QStringList {
         ffi::clipboard_files()
+    }
+
+    fn shift_held(&self) -> bool {
+        ffi::shift_held()
     }
 
     fn clipboard_cut(&self) -> bool {

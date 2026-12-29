@@ -323,6 +323,10 @@ mod bridge {
         #[cxx_name = "clipboardCut"]
         fn clipboard_cut() -> bool;
 
+        /// Whether Shift is down now, also if no key event said so.
+        #[cxx_name = "shiftHeld"]
+        fn shift_held() -> bool;
+
         /// Empties the system clipboard.
         #[cxx_name = "clearClipboard"]
         fn clear_clipboard();

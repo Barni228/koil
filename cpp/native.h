@@ -209,6 +209,10 @@ bool quickLookShown();
 // Sets the Qt Quick Controls style. Must run before QML is loaded.
 void setControlsStyle(const QString& style);
 
+// Whether Shift is down now, as the system has it: a window that wasn't in
+// front when it was pressed or let go got no event for it.
+bool shiftHeld();
+
 // System clipboard access for the vim "+ and "* registers. Other registers
 // never touch the clipboard. Along with the text, Koil can store data of its
 // own (the texts hidden behind icons), which only Koil reads. And the paths

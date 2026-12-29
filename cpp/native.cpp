@@ -2478,6 +2478,12 @@ clipboardFiles()
 #endif
 
 bool
+shiftHeld()
+{
+  return QGuiApplication::queryKeyboardModifiers().testFlag(Qt::ShiftModifier);
+}
+
+bool
 clipboardCut()
 {
   const auto* data = QGuiApplication::clipboard()->mimeData();

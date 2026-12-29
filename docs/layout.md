@@ -176,7 +176,8 @@
   text, line format and colors, showing a path in Finder or Explorer
   (`reveal`) or opening it in its default app (`openInApp`) or another
   that can (`appsToOpen`, `openWith`, with `sorted_apps` and `named`,
-  see Keys; tests in `src/system/tests.rs`), links
+  see Keys; tests in `src/system/tests.rs`), whether Shift is down
+  (`shiftHeld`, see Questions), links
   (`linkAt`, `linkTarget`), the search's regular expressions
   (`regexMatches`, see Regular expressions), spell checking
   (`misspelled`, `changeWords`, see Spelling), running shell commands

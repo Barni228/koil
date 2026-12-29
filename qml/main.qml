@@ -1782,10 +1782,13 @@ ApplicationWindow {
             const name = f.path.lastIndexOf("/") + 1;
             return { text: f.path, picked: false, lead: { length: name < f.path.length ? name : 0, color: theme.dim } };
         });
-        const question = count => !count ? "Go to a recent folder, or forget it"
-            : count === 1 ? "Go to the picked folder?"
-            : web ? "Go to the first of the " + count + " picked folders?"
-            : "Open the " + count + " picked folders, each in a window of its own?";
+        const question = (count, picked, highlighted) => {
+            const which = highlighted ? "highlighted" : "picked";
+            return !count ? "Go to a recent folder, or forget it"
+                : count === 1 ? "Go to the " + which + " folder?"
+                : web ? "Go to the first of the " + count + " " + which + " folders?"
+                : "Open the " + count + " " + which + " folders, each in a window of its own?";
+        };
         const dirs = JSON.stringify(found.map(f => f.dir));
         confirmDialog.ask(question, lines, picked => {
             for (const i of picked.slice(1))
@@ -3032,9 +3035,12 @@ ApplicationWindow {
             text: app.name + (app.default ? " (default)" : "") + (app.place ? " (" + app.place + ")" : ""),
             picked: false
         }));
-        const question = count => !count ? "Open " + file + " with which app?"
-            : count === 1 ? "Open " + file + " with the picked app?"
-            : "Open " + file + " with each of the " + count + " picked apps?";
+        const question = (count, picked, highlighted) => {
+            const which = highlighted ? "highlighted" : "picked";
+            return !count ? "Open " + file + " with which app?"
+                : count === 1 ? "Open " + file + " with the " + which + " app?"
+                : "Open " + file + " with each of the " + count + " " + which + " apps?";
+        };
         confirmDialog.ask(question, lines, open, null, null, {
             yes: "Open",
             cancel: true,
@@ -3999,11 +4005,12 @@ ApplicationWindow {
             note: apply.steps.length === 1 ? "1 change" : apply.steps.length + " changes"
         }));
         const any = lines.some(line => !line.blocked);
-        const question = (count, picked) => {
+        const question = (count, picked, highlighted) => {
             const blocked = lines.filter((line, i) => line.blocked && picked[i]).length;
+            const which = highlighted ? "highlighted" : "picked";
             return !count ? (any ? "Pick what to undo" : "Nothing can be undone now")
-                : blocked ? (blocked < count ? blocked + " of the picked changes"
-                    : count === 1 ? "The picked change" : "The picked changes") + " can't be undone, only deleted"
+                : blocked ? (blocked < count ? blocked + " of the " + which + " changes"
+                    : "The " + which + (count === 1 ? " change" : " changes")) + " can't be undone, only deleted"
                 : "Undo " + count + (count === 1 ? " change?" : " changes?");
         };
         confirmDialog.ask(question, lines, undoLines, null, null, {
@@ -4099,9 +4106,12 @@ ApplicationWindow {
             return rows.map(row => row.name === name ? 0 : 1);
         };
         const named = picked => picked.map(i => rows[i].name);
-        const question = count => !count ? "Paste a register after the cursor, or clear it"
-            : count === 1 ? "Paste the picked register after the cursor?"
-            : "Paste the " + count + " picked registers after the cursor, as one?";
+        const question = (count, picked, highlighted) => {
+            const which = highlighted ? "highlighted" : "picked";
+            return !count ? "Paste a register after the cursor, or clear it"
+                : count === 1 ? "Paste the " + which + " register after the cursor?"
+                : "Paste the " + count + " " + which + " registers after the cursor, as one?";
+        };
         confirmDialog.ask(question, lines, picked => vim.putRegisters(named(picked)), null, null, {
             yes: "Paste",
             cancel: true,

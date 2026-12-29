@@ -10168,9 +10168,10 @@ TestCase {
         tryCompare(confirm, "opened", true);
         for (const key of [Qt.Key_L, Qt.Key_H, Qt.Key_Tab, Qt.Key_Left, Qt.Key_Right])
             keyClick(key);
+        verify(!confirm.picks.rowShown);
         keyClick(Qt.Key_Backtab, Qt.ShiftModifier);
         verify(confirm.opened);
-        verify(!confirm.picks.rowShown);
+        compare(confirm.picks.row, 0);
         compare(confirm.picks.inside, -1);
         // Select All's button leaves the question open, and with none
         // picked Enter does nothing.
@@ -11300,8 +11301,8 @@ TestCase {
     }
 
     // Shift and the button apart's key does what the button does, with the
-    // current line, or the lines v selected, picked or not; the first only
-    // shows the current line, as j does. And a question can be asked as it
+    // current line, or the lines v selected, picked or not; Shift shows
+    // the current line, if it isn't yet. And a question can be asked as it
     // was before another (`place`).
     function test_confirmExtraOnLines() {
         let chosen = null;
@@ -11316,7 +11317,8 @@ TestCase {
         tryCompare(confirm, "opened", true);
         // Its key is on its button.
         compare(confirm.extraKeys, "d");
-        keyClick(Qt.Key_D, Qt.ShiftModifier);
+        verify(!confirm.picks.rowShown);
+        keyClick(Qt.Key_Shift);
         verify(confirm.opened);
         verify(confirm.picks.rowShown);
         compare(chosen, null);
@@ -11374,6 +11376,165 @@ TestCase {
         verify(confirm.picks.rowShown);
         compare(confirm.picks.picked, [true, false, false, true]);
         keyClick(Qt.Key_Escape);
+    }
+
+    // While Shift is held, Yes and the button apart show Y and D, and are
+    // what those are: on if they can take the highlighted lines, which the
+    // question is about and a click or Enter takes, whatever is picked.
+    function test_confirmShift() {
+        let yes = null, extra = null;
+        const line = (text, more) => Object.assign({ text: text, needs: [] }, more);
+        const question = (count, picked, highlighted) => (highlighted ? "at " : "picked ") + count + ":"
+            + picked.map(p => p ? "x" : "-").join("");
+        const ask = (lines, options) => {
+            yes = extra = null;
+            confirm.ask(question, lines, picked => yes = picked, null, null, Object.assign({ cancel: true,
+                extra: { label: "Discard", key: Qt.Key_D, action: picked => extra = picked } }, options));
+            tryCompare(confirm, "opened", true);
+        };
+        const button = name => findChild(confirm.contentItem, "choice-" + name);
+        const shown = () => ["yes", "extra", "no", "all"].map(name => button(name)?.keys ?? "").join(" ");
+        const on = () => [button("yes").enabled, button("extra").enabled];
+
+        ask([line("A"), line("B"), line("C", { blocked: "gone" })]);
+        compare(button("cancel").keys, "c");
+        compare(shown(), "y d  a");
+        compare(confirm.text, "picked 2:xx-");
+        verify(!confirm.picks.rowShown);
+        const width = button("yes").width;
+        keyPress(Qt.Key_Shift);
+        compare(shown(), "Y D  a");
+        compare(button("cancel").keys, "c");
+        compare(button("yes").width, width);
+        // The highlight shows, on the line they take.
+        verify(confirm.picks.rowShown);
+        compare(confirm.text, "at 1:x--");
+        keyRelease(Qt.Key_Shift);
+        compare(shown(), "y d  a");
+        compare(confirm.text, "picked 2:xx-");
+        // Off with none picked, but not Y and D.
+        confirm.answer("all");
+        compare(confirm.picks.pickedCount, 0);
+        compare(on(), [false, false]);
+        keyPress(Qt.Key_Shift);
+        compare(on(), [true, true]);
+        // Yes is off on a line it can't do.
+        keyClick(Qt.Key_J);
+        keyClick(Qt.Key_J);
+        keyPress(Qt.Key_Shift);
+        compare(confirm.picks.row, 2);
+        compare(on(), [false, true]);
+        compare(confirm.text, "at 1:--x");
+        keyRelease(Qt.Key_Shift);
+        // The lines v selected; a click takes them, not the picked one.
+        keyClick(Qt.Key_G);
+        keyClick(Qt.Key_Space);
+        keyClick(Qt.Key_J);
+        keyClick(Qt.Key_V);
+        keyClick(Qt.Key_J);
+        keyPress(Qt.Key_Shift);
+        compare(confirm.text, "at 2:-xx");
+        waitForRendering(button("extra"));
+        mouseClick(button("extra"), undefined, undefined, Qt.LeftButton, Qt.ShiftModifier);
+        compare(extra, [1, 2]);
+        verify(!confirm.opened);
+        verify(!confirm.shiftHeld);
+        keyRelease(Qt.Key_Shift);
+
+        // So does Enter; without Shift, the picked ones.
+        ask([line("A"), line("B")]);
+        keyClick(Qt.Key_J);
+        keyClick(Qt.Key_J);
+        keyClick(Qt.Key_Return, Qt.ShiftModifier);
+        compare(yes, [1]);
+        ask([line("A"), line("B")]);
+        keyClick(Qt.Key_Return);
+        compare(yes, [0, 1]);
+
+        // Not while a search is typed, which has the capitals: only after.
+        ask([line("Ab"), line("B")]);
+        keyClick(Qt.Key_Slash);
+        keyPress(Qt.Key_Shift);
+        verify(confirm.shiftHeld);
+        compare(shown(), "y d  a");
+        compare(confirm.text, "picked 2:xx");
+        keyClick(Qt.Key_A, Qt.ShiftModifier);
+        compare(confirm.picks.filter.toUpperCase(), "A");
+        verify(!confirm.shiftHeld);
+        keyPress(Qt.Key_Shift);
+        confirm.picks.finishFilter();
+        compare(shown(), "Y D  a");
+        compare(confirm.text, "at 1:x-");
+        // A key that comes without Shift tells that it was let go.
+        keyClick(Qt.Key_J);
+        verify(!confirm.shiftHeld);
+        compare(shown(), "y d  a");
+        confirm.answer("cancel");
+
+        // A menu with none picked still shows Enter's key, and asks the
+        // same; with one, Y is another line's.
+        const unpicked = () => [line("A", { picked: false }), line("B", { picked: false })];
+        ask(unpicked(), { current: true, showRow: true });
+        compare(shown(), "↵ d  a");
+        keyPress(Qt.Key_Shift);
+        compare(shown(), "↵ D  a");
+        compare(confirm.text, "picked 0:--");
+        keyRelease(Qt.Key_Shift);
+        keyClick(Qt.Key_Space);
+        keyClick(Qt.Key_J);
+        compare(shown(), "↵ d  a");
+        keyPress(Qt.Key_Shift);
+        compare(shown(), "Y D  a");
+        compare(confirm.text, "at 1:-x");
+        waitForRendering(button("yes"));
+        mouseClick(button("yes"));
+        compare(yes, [1]);
+        keyRelease(Qt.Key_Shift);
+
+        // A question without a list to pick from has no Y.
+        confirm.ask("Sure?", "A\nB", () => {});
+        tryCompare(confirm, "opened", true);
+        keyPress(Qt.Key_Shift);
+        verify(!confirm.shifted);
+        compare(button("no").keys, "n");
+        keyRelease(Qt.Key_Shift);
+        confirm.answer("cancel");
+    }
+
+    // Shift's keys may go to another window, so what the system says counts
+    // as a question opens (asked again after Y, with Shift still down).
+    function test_confirmShiftRead() {
+        const system = createTemporaryQmlObject("import QtQml\nQtObject {\n property bool held\n"
+            + " function shiftHeld() { return held; }\n}", tc);
+        const confirm = createTemporaryObject(confirmComponent, tc, { theme: theme, system: system });
+        const lines = [{ text: "A", needs: [] }, { text: "B", needs: [] }];
+        const ask = options => {
+            confirm.ask("Apply?", lines, () => ask({ again: true }), null, null, options);
+            tryCompare(confirm, "opened", true);
+        };
+        const keys = () => findChild(confirm.contentItem, "choice-yes").keys;
+        ask({});
+        compare(keys(), "y");
+        verify(!confirm.picks.rowShown);
+        keyPress(Qt.Key_Shift);
+        compare(keys(), "Y");
+        system.held = true;
+        keyPress(Qt.Key_Y, Qt.ShiftModifier);
+        verify(confirm.visible);
+        compare(keys(), "Y");
+        verify(confirm.picks.rowShown);
+        // Let go in another window, whose keys these were.
+        system.held = false;
+        confirm.readShift();
+        compare(keys(), "y");
+        // One that starts with its search types.
+        system.held = true;
+        ask({ current: true, search: true });
+        verify(confirm.shiftHeld);
+        verify(!confirm.shifted);
+        confirm.close();
+        verify(!confirm.shiftHeld);
+        keyRelease(Qt.Key_Y, Qt.ShiftModifier);
     }
 
     // The undo history's: the first line highlighted at once, so j moves

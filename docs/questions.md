@@ -45,8 +45,29 @@
   `doubleTapped`) answers Yes with that line alone, picked ones or not,
   as a double-click opens one file in Finder; only a click on the box's
   column picks (`onBox`), where the box shows while the pointer is on
-  it (`boxHover`), so that's where to click. A
-  list of text (not one to pick from) scrolls with `j`, `k`, `g`, `G`
+  it (`boxHover`), so that's where to click.
+  While Shift is held, Yes and the button apart are what `Y` and `D` are
+  (`shifted`), as nothing but the help said there were such keys: they
+  show those letters, are on if those can take the highlighted lines
+  (`shiftedLines`, `canAnswer`'s `lines`: with none picked too, and not
+  Yes on a line it can't do), and a click on them, or Enter for Yes, does
+  what they do. Only the letters changed would have had a button with `Y`
+  apply the picked lines, under "Apply these 5 changes?", so the question
+  is about the highlighted ones too ("Apply 1 of these 5 changes?";
+  `ask`'s `question` is told they're those, as "the picked folder" isn't
+  what they are), and the cursor shows, if it didn't yet. The rest stay:
+  `n` and `c` have no uppercase, and `A` keeps a button of its own, as it
+  isn't `a` for other lines but another thing, its button says there are
+  some it can pick, and its longer name in `a`'s place would move the
+  buttons after it, maybe from under the pointer. Nor does anything
+  change while a search is typed (Shift types capitals), or for Yes in a
+  menu with none picked, which shows `↵` still, as it takes the cursor's
+  line either way. Whether Shift is held (`shiftHeld`) is what each key's
+  event says, as its release can go to another window (Cmd+Shift+4, or
+  `?`'s help), and what the system says (`System.shiftHeld`,
+  `readShift`) as the window gets or loses the keys, and as a question
+  opens: asked again after `D`, Shift is often still down for the next.
+  A list of text (not one to pick from) scrolls with `j`, `k`, `g`, `G`
   and Ctrl-D, Ctrl-U, Ctrl-F, Ctrl-B, Ctrl-E, Ctrl-Y, PageDown and
   PageUp, as the help does.
   The box keeps the keys in one handler:
