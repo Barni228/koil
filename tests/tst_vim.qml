@@ -848,6 +848,7 @@ TestCase {
         (narrow.contentItem as Flickable).rightMargin = 0;
         statusLine.width = 300;
         theme.readPalette();
+        theme.font = Qt.binding(() => editor.font);
     }
 
     // Makes vim edit `to` (the editor, `other` or `narrowText`, scrolled by
@@ -6730,6 +6731,13 @@ TestCase {
             skip("no fonts here (Windows' offscreen platform): run with windows");
     }
 
+    // A monospaced font there is here, as the app's is: the editor's here is
+    // the system's.
+    function monospaced() {
+        const fonts = Qt.fontFamilies();
+        return ["Menlo", "Consolas", "DejaVu Sans Mono", "Courier New"].find(f => fonts.includes(f)) || "";
+    }
+
     // zl and zh scroll sideways, as far as the room right of the text
     // (Editor.qml's sideScrollRoom), and move the cursor as far as keeps
     // it sidescrolloff columns in view, unless its line ends before the
@@ -11406,16 +11414,24 @@ TestCase {
         const shown = () => ["yes", "extra", "no", "all"].map(name => button(name)?.keys ?? "").join(" ");
         const on = () => [button("yes").enabled, button("extra").enabled];
 
+        // The keys are in the theme's font: in the system's, Y is wider.
+        theme.font = Qt.font({ family: monospaced(), pixelSize: theme.font.pixelSize });
         ask([line("A"), line("B"), line("C", { blocked: "gone" })]);
         compare(button("cancel").keys, "c");
         compare(shown(), "y d  a");
         compare(confirm.text, "picked 2:xx-");
         verify(!confirm.picks.rowShown);
-        const width = button("yes").width;
+        // As wide with Y as with y, once laid out: until then its width is
+        // the one it asks for, not in whole pixels.
+        const width = () => {
+            verify(waitForPolish(tc.Window.window));
+            return button("yes").width;
+        };
+        const before = width();
         keyPress(Qt.Key_Shift);
         compare(shown(), "Y D  a");
         compare(button("cancel").keys, "c");
-        compare(button("yes").width, width);
+        compare(width(), before);
         // The highlight shows, on the line they take.
         verify(confirm.picks.rowShown);
         compare(confirm.text, "at 1:x--");
@@ -12864,8 +12880,7 @@ TestCase {
         view.vim.spell = false;
         // As in the app, a monospaced one: with the system's, which kerns,
         // Qt has a point beside a character two on.
-        const fonts = Qt.fontFamilies();
-        view.vim.fontFamily = ["Menlo", "Consolas", "DejaVu Sans Mono", "Courier New"].find(f => fonts.includes(f)) || "";
+        view.vim.fontFamily = monospaced();
         view.setText(text);
         view.vim.reset([]);
         waitForRendering(view);
