@@ -2349,7 +2349,8 @@ fn test_drives() {
     let text = rendered.text.split('\n').nth(line).unwrap();
     assert_eq!(text, format!("{DRIVE_ICON}  {drive}/"));
     assert!(pending(&koil, &rendered.text, &rendered.hidden).is_empty());
-    assert!(check(&koil, &rendered.text, &rendered.hidden).is_empty());
+    let checked = check(&koil, &rendered.text, &rendered.hidden);
+    assert_eq!(checked.problems, []);
     // Enter opens it, and `%` is it, as from the path field it's every drive
     let target = target_on_line(&koil, &rendered.text, &rendered.hidden, line);
     assert_eq!(target, Some(Target::Dir(drive.clone())));
