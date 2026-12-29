@@ -474,6 +474,9 @@ ApplicationWindow {
     readonly property bool hasQuickLook: macApp || Qt.platform.os === "windows"
     // Whether one of those apps is picked: vim's :set previewer.
     readonly property bool hasPreviewer: Qt.platform.os === "windows"
+    // Whether a shortcut of Koil's can open what's selected in Explorer
+    // (see SettingsWindow's explorerShortcut).
+    readonly property bool hasExplorer: Qt.platform.os === "windows"
     property string previewSpot: ""
     // The path the pane waits for Koil.readPreview to read, whose answer
     // alone it takes (see previewRead).
@@ -5039,7 +5042,7 @@ ApplicationWindow {
     function useSetting(name, value) {
         if (vimSettings.includes(name))
             vim[name] = value;
-        else if (name !== "startDir" && name !== "shortcuts")
+        else if (name !== "startDir" && name !== "shortcuts" && name !== "explorerShortcut")
             root[name] = value;
         settings[name] = value;
     }
@@ -5279,6 +5282,10 @@ ApplicationWindow {
         // QuickLook, see system.rs's `peek_first`), "peek"
         // or "quicklook".
         property string previewer: "auto"
+        // The shortcut that opens what's selected in Explorer, on Windows,
+        // on or off, which isn't saved here: Windows' registry says it (see
+        // Document.explorerShortcut).
+        property string explorerShortcut: "Ctrl+Shift+K"
     }
 
     Theme {

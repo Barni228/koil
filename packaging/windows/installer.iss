@@ -124,16 +124,17 @@ Root: HKA; Subkey: "Software\Classes\Applications\{#AppExe}\shell\open\command";
 ; "Open in Koil" on a folder's right-click menu, a folder window's
 ; background's (the folder it shows) and a drive's, which lists it. On
 ; Windows 11 it's under "Show more options": its own menu takes only
-; packaged apps' commands. Koil reads a drive's root, "C:\" quoted, which
-; comes as C:" (see command_line_path in src/document.rs). Reinstalling
-; without the task takes it away.
-Root: HKA; Subkey: "Software\Classes\Directory\shell\Koil"; ValueType: string; ValueData: "Open in Koil"; Flags: uninsdeletekey; Tasks: openinkoil
+; packaged apps' commands. The K after the & picks it, once that menu is
+; open. Koil reads a drive's root, "C:\" quoted, which comes as C:" (see
+; command_line_path in src/document.rs). Reinstalling without the task
+; takes it away.
+Root: HKA; Subkey: "Software\Classes\Directory\shell\Koil"; ValueType: string; ValueData: "Open in &Koil"; Flags: uninsdeletekey; Tasks: openinkoil
 Root: HKA; Subkey: "Software\Classes\Directory\shell\Koil"; ValueType: string; ValueName: "Icon"; ValueData: "{app}\{#AppExe},0"; Tasks: openinkoil
 Root: HKA; Subkey: "Software\Classes\Directory\shell\Koil\command"; ValueType: string; ValueData: """{app}\{#AppExe}"" ""%1"""; Tasks: openinkoil
-Root: HKA; Subkey: "Software\Classes\Directory\Background\shell\Koil"; ValueType: string; ValueData: "Open in Koil"; Flags: uninsdeletekey; Tasks: openinkoil
+Root: HKA; Subkey: "Software\Classes\Directory\Background\shell\Koil"; ValueType: string; ValueData: "Open in &Koil"; Flags: uninsdeletekey; Tasks: openinkoil
 Root: HKA; Subkey: "Software\Classes\Directory\Background\shell\Koil"; ValueType: string; ValueName: "Icon"; ValueData: "{app}\{#AppExe},0"; Tasks: openinkoil
 Root: HKA; Subkey: "Software\Classes\Directory\Background\shell\Koil\command"; ValueType: string; ValueData: """{app}\{#AppExe}"" ""%V"""; Tasks: openinkoil
-Root: HKA; Subkey: "Software\Classes\Drive\shell\Koil"; ValueType: string; ValueData: "Open in Koil"; Flags: uninsdeletekey; Tasks: openinkoil
+Root: HKA; Subkey: "Software\Classes\Drive\shell\Koil"; ValueType: string; ValueData: "Open in &Koil"; Flags: uninsdeletekey; Tasks: openinkoil
 Root: HKA; Subkey: "Software\Classes\Drive\shell\Koil"; ValueType: string; ValueName: "Icon"; ValueData: "{app}\{#AppExe},0"; Tasks: openinkoil
 Root: HKA; Subkey: "Software\Classes\Drive\shell\Koil\command"; ValueType: string; ValueData: """{app}\{#AppExe}"" ""%1"""; Tasks: openinkoil
 Root: HKA; Subkey: "Software\Classes\Directory\shell\Koil"; ValueType: none; Flags: deletekey; Tasks: not openinkoil
@@ -220,14 +221,77 @@ begin
     RegWriteExpandStringValue(EnvironmentRoot, EnvironmentKey, 'Path', NewPath);
 end;
 
+// Explorer's shortcut (see docs/launch.md): koil-shortcut.exe, which Koil's
+// Settings window has Windows run as the user signs in, waits for it. Its
+// file can't be replaced or deleted while it runs, so it's ended first, and
+// an update starts it again. The value is named as in src/explorer.rs (NAME).
+const
+  RunKey = 'Software\Microsoft\Windows\CurrentVersion\Run';
+  ApprovedKey = 'Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run';
+  ShortcutValue = 'Koil shortcut';
+
+var
+  ShortcutRan: Boolean;
+
+function ShortcutProgram: String;
+begin
+  Result := ExpandConstant('{app}\koil-shortcut.exe');
+end;
+
+// Ends it, and says whether it ran.
+function EndShortcut: Boolean;
+var
+  Code: Integer;
+begin
+  Result := False;
+  if FileExists(ShortcutProgram) then
+    if Exec(ShortcutProgram, '--quit', '', SW_HIDE, ewWaitUntilTerminated, Code) then
+      Result := Code = 0;
+end;
+
+// The keys that Windows runs it with for the user, or '' if it doesn't, or
+// runs another copy's.
+function ShortcutKeys: String;
+var
+  Command, Start: String;
+begin
+  Result := '';
+  Start := '"' + ShortcutProgram + '" ';
+  if RegQueryStringValue(HKEY_CURRENT_USER, RunKey, ShortcutValue, Command) then
+    if CompareText(Copy(Command, 1, Length(Start)), Start) = 0 then
+      Result := Copy(Command, Length(Start) + 1, Length(Command));
+end;
+
+// Before Setup looks for files in use.
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+begin
+  Result := '';
+  ShortcutRan := EndShortcut;
+end;
+
 procedure CurStepChanged(CurStep: TSetupStep);
+var
+  Code: Integer;
 begin
   if CurStep = ssPostInstall then
+  begin
     SetPath(WizardIsTaskSelected('addtopath'));
+    if ShortcutRan and (ShortcutKeys <> '') then
+      ExecAsOriginalUser(ShortcutProgram, ShortcutKeys, '', SW_SHOWNORMAL, ewNoWait, Code);
+  end;
 end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 begin
+  if CurUninstallStep = usUninstall then
+  begin
+    EndShortcut;
+    if ShortcutKeys <> '' then
+    begin
+      RegDeleteValue(HKEY_CURRENT_USER, RunKey, ShortcutValue);
+      RegDeleteValue(HKEY_CURRENT_USER, ApprovedKey, ShortcutValue);
+    end;
+  end;
   if CurUninstallStep = usPostUninstall then
     SetPath(False);
 end;

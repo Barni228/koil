@@ -37,9 +37,8 @@
   lists the dir the path is in, on its entry (`showFileDir`, as Open in
   Koil does a file; a dir's too, as Space r shows one in the file
   manager, and the letter is Space r's), so a shortcut of the system's
-  can show a file where it is, without opening it (on Windows, an
-  AutoHotkey script on Explorer's selection, as Open in Koil has no
-  shortcut there). Only a path on disk: another opens as without it (a
+  can show a file where it is, without opening it (as Explorer's shortcut
+  does). Only a path on disk: another opens as without it (a
   pattern is listed, and one that isn't there says so), also one written
   otherwise than on disk, where that's the same file (`koil -r readme`
   for `ReadMe`, or a Mac app's `é`: `Txt.indexOfName`), and with no path
@@ -281,8 +280,65 @@
   Windows, the installer adds "Open in Koil" to the right-click menu of
   folders, a folder window's background and drives (a task, on at
   first), which starts Koil with the folder; on Windows 11 it's under
-  "Show more options". A drive's root comes quoted, `"C:\"`, which reads
-  as `C:"` (`command_line_path`). Nothing on Linux.
+  "Show more options" (its own menu takes only commands of apps with a
+  package signed by a certificate Windows trusts, which Koil hasn't), where
+  K picks it (the `&` in its name). A drive's root comes quoted, `"C:\"`,
+  which reads as `C:"` (`command_line_path`). For a shortcut, see
+  Explorer's shortcut. Nothing on Linux.
+- **Explorer's shortcut**: on Windows, Ctrl+Shift+K (or the keys the user
+  presses in Settings, Open from Explorer) opens in Koil what's selected in
+  Explorer, whether or not Koil runs. Off at first, as Windows has no such
+  thing itself: a program has to run all the time to wait for it. That's
+  `koil-shortcut.exe` (src/bin/koil-shortcut.rs), beside Koil's, not Koil,
+  which would keep Qt in memory for it, and quits with its last window. It's
+  Rust's std, windows-sys and the `windows` crate (for Explorer's COM
+  interfaces), with hotkey.rs compiled in, not Koil's library, which would
+  bring Qt (as the `koil` command).
+  - *The keys* are Ctrl or Alt (and Shift), and a letter, a digit or a
+    function key (hotkey.rs, `Hotkey`; not F12, which Windows keeps for
+    debuggers, nor the Windows key, whose shortcuts are the system's), and
+    none that Explorer has itself (`is_explorers`). They're `RegisterHotKey`'s,
+    which gives them to one program for all of Windows, so the program has
+    them only while Explorer (or the desktop) is in front (`follow`, told by
+    `SetWinEventHook` as the window in front changes): VS Code has
+    Ctrl+Shift+K too. Not a keyboard hook, which would see every key typed,
+    as a keylogger does. If another program has them, it asks again each
+    time Explorer comes to the front. A program that does hook the keyboard
+    (AutoHotkey, for a shortcut with a condition) gets them first, and
+    nothing can tell.
+  - *What's selected* comes from Explorer (`Explorer::selected`): its windows
+    (`IShellWindows`), the one whose handle is the window's in front, and of
+    its tabs, which all have that handle, the one whose own
+    (`IShellBrowser::GetWindow`) is the window's first `ShellTabWindowClass`;
+    then its view's selection, or with nothing selected, its folder
+    (`IFolderView2::GetSelection`). A folder opens as "Open in Koil"
+    there does, in a new window, and a file with `-r`; what has no path (This
+    PC, with nothing selected) opens Koil as with no path. Koil gets the user's
+    environment as it is by then (`CreateEnvironmentBlock`), not the
+    program's, which is from when they signed in, so `:!` finds what's on the
+    PATH since; and the right to come to the front
+    (`AllowSetForegroundWindow`), which the one who pressed it has.
+  - *On or off* is the registry's to say (explorer.rs): the user's `Run` key,
+    "Koil shortcut", has the program and the keys as its command line, which
+    Windows runs as they sign in. It's on if that's this Koil's program, it
+    runs (it has a message-only window, by whose class it's found and ended:
+    `running`), and Task Manager's Startup apps don't have it turned off
+    (`StartupApproved`), which turning it on again clears. The setting
+    `explorerShortcut` is only the keys, for when it's off. Changing it ends the
+    program and starts it with the new keys, on a thread
+    (`changeExplorerShortcut`), once they can be had (`problem`: another
+    program's can't). A debug build has a value and a window class of its
+    own, and needs `cargo build`, as `cargo run` builds only Koil. Settings'
+    box takes a key by where it is (`nativeScanCode`, `key_of`), as a
+    Cyrillic layout gives Л for K, which Windows still takes as K.
+  - *The installer* ends the program before it replaces its file, starts it
+    again if it ran, and takes the value away as Koil is uninstalled (only the
+    user's who uninstalls it: another's runs nothing then, as the file's
+    gone).
+  - Written on macOS, where only the Rust was compiled for Windows, and the
+    Settings row tested: not run on Windows yet. There,
+    `cargo test --bin koil-shortcut -- --ignored` checks what's selected in
+    a real Explorer window, which it opens.
 - **Open With**: Koil offers to open text files but isn't made the default
   app of a type another app opens. On macOS, `Info.plist` claims, at the
   `Alternate` rank (`None` isn't in Open With at all), `public.text`

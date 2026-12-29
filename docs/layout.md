@@ -22,6 +22,15 @@
   that runs Koil's and waits for it, with args.rs and Rust's std alone,
   not Koil's library, which brings Qt (see The koil command). Its test
   finds Koil's program in a temp dir.
+- `src/bin/koil-shortcut.rs`: on Windows, the program that waits for the
+  shortcut that opens in Koil what's selected in Explorer, and finds what
+  is (see Explorer's shortcut), with hotkey.rs, not Koil's library. Its
+  tests run it, and one, ignored, opens Explorer.
+- `src/hotkey.rs`: that shortcut's keys (`Hotkey`), and how the program is
+  found and ended (`running`), which both it and Koil compile.
+- `src/explorer.rs`: how the Settings window turns it on and off, and
+  changes it: the program, and the registry's value that starts it. Its
+  tests use a registry key of their own.
 - `src/install.rs`: the `koil` command on macOS, which the Settings window
   installs and removes (see The koil command). Its tests use a temp dir.
 - `src/listing.rs`: the listing as text, without Qt: `render`, `parse`

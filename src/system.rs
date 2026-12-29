@@ -1475,7 +1475,7 @@ fn powertoys_locations() -> Vec<PathBuf> {
 /// The string `value` of `key`'s subkey `subkey` (NUL-terminated), if it
 /// has one.
 #[cfg(windows)]
-fn registry_string(
+pub fn registry_string(
     key: windows_sys::Win32::System::Registry::HKEY,
     subkey: &[u16],
     value: &str,

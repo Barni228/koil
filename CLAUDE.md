@@ -23,7 +23,7 @@ the only record of why things are as they are. A section named elsewhere
 | `docs/sizes.md` | Info, Sorting, Dir sizes, Kept sizes, Stale sizes |
 | `docs/files.md` | Files, Line ends, Saving, Names Windows reads as another, `:e`, Files changed on disk, Saving over a change, Autosave, Scratchpad, Zips, Syntax, Spelling, Links, Matching brackets |
 | `docs/shell.md` | Shell commands, Terminal, Output box, Output register |
-| `docs/launch.md` | Command line, Running Koil, The koil command, Open in Koil, Open With, New windows |
+| `docs/launch.md` | Command line, Running Koil, The koil command, Open in Koil, Explorer's shortcut, Open With, New windows |
 | `docs/vim.md` | Buffers, Vim, Macros, Emoji typed, Unknown keys, Batches and runs, Word completion, Auto pairs, Auto-indent, Edits from outside, Locked text, Read-only, Hidden text |
 | `docs/vim-commands.md` | Visual block, Multiple cursors, Matches, Multiple selections, Marked lines, Numbers, Surround, Reindent, Guessed indent, Regular expressions, Substitute, Global, Command line colors, Long command lines, Command-line window, Command-line completion, Find bar |
 | `docs/shortcuts.md` | Shortcuts (both), Menus |
@@ -41,7 +41,8 @@ A line a file; `docs/layout.md` says what each has, by function.
   `src/main.rs` calls it. `src/args.rs` (the command line's options,
   without Qt) and `src/cli.rs` (what Koil does with them): the command
   line. `src/bin/koil-cli.rs`: the `koil` command on Windows, which runs
-  Koil's program; it must not use Koil's library, which brings Qt.
+  Koil's program; `src/bin/koil-shortcut.rs`: what waits for Explorer's
+  shortcut there. Neither may use Koil's library, which brings Qt.
 - `src/listing.rs`: the listing as text, without Qt; most of Koil's logic.
   `src/listing/steps.rs`: vim's undo steps of it, as files change on disk.
 - `src/history.rs` (undo history's file), `recent.rs` (the recent
@@ -51,7 +52,8 @@ A line a file; `docs/layout.md` says what each has, by function.
   are found in as they're typed), `cloud.rs` (what isn't
   downloaded, which mustn't be read), `syntax.rs`, `spell.rs`
   (spell checking), `link.rs`,
-  `install.rs` (the `koil` command), `instance.rs` (one Koil at a time:
+  `install.rs` (the `koil` command), `explorer.rs` and `hotkey.rs`
+  (Explorer's shortcut, on Windows), `instance.rs` (one Koil at a time:
   the command line's requests), `convert.rs` (JSON and paths for QML),
   `remote.rs` (shares), `watch.rs` (what changes on disk, on Windows),
   `allocated.rs` (files' size on disk, on Windows),

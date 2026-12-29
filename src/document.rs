@@ -13,6 +13,8 @@ use notify::{RecommendedWatcher, RecursiveMode, Watcher};
 use serde_json::json;
 
 use crate::convert::{Coalesced, path_string, paths, to_json};
+#[cfg(windows)]
+use crate::explorer;
 #[cfg(target_os = "macos")]
 use crate::install;
 use crate::stored::{self, Ends, Stored};
@@ -141,6 +143,11 @@ pub mod qobject {
         #[qsignal]
         fn command_changed(self: Pin<&mut Document>, error: QString);
 
+        /// Emitted once `change_explorer_shortcut` is done, with why it
+        /// failed, or empty.
+        #[qsignal]
+        fn explorer_shortcut_changed(self: Pin<&mut Document>, error: QString);
+
         /// Reads the file `path`, and emits `loaded`; or else returns why it
         /// can't (empty if it could). It must be UTF-8, or UTF-16 after a BOM,
         /// which `save_file` then writes back the same way.
@@ -212,6 +219,29 @@ pub mod qobject {
         /// then emits `command_changed`. macOS only.
         #[qinvokable]
         fn change_command(self: Pin<&mut Document>, remove: bool);
+
+        /// The shortcut that opens in Koil what's selected in Explorer, as
+        /// `Ctrl+Shift+K`, if it's on (see explorer.rs). Empty if it's off,
+        /// or not on Windows, as the next ones are.
+        #[qinvokable]
+        fn explorer_shortcut(self: &Document) -> QString;
+
+        /// Why `keys`, written so, can't be that shortcut (with keys in
+        /// backquotes), or empty if they can.
+        #[qinvokable]
+        fn explorer_shortcut_problem(self: &Document, keys: &QString) -> QString;
+
+        /// Turns it on, as `keys`, or if they're empty, off, on another
+        /// thread, as a program has to start or end, then emits
+        /// `explorer_shortcut_changed`.
+        #[qinvokable]
+        fn change_explorer_shortcut(self: Pin<&mut Document>, keys: &QString);
+
+        /// The key with the scan code `code` (a KeyEvent's
+        /// `nativeScanCode`), as that shortcut is written with it, whatever
+        /// the keyboard's layout types with it; empty if it can't have it.
+        #[qinvokable]
+        fn shortcut_key(self: &Document, code: u32) -> QString;
 
         /// Writes `text` to the file `path`, stored as the file opened last
         /// was, and returns "saved"; or "failed", once `failed` is emitted;
@@ -835,6 +865,43 @@ impl qobject::Document {
         });
     }
 
+    fn explorer_shortcut(&self) -> QString {
+        #[cfg(windows)]
+        if let Some(hotkey) = explorer::shortcut() {
+            return QString::from(&hotkey.to_string());
+        }
+        QString::default()
+    }
+
+    fn explorer_shortcut_problem(&self, keys: &QString) -> QString {
+        #[cfg(windows)]
+        if let Some(why) = explorer::problem(&keys.to_string()) {
+            return QString::from(&why);
+        }
+        let _ = keys;
+        QString::default()
+    }
+
+    fn change_explorer_shortcut(self: Pin<&mut Self>, keys: &QString) {
+        let thread = self.qt_thread();
+        let keys = keys.to_string();
+        std::thread::spawn(move || {
+            let error = change_explorer_shortcut(&keys);
+            let _ = thread.queue(move |document| {
+                document.explorer_shortcut_changed(QString::from(&error));
+            });
+        });
+    }
+
+    fn shortcut_key(&self, code: u32) -> QString {
+        #[cfg(windows)]
+        if let Some(key) = explorer::key_of(code) {
+            return QString::from(&key);
+        }
+        let _ = code;
+        QString::default()
+    }
+
     fn line_ends(self: Pin<&mut Self>, path: &QString) -> QString {
         let path = PathBuf::from(path.to_string());
         QString::from(self.rust_mut().of(&path).0.ends.name())
@@ -1023,6 +1090,20 @@ fn change_command(remove: bool) -> String {
     {
         let _ = remove;
         "Only Koil for macOS installs the koil command".to_string()
+    }
+}
+
+/// Turns Explorer's shortcut on, as `keys`, or if they're empty, off, and
+/// returns why it can't, or "".
+fn change_explorer_shortcut(keys: &str) -> String {
+    #[cfg(windows)]
+    {
+        explorer::change(keys).err().unwrap_or_default()
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = keys;
+        "Only Koil for Windows has Explorer's shortcut".to_string()
     }
 }
 

@@ -448,16 +448,16 @@ fn finish(answer: io::Result<Answer>, start: &Start) {
 #[cfg(unix)]
 type Apart = Child;
 
-/// Koil started apart (see `start_apart`), to see whether it quit: its
-/// process.
+/// Koil started apart (see `start_apart`), or another program of its own,
+/// to see whether it quit: its process.
 #[cfg(windows)]
 #[derive(Debug)]
-struct Apart(OwnedHandle);
+pub struct Apart(OwnedHandle);
 
 #[cfg(windows)]
 impl Apart {
     /// How it quit, or none while it runs, as `Child::try_wait`.
-    fn try_wait(&mut self) -> io::Result<Option<ExitStatus>> {
+    pub fn try_wait(&mut self) -> io::Result<Option<ExitStatus>> {
         use std::os::windows::process::ExitStatusExt;
 
         use windows_sys::Win32::Foundation::{WAIT_OBJECT_0, WAIT_TIMEOUT};
@@ -523,7 +523,7 @@ fn start_apart() -> io::Result<Apart> {
 /// waited until the Koil started apart quit. (`CommandExt`'s
 /// `inherit_handles` isn't stable yet.)
 #[cfg(windows)]
-fn spawn_apart(program: &Path, args: &str, dir: &Path) -> io::Result<Apart> {
+pub fn spawn_apart(program: &Path, args: &str, dir: &Path) -> io::Result<Apart> {
     use std::ffi::{OsStr, OsString};
     use std::os::windows::ffi::OsStrExt;
     use std::ptr::null;

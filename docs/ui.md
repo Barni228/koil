@@ -67,7 +67,10 @@
   its reset buttons are. An option it doesn't save is an error that says
   `:set` has it, rather than a change that's quietly lost at quitting, and
   `:set startdir` is one that says `:settings` has it.
-  Alone, it opens the window (Space ,). Start in
+  Alone, it opens the window (Space ,). Explorer's shortcut, on Windows, is
+  the window's alone, as whether it's on is the registry's to say
+  (`explorerShortcut` is only its keys): Restore Defaults puts its keys back,
+  and leaves it on or off. Start in
   (`startDir`, empty for the home dir) is only read at
   startup, with no path on the command line, so the Settings window writes
   it to `settings` alone, and so does `changeSetting`. It's a dir or pattern as the path field takes it,

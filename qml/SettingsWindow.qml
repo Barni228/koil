@@ -15,7 +15,8 @@ import "text.js" as Txt
 // macOS, the
 // shortcut that opens the folder selected in Finder, which System Settings
 // changes, the `koil` command, which it installs, and whether :! gets the
-// environment read from the user's shell. It
+// environment read from the user's shell; on Windows, the shortcut that
+// opens what's selected in Explorer. It
 // shows the saved settings, which Koil starts with; changes here are saved
 // and apply at once, in every window (app.changeSetting), but the dir only
 // at the next start, as :settings's are. The zoom and :set
@@ -35,7 +36,7 @@ Window {
     // syntax, wrap, visualWhitespace, colorScheme, dirsFirst, findSkip, previewWidth,
     // autoSave, autoPairs, autoIndent, spell, spellCode, spellNames,
     // confirmChanges, startDir, shell, shellEnvironment, shellTerminal,
-    // previewer.
+    // previewer, explorerShortcut.
     required property var settings
     required property Theme theme
     // main.qml's Document, for the folder picked (a var, so this file needs
@@ -72,6 +73,16 @@ Window {
     // Document.finderServiceShortcut), read again whenever this window is
     // active, as System Settings changes it.
     property string finderShortcut: ""
+    // The shortcut that opens what's selected in Explorer, if it's on
+    // (Document.explorerShortcut), read again whenever this window is
+    // active, as Task Manager can turn it off, and once it's changed
+    // (changingExplorer until then); and why it couldn't be, or why the
+    // keys pressed for it can't be it.
+    property string explorerShortcut: ""
+    property bool changingExplorer: false
+    property string explorerError: ""
+    // What its row shows: off, the keys it's turned on with.
+    readonly property string explorerKeys: explorerShortcut || settings.explorerShortcut
     // What's where the `koil` command goes (Document.commandStatus), read
     // again whenever this window is active, and once it's installed or
     // removed (changingCommand until then); and why that failed, if it did.
@@ -116,16 +127,20 @@ Window {
         return false;
     }
 
-    // Tab scrolls to what it goes to.
-    onActiveFocusItemChanged: {
+    // Tab scrolls to what it goes to, and for Explorer's keys, to the note
+    // under them, which says what to press, and what's wrong with it.
+    onActiveFocusItemChanged: showFocused()
+    onExplorerErrorChanged: Qt.callLater(showFocused)
+    function showFocused() {
         const item = activeFocusItem;
         if (!item || !inGrid(item))
             return;
         const top = item.mapToItem(grid, 0, 0).y, margin = 8 * zoom;
+        const bottom = item === explorerBox ? explorerNoteText.y + explorerNoteText.height : top + item.height;
         if (top - margin < scroller.contentY)
             scroller.scrollTo(top - margin);
-        else if (top + item.height + margin > scroller.contentY + scroller.height)
-            scroller.scrollTo(top + item.height + margin - scroller.height);
+        else if (bottom + margin > scroller.contentY + scroller.height)
+            scroller.scrollTo(bottom + margin - scroller.height);
     }
 
     // What the Command line row says under its button.
@@ -139,6 +154,51 @@ Window {
         if (commandStatus === "other")
             return qsTr("`/usr/local/bin/koil` is another program.");
         return qsTr("Lets `koil` in a terminal open Koil.");
+    }
+    // What the Open from Explorer row says under its keys.
+    function explorerNote() {
+        if (explorerError)
+            return explorerError;
+        if (explorerBox.activeFocus)
+            return qsTr("Press the new keys (`Esc` keeps these).");
+        if (explorerShortcut)
+            return qsTr("Opens the folder selected in Explorer in Koil.");
+        return qsTr("Off. On, it opens the folder selected in Explorer in Koil.");
+    }
+    // Turns Explorer's shortcut on, as `keys`, or if they're empty, off.
+    function turnExplorer(keys) {
+        changingExplorer = true;
+        explorerError = "";
+        document.changeExplorerShortcut(keys);
+    }
+    // Has Explorer's shortcut be `keys`, now if it's on, and says whether
+    // it can.
+    function changeExplorerKeys(keys) {
+        explorerError = keys === explorerKeys ? "" : document.explorerShortcutProblem(keys);
+        if (explorerError)
+            return false;
+        const on = explorerShortcut !== "" && keys !== explorerShortcut;
+        app.changeSetting("explorerShortcut", keys);
+        if (on)
+            turnExplorer(keys);
+        return true;
+    }
+    // The keys `event` presses, as Explorer's shortcut is written:
+    // `Ctrl+Shift+K`, or "" while only Ctrl, Alt or Shift are. The letter is
+    // the one on the key, where another layout types another (Ukrainian's
+    // Л is K), which the system tells by where the key is. One it can't
+    // have is left out (`Ctrl+`).
+    function pressedKeys(event) {
+        const key = event.key;
+        if ([Qt.Key_Control, Qt.Key_Alt, Qt.Key_AltGr, Qt.Key_Shift, Qt.Key_Meta, Qt.Key_CapsLock].includes(key))
+            return "";
+        let name = document.shortcutKey(event.nativeScanCode);
+        if (!name && (key >= Qt.Key_A && key <= Qt.Key_Z || key >= Qt.Key_0 && key <= Qt.Key_9))
+            name = String.fromCharCode(key);
+        else if (!name && key >= Qt.Key_F1 && key <= Qt.Key_F24)
+            name = "F" + (key - Qt.Key_F1 + 1);
+        const held = [[Qt.MetaModifier, "Win+"], [Qt.ControlModifier, "Ctrl+"], [Qt.AltModifier, "Alt+"], [Qt.ShiftModifier, "Shift+"]];
+        return held.filter(([modifier]) => event.modifiers & modifier).map(([, text]) => text).join("") + name;
     }
     // What the Find skips row says under its field, if anything.
     function skipsNote() {
@@ -240,7 +300,8 @@ Window {
             shell: "",
             shellEnvironment: false,
             shellTerminal: true,
-            previewer: "auto"
+            previewer: "auto",
+            explorerShortcut: "Ctrl+Shift+K"
         };
     }
     // Whether the saved setting `key` isn't its default.
@@ -249,7 +310,10 @@ Window {
     }
     // The setting `key` back to its default.
     function reset(key) {
-        app.changeSetting(key, defaults()[key]);
+        if (key === "explorerShortcut")
+            changeExplorerKeys(defaults()[key]);
+        else
+            app.changeSetting(key, defaults()[key]);
     }
     function restoreDefaults() {
         for (const key in defaults())
@@ -283,6 +347,7 @@ Window {
             startInput.deselect();
             shellInput.focus = false;
             shellInput.deselect();
+            explorerBox.focus = false;
         }
         show();
         raise();
@@ -303,6 +368,8 @@ Window {
             finderShortcut = document.finderServiceShortcut();
             commandStatus = document.commandStatus();
         }
+        if (active && app.hasExplorer && !changingExplorer)
+            explorerShortcut = document.explorerShortcut();
     }
 
     Connections {
@@ -312,6 +379,11 @@ Window {
             win.changingCommand = false;
             win.commandError = error;
             win.commandStatus = win.document.commandStatus();
+        }
+        function onExplorerShortcutChanged(error) {
+            win.changingExplorer = false;
+            win.explorerError = error;
+            win.explorerShortcut = win.document.explorerShortcut();
         }
     }
 
@@ -349,10 +421,11 @@ Window {
         onActivated: win.close()
     }
     // Not while the font or shell list, or a question, is open, which Esc
-    // closes.
+    // closes, nor while Explorer's shortcut is pressed, which it leaves.
     Shortcut {
         sequence: "Escape"
         enabled: win.activeFocusItem !== null && !fontList.visible && !shellList.visible && !confirmDialog.opened
+            && !explorerBox.activeFocus
         onActivated: win.close()
     }
 
@@ -1346,6 +1419,92 @@ Window {
                 }
                 Item {
                     visible: win.app.macApp
+                }
+
+                SettingLabel {
+                    visible: win.app.hasExplorer
+                    text: qsTr("Open from Explorer")
+                    about: qsTr("Keys that open the folder selected in Explorer here (for a file, its folder, with the cursor on it), even if Koil isn't open. Click them to press others. They work only in Explorer and on the desktop, so other apps keep them. A small program, `koil-shortcut.exe`, waits for them, and starts when you sign in.")
+                }
+                // Whether it's on, and its keys, which others pressed there
+                // replace (see explorer.rs).
+                Row {
+                    visible: win.app.hasExplorer
+                    spacing: 8 * win.zoom
+
+                    Toggle {
+                        theme: win.theme
+                        enabled: !win.changingExplorer
+                        checked: win.explorerShortcut !== ""
+                        Accessible.name: qsTr("Open from Explorer")
+                        onClicked: win.turnExplorer(checked ? "" : win.settings.explorerShortcut)
+                    }
+                    Rectangle {
+                        id: explorerBox
+
+                        width: Math.max(70 * win.zoom, explorerText.implicitWidth + 20 * win.zoom)
+                        height: 26 * win.zoom
+                        radius: 4 * win.zoom
+                        color: win.theme.field
+                        border.color: activeFocus ? win.accent : win.borderColor
+                        enabled: !win.changingExplorer
+                        activeFocusOnTab: true
+                        Accessible.role: Accessible.EditableText
+                        Accessible.name: qsTr("Keys in Explorer")
+                        Accessible.description: win.explorerKeys
+                        // What was wrong with the last keys pressed.
+                        onActiveFocusChanged: win.explorerError = ""
+                        // Before the window's own shortcuts, as Ctrl+W is one.
+                        Keys.onShortcutOverride: event => event.accepted = event.key !== Qt.Key_Tab && event.key !== Qt.Key_Backtab
+                        Keys.onPressed: event => {
+                            if (event.key === Qt.Key_Tab || event.key === Qt.Key_Backtab)
+                                return;
+                            event.accepted = true;
+                            if (event.isAutoRepeat)
+                                return;
+                            const keys = event.key === Qt.Key_Escape ? win.explorerKeys : win.pressedKeys(event);
+                            if (keys && win.changeExplorerKeys(keys))
+                                focus = false;
+                        }
+
+                        Text {
+                            id: explorerText
+
+                            anchors.centerIn: parent
+                            text: win.explorerKeys
+                            font.pixelSize: Math.round(13 * win.zoom)
+                            color: win.textColor
+                            opacity: win.explorerShortcut && !explorerBox.activeFocus ? 1 : 0.5
+                            textFormat: Text.PlainText
+                        }
+                        TapHandler {
+                            onTapped: explorerBox.forceActiveFocus()
+                        }
+                    }
+                }
+                Reset {
+                    visible: win.app.hasExplorer
+                    key: "explorerShortcut"
+                }
+
+                Item {
+                    visible: win.app.hasExplorer
+                }
+                CodeLabel {
+                    id: explorerNoteText
+
+                    visible: win.app.hasExplorer
+                    Layout.fillWidth: true
+                    Layout.preferredWidth: 0
+                    Layout.topMargin: -4 * win.zoom
+                    theme: win.theme
+                    markup: win.explorerNote()
+                    font.pixelSize: Math.round(12 * win.zoom)
+                    color: win.explorerError ? win.theme.error : win.textColor
+                    opacity: win.explorerError ? 1 : 0.6
+                }
+                Item {
+                    visible: win.app.hasExplorer
                 }
 
                 SettingLabel {

@@ -251,7 +251,15 @@ new shortcut (or backspace for no shortcut at all).
 
 **Windows**: right-click a folder, the background of a folder's window, or
 a drive, and choose _Open in Koil_ (on Windows 11, under _Show more
-options_). The installer adds it unless you untick that option.
+options_), or press `K` once that menu is open. The installer adds it
+unless you untick that option.
+
+For a shortcut, turn on _Open from Explorer_ in Koil's Settings: then
+`Ctrl+Shift+K` in Explorer, or on the desktop, opens the selected folder
+(with nothing selected, the one you're in), even if Koil isn't open. On a
+file, it opens the folder the file is in, with the cursor on it. To change
+the shortcut, click it in Settings and press another. A small program,
+`koil-shortcut.exe`, waits for it, and starts when you sign in.
 
 ## Command line
 

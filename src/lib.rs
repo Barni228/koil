@@ -9,8 +9,12 @@ mod cli;
 mod cloud;
 mod convert;
 mod document;
+#[cfg(any(windows, test))]
+mod explorer;
 mod ffi;
 mod history;
+#[cfg(any(windows, test))]
+mod hotkey;
 mod index;
 mod info;
 #[cfg(target_os = "macos")]

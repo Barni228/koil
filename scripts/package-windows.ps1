@@ -27,6 +27,8 @@ if ($LASTEXITCODE) { throw "cargo build failed" }
 if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
 New-Item -ItemType Directory $stage | Out-Null
 Copy-Item "$root\target\release\koil.exe" $stage
+# What waits for Explorer's shortcut (src/bin/koil-shortcut.rs), without Qt.
+Copy-Item "$root\target\release\koil-shortcut.exe" $stage
 # The `koil` command (src/bin/koil-cli.rs), a console program, in a folder
 # of its own, which the installer puts on the PATH: without Qt's DLLs,
 # which then aren't on it.

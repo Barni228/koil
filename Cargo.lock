@@ -779,6 +779,7 @@ dependencies = [
  "tempfile",
  "unicode-width 0.2.3",
  "uzers",
+ "windows",
  "windows-sys 0.101.0",
  "zip",
 ]

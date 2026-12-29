@@ -103,6 +103,7 @@ TestCase {
         property bool shellEnvironment
         property bool shellTerminal
         property string previewer
+        property string explorerShortcut
     }
 
     // main.qml, as far as the window needs it.
@@ -113,6 +114,7 @@ TestCase {
         readonly property bool macApp: false
         readonly property bool web: false
         readonly property bool hasPreviewer: false
+        readonly property bool hasExplorer: true
         readonly property bool hasShellTerminal: true
         readonly property var shortcuts: []
         readonly property var fontFamilies: ["Mono"]
@@ -153,6 +155,33 @@ TestCase {
         id: doc
 
         signal commandChanged(string error)
+        signal explorerShortcutChanged(string error)
+
+        // Explorer's shortcut, if it's on, what it was turned to, not done
+        // yet, and the keys another program has.
+        property string shortcut: ""
+        property var asked: []
+        property string taken: ""
+
+        function explorerShortcut() {
+            return shortcut;
+        }
+        function explorerShortcutProblem(keys) {
+            return keys === taken ? "Another program has `" + keys + "` already."
+                : /^(Ctrl\+)?(Alt\+)?(Shift\+)?\w+$/.test(keys) && /Ctrl|Alt/.test(keys) ? "" : "It needs `Ctrl` or `Alt`";
+        }
+        function changeExplorerShortcut(keys) {
+            asked = asked.concat([keys]);
+        }
+        // It's done, or failed.
+        function changed(error) {
+            shortcut = error ? "" : asked[asked.length - 1];
+            explorerShortcutChanged(error);
+        }
+        // K, wherever a layout has it: 37 is its scan code.
+        function shortcutKey(code) {
+            return code === 37 ? "K" : "";
+        }
 
         function commandStatus() {
             return "";
@@ -202,6 +231,12 @@ TestCase {
         theme.zoom = 1;
         app.skipsFound = 0;
         app.skipsStopped = 0;
+        doc.shortcut = "";
+        doc.asked = [];
+        doc.taken = "";
+        win.explorerShortcut = "";
+        win.changingExplorer = false;
+        win.explorerError = "";
         win.restoreDefaults();
         win.open();
         tryVerify(hasKeys);
@@ -340,6 +375,109 @@ TestCase {
         verify(!win.confirm.opened);
         win.open();
         compare(win.skipsNote(), "");
+    }
+
+    // The control with the accessible name `name`, in `item`, which Tab
+    // reaches: not a label, whose name is its text.
+    function named(item, name) {
+        if (item.activeFocusOnTab && item.Accessible.name === name)
+            return item;
+        for (const child of item.children) {
+            const found = named(child, name);
+            if (found)
+                return found;
+        }
+        return null;
+    }
+
+    // Explorer's shortcut: the switch turns it on and off, and shows how it
+    // is only once that's done; if it can't, it's off, and the note says
+    // why.
+    function test_explorerSwitch() {
+        const toggle = named(win.contentItem, "Open from Explorer");
+        verify(!toggle.checked);
+        verify(win.explorerNote().startsWith("Off."), win.explorerNote());
+        toggle.click();
+        compare(doc.asked, ["Ctrl+Shift+K"]);
+        verify(!toggle.enabled);
+        verify(!toggle.checked);
+        doc.changed("");
+        verify(toggle.enabled);
+        verify(toggle.checked);
+        compare(win.explorerNote(), "Opens the folder selected in Explorer in Koil.");
+        toggle.click();
+        compare(doc.asked, ["Ctrl+Shift+K", ""]);
+        doc.changed("");
+        verify(!toggle.checked);
+        toggle.click();
+        doc.changed("Can't turn it on: no");
+        verify(!toggle.checked);
+        compare(win.explorerNote(), "Can't turn it on: no");
+        // Turned off elsewhere, in Task Manager say.
+        doc.shortcut = "Ctrl+Shift+K";
+        win.close();
+        win.open();
+        tryVerify(hasKeys);
+        tryVerify(() => toggle.checked);
+    }
+
+    // Its keys: those pressed in its box, once they can be it, also with
+    // another layout. Off, they're kept for when it's on; on, it changes to
+    // them at once.
+    function test_explorerKeys() {
+        const box = named(win.contentItem, "Keys in Explorer");
+        const keys = (key, modifiers) => {
+            tryVerify(hasKeys);
+            keyClick(key, modifiers);
+        };
+        const both = Qt.ControlModifier | Qt.AltModifier;
+        box.forceActiveFocus();
+        compare(win.explorerNote(), "Press the new keys (`Esc` keeps these).");
+        // In view, with the note under it.
+        const note = box.parent.parent.children.find(item => item.markup === win.explorerNote());
+        const list = box.parent.parent.parent.parent;
+        verify(note && list.contentHeight > list.height);
+        tryVerify(() => note.y + note.height <= list.contentY + list.height);
+        // Ctrl alone is the start of one.
+        keys(Qt.Key_Control, Qt.ControlModifier);
+        compare(win.explorerError, "");
+        keys(Qt.Key_J, Qt.ShiftModifier);
+        compare(win.explorerError, "It needs `Ctrl` or `Alt`");
+        verify(box.activeFocus);
+        doc.taken = "Ctrl+Alt+J";
+        keys(Qt.Key_J, both);
+        compare(win.explorerError, "Another program has `Ctrl+Alt+J` already.");
+        compare(saved.explorerShortcut, "Ctrl+Shift+K");
+        keys(Qt.Key_F5, both);
+        compare(win.explorerError, "");
+        compare(saved.explorerShortcut, "Ctrl+Alt+F5");
+        verify(!box.activeFocus);
+        compare(doc.asked, []);
+
+        // Л, on the key of K.
+        compare(win.pressedKeys({ key: 0x41b, modifiers: both, nativeScanCode: 37 }), "Ctrl+Alt+K");
+        compare(win.pressedKeys({ key: Qt.Key_Semicolon, modifiers: both, nativeScanCode: 39 }), "Ctrl+Alt+");
+
+        doc.shortcut = "Ctrl+Alt+F5";
+        doc.explorerShortcutChanged("");
+        box.forceActiveFocus();
+        // Not the window's: Ctrl+W closes it, as Esc does.
+        keys(Qt.Key_W, Qt.ControlModifier);
+        verify(win.visible);
+        compare(doc.asked, ["Ctrl+W"]);
+        doc.changed("");
+        compare(win.explorerKeys, "Ctrl+W");
+        box.forceActiveFocus();
+        keys(Qt.Key_Escape);
+        verify(win.visible);
+        verify(!box.activeFocus);
+        compare(doc.asked.length, 1);
+        win.reset("explorerShortcut");
+        compare(doc.asked, ["Ctrl+W", "Ctrl+Shift+K"]);
+        doc.changed("");
+        verify(!win.custom("explorerShortcut"));
+        press(Qt.Key_Escape);
+        verify(!win.visible);
     }
 
     // On Windows, its title bar has Koil's icon only with this flag. As the
