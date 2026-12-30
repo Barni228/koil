@@ -3682,9 +3682,10 @@ ApplicationWindow {
     }
 
     // Whether changing files asks first, as the confirmChanges setting
-    // says: always, only if something is deleted, or never.
+    // says: always, only if something is deleted, or never. A value Koil
+    // doesn't know (a newer one's, or written by hand) is always.
     function asksFirst(deletes) {
-        return confirmChanges === "always" || confirmChanges === "deleting" && deletes;
+        return confirmChanges !== "never" && (confirmChanges !== "deleting" || deletes);
     }
 
     // `-` in a file: back to the listing it was opened from, or else its
