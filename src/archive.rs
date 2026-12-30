@@ -13,7 +13,8 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use chrono::{NaiveDate, TimeDelta};
+use jiff::civil;
+use jiff::tz::TimeZone;
 use koil_core::with_slashes;
 use serde::Serialize;
 use zip::read::ZipFile;
@@ -265,16 +266,9 @@ fn modified<R: Read>(file: &ZipFile<R>) -> Option<SystemTime> {
     }
     // 1980's first second is none.
     let time = (file.last_modified()).filter(|time| *time != zip::DateTime::default())?;
-    let day = NaiveDate::from_ymd_opt(time.year().into(), time.month().into(), time.day().into())?;
-    let local = day.and_hms_opt(
-        time.hour().into(),
-        time.minute().into(),
-        time.second().into(),
-    )?;
-    // As if it was UTC, then by how far from it this computer is then.
-    let utc = |offset: i32| SystemTime::from(local.and_utc() - TimeDelta::seconds(offset.into()));
-    let offset = |time| listing::local_time(time).offset().local_minus_utc();
-    Some(utc(offset(utc(offset(utc(0))))))
+    let local = civil::DateTime::try_from(time).ok()?;
+    let time = local.to_zoned_datetime(TimeZone::system()).ok()?;
+    time.timestamp().try_into().ok()
 }
 
 /// `file`, which can't be read any more once `stop` is set.

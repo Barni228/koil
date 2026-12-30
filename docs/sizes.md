@@ -105,7 +105,7 @@
   KB as 1000 bytes like macOS; a time as how long ago it was,
   `listing::time_ago`: `just now`, `5 min ago`, `2 days ago`, `3 weeks
   ago`, `5 months ago`, rounded down, or a year ago or more (or ahead
-  of the clock), `2024-10-06 14:03`, local time through chrono, as the
+  of the clock), `2024-10-06 14:03`, local time through jiff, as the
   undo history shows its times too), before a warning's or an error's
   message (`notes` in Editor.qml), lined up (see Notes after lines).
   As time goes on, the listing has Koil give them again (`Koil.times`,

@@ -18,6 +18,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::SystemTime;
 
 use devicons::Theme;
+use jiff::Timestamp;
+use jiff::tz::TimeZone;
 use koil_core::apply::Undo;
 use koil_core::{
     Action, Applied, Conflict, ConflictKind, Edit, Entry, EntryErrorKind, EntryWarning, FindIndex,
@@ -836,26 +838,15 @@ const WEEK: u64 = 7 * DAY;
 const MONTH: u64 = 30 * DAY;
 const YEAR: u64 = 365 * DAY;
 
-/// `time` in the local time zone. The web has no time zone files, which
-/// chrono reads (it would show UTC), so there its offset at that time is
-/// libc's, which Emscripten asks the browser for.
-pub fn local_time(time: SystemTime) -> chrono::DateTime<chrono::FixedOffset> {
-    let utc = chrono::DateTime::<chrono::Utc>::from(time);
-    #[cfg(target_os = "emscripten")]
-    {
-        let secs = utc.timestamp() as libc::time_t;
-        // SAFETY: a tm is plain numbers (and a pointer, which localtime_r
-        // sets).
-        let mut tm: libc::tm = unsafe { std::mem::zeroed() };
-        // SAFETY: both point to these locals.
-        unsafe { libc::localtime_r(&secs, &mut tm) };
-        let offset = i32::try_from(tm.tm_gmtoff)
-            .ok()
-            .and_then(chrono::FixedOffset::east_opt);
-        utc.with_timezone(&offset.unwrap_or(chrono::FixedOffset::east_opt(0).unwrap()))
-    }
-    #[cfg(not(target_os = "emscripten"))]
-    utc.with_timezone(&chrono::Local).fixed_offset()
+/// `time` in the local time zone, or the first or last time jiff has, if
+/// it's before or after those (the years -9999 to 9999), as a broken
+/// file's can be.
+pub fn local_time(time: SystemTime) -> jiff::ZonedDateTime {
+    let time = Timestamp::try_from(time).unwrap_or(match time < SystemTime::UNIX_EPOCH {
+        true => Timestamp::MIN,
+        false => Timestamp::MAX,
+    });
+    time.to_zoned_datetime(TimeZone::system())
 }
 
 /// How old `time` is at `now`, by what [`time_ago`] counts it in, which
@@ -896,7 +887,7 @@ pub fn time_ago(time: SystemTime, now: SystemTime) -> (String, Option<u64>) {
         MONTH..YEAR => (MONTH, YEAR, "month"),
         YEAR.. => {
             let time = local_time(time);
-            return (time.format("%Y-%m-%d %H:%M").to_string(), None);
+            return (time.strftime("%Y-%m-%d %H:%M").to_string(), None);
         }
     };
     let count = ago / unit;

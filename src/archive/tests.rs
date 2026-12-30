@@ -378,7 +378,7 @@ fn modified_when() {
         .collect();
     let shown = |i: usize| {
         let time = listing::local_time(times[i]);
-        time.format("%Y-%m-%d %H:%M:%S").to_string()
+        time.strftime("%Y-%m-%d %H:%M:%S").to_string()
     };
     assert_eq!(shown(0), "2001-01-03 04:05:06");
     assert_eq!(shown(1), "2001-07-03 04:05:06");

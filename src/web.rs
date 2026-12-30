@@ -192,16 +192,8 @@ pub fn zip_dir(
 /// When `path` was last modified, in the local time zone, as a zip keeps
 /// it (or 1980, its first, if that can't be told).
 fn zip_time(path: &Path) -> zip::DateTime {
-    use chrono::{Datelike, Timelike};
-
     let time = fs::metadata(path).and_then(|meta| meta.modified()).ok();
-    time.map(crate::listing::local_time)
-        .and_then(|t| {
-            let (month, day) = (t.month() as u8, t.day() as u8);
-            let (hour, minute, second) = (t.hour() as u8, t.minute() as u8, t.second() as u8);
-            let year = u16::try_from(t.year()).ok()?;
-            zip::DateTime::from_date_and_time(year, month, day, hour, minute, second).ok()
-        })
+    time.and_then(|time| crate::listing::local_time(time).datetime().try_into().ok())
         .unwrap_or_default()
 }
 

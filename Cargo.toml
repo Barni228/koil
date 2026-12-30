@@ -30,8 +30,6 @@ path = "src/bin/koil-shortcut.rs"
 koil-core = { git = "https://github.com/Barni228/koil-core" }
 
 # Third-party dependencies
-# the dates the listing shows when sorted by them, in the local time zone
-chrono = { version = "0.4", default-features = false, features = ["clock"] }
 # the command line (`command!` takes the name and version from here)
 clap = { version = "4.6", features = ["cargo"] }
 cxx = "1"
@@ -40,6 +38,14 @@ cxx-qt-lib = { version = "0.10", features = ["qt_full"] }
 devicons = "0.6"
 # `canonicalize` without the `\\?\` Windows puts before every path, as koil-core's
 dunce = "1.0"
+# the dates the listing shows when sorted by them, in the local time zone; it
+# brings the time zones to Windows and the web, which have no files of them
+jiff = { version = "1.1", default-features = false, features = [
+    "std",
+    "tz-system",
+    "tzdb-zoneinfo",
+    "tzdb-bundle-platform",
+] }
 # watches the open dir, so the listing shows what changes on disk
 notify = "8"
 serde = { version = "1", features = ["derive"] }
@@ -51,8 +57,11 @@ spellbook = "0.4.2"
 unicode-width = "0.2"
 # the web version's export of a folder, as a .zip, deflated by flate2 with
 # miniz_oxide, which is Rust alone, so it builds for the web; and what a
-# .zip has, for the preview pane
-zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
+# .zip has, for the preview pane (its times are jiff's)
+zip = { version = "9", default-features = false, features = [
+    "deflate-flate2",
+    "jiff-1",
+] }
 flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
 
 [target.'cfg(unix)'.dependencies]

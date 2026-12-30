@@ -677,9 +677,9 @@ fn contents(path: &Path) -> Text {
 /// `now` it was (see `listing::time_ago`), unless that's the time again.
 fn time_text(time: SystemTime, now: SystemTime) -> Text {
     let local = crate::listing::local_time(time);
-    let full = Text::of(local.format("%Y-%m-%d").to_string(), Kind::Date)
+    let full = Text::of(local.strftime("%Y-%m-%d").to_string(), Kind::Date)
         .and(" ", Kind::Plain)
-        .and(local.format("%H:%M:%S").to_string(), Kind::Time);
+        .and(local.strftime("%H:%M:%S").to_string(), Kind::Time);
     match time_ago(time, now) {
         (ago, Some(_)) => full.and(format!(" ({ago})"), Kind::Muted),
         _ => full,
@@ -689,7 +689,8 @@ fn time_text(time: SystemTime, now: SystemTime) -> Text {
 /// When a file was modified, for the preview pane: `time` in the local time
 /// zone, to the minute, and how long before `now` it was, as `time_text`.
 pub fn modified(time: SystemTime, now: SystemTime) -> String {
-    let shown = crate::listing::local_time(time).format("%Y-%m-%d %H:%M");
+    let local = crate::listing::local_time(time);
+    let shown = local.strftime("%Y-%m-%d %H:%M");
     match time_ago(time, now) {
         (ago, Some(_)) => format!("{shown} ({ago})"),
         _ => shown.to_string(),

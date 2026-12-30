@@ -254,9 +254,10 @@
     second tab.
   - stdin isn't read (`cli::read_stdin`): Emscripten would ask for it
     with a prompt.
-  - The web has no time zone files, which chrono's `Local` reads, so it
-    would show times in UTC: `listing::local_time` takes the offset from
-    libc's `localtime_r` there, which Emscripten asks the browser for.
+  - Times are in the browser's time zone: jiff asks it for the zone's
+    name (`TimeZone::system`), and as the web has no time zone files,
+    looks it up in its own (`tzdb-bundle-platform`, which is for Windows
+    too).
   - Quitting would leave a blank page, so there it says the tab's close
     button quits (`quitKoil` in main.qml), and File > Exit is hidden;
     so is the Shell setting, and Koil's own keys in the shortcuts' list

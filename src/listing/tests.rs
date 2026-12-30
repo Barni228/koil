@@ -1656,6 +1656,15 @@ fn test_time_ago() {
     assert_eq!(age(now + Duration::from_secs(HOUR), now), "years");
 }
 
+/// A time past the last jiff has (a broken file's) is that one.
+#[test]
+fn test_local_time_far_off() {
+    let year = |secs| local_time(SystemTime::UNIX_EPOCH + Duration::from_secs(secs)).year();
+    assert_eq!(year(1_000_000_000), 2001);
+    // the year 14645
+    assert_eq!(year(400_000_000_000), 9999);
+}
+
 #[test]
 fn test_sync_sorted() {
     let (temp, mut koil) = koil();
