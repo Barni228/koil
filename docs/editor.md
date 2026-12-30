@@ -117,7 +117,10 @@
   scrolls up in small steps, as a trackpad does, the top line stayed
   empty. So `prepareFrame` has it build those in view at each step up
   (`updateWholeDocument`), which costs nothing worth measuring, as it
-  does so at most steps by itself.
+  does so at most steps by itself. Not in a frame that builds them from
+  scratch, as Qt keeps only the last it was asked for (`updateType`): a
+  block deleted down to a long file's end (`<C-v>lGd`) goes back up to its
+  top in the frame of the edit, and left the view empty.
   Qt decides whether a text is long only when it's set, so one that grew
   long by edits (a paste of 100,000 lines) had all its lines built, and
   each key took seconds (`j` 1.7 s, against 80 ms in the same text

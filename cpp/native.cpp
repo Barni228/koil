@@ -1754,7 +1754,8 @@ private:
   {
     // What it was is of the text before, which building again tells of.
     drawnFrom = 0;
-    if (std::exchange(rebuilding, false))
+    const bool fromScratch = std::exchange(rebuilding, false);
+    if (fromScratch)
       rebuild();
     else
       shapeInView();
@@ -1764,8 +1765,10 @@ private:
     // Scrolled up, Qt builds the lines that came into view, but takes the
     // one over the first it builds for built too (if the view's top is in
     // the room between them, which our lines have), so that stayed empty
-    // as it came into view: it's asked at each step.
-    if (view < std::exchange(viewTop, view))
+    // as it came into view: it's asked at each step. Not as all of it is
+    // built from scratch, which that would undo: only the lines from the
+    // first it had would be, and an edit can have the view go up from there.
+    if (view < std::exchange(viewTop, view) && !fromScratch)
       QMetaObject::invokeMethod(textEdit, "updateWholeDocument");
     if (stale || rows.size() != document()->blockCount())
       return;
