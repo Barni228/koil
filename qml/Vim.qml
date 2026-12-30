@@ -4455,9 +4455,9 @@ QtObject {
         if (["D", "C"].includes(a))
             for (const l of lines)
                 l.end = l.le;
-        // Lines that reach the block (an empty one too, at its first
-        // column); the others are left alone.
-        const reached = lines.filter(l => l.cols > b.left || b.left <= Txt.column(t, prefixEnd(t, l.ls)));
+        // Lines that reach the block, or end where it starts (an empty one
+        // too, at its first column); the others are left alone.
+        const reached = lines.filter(l => l.cols >= b.left || b.left <= Txt.column(t, prefixEnd(t, l.ls)));
         const points = (reached.length ? reached : lines.slice(0, 1))
             .map(l => ({ line: l.line, offset: l.start - l.ls, pad: "" }));
         const home = () => {
@@ -8195,10 +8195,11 @@ QtObject {
             if (line.filled && s < end && t[s] !== ")" && !Txt.isBlank(line.last))
                 sep = " ";
         }
-        if (end > s || sep) {
+        // After an empty line, what comes next gets its space also if the
+        // line so far ends with one, as vim's.
+        if (end > s)
             line.filled = true;
-            line.last = end > s ? t[end - 1] : sep;
-        }
+        line.last = end > s ? t[end - 1] : "";
         return { from: s, sep: sep };
     }
 

@@ -997,6 +997,8 @@ TestCase {
             ["abc def\nghi jkl", "l<C-v>jlyVp", "|bc\nhi\nghi jkl"],
             ["\n\none", "<C-v>jcx<Esc>", "|x\nx\none"],
             ["one\n\ntwo", "yyj<C-v>dp", "one\n\n|one\ntwo"],
+            ["abcd\nf\nab\n\nabcd", "l<C-v>4jIx<Esc>", "a|xbcd\nfx\naxb\n\naxbcd"],
+            ["abcd\nf\nab\nabcd", "l<C-v>3jlcx<Esc>", "a|xd\nfx\nax\naxd"],
             ["abc def ghi\nabc", "w<C-v>$o<Esc>v<C-v>U", "abc |Def ghi\nabc"],
             // What gv selects, and '<,'>, once lines came or went above
             ["one two\nthree four", "jviw<Esc>ggOnew<Esc>gvd", "new\none two\n| four"],
@@ -1014,6 +1016,8 @@ TestCase {
             ["one two three four", "$qax2bq9@a", "|ne two hree fou"],
             ["one two", "ihi <Esc>3..", "hihi hi hihi hi hi|   one two"],
             ["a\nb\nc\nd\ne\nf", "J3..", "a b c d e| f"],
+            ["a \n\n b", "3J", "a | b"],
+            ["a\n\n b", "3J", "a| b"],
             // The rest
             ["one two\nthree", "jlgUU", "one two\n|THREE"],
             ["  one\n  two", "jgUU", "  one\n|  TWO"],
