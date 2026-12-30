@@ -3870,11 +3870,13 @@ ApplicationWindow {
 
     // Takes the changes `lines` back (see discardLines), as an edit of the
     // listing, which `u` takes back (only what it shows), then asks about
-    // those left, if any, as the list was (`place`, see askAgain).
+    // those left, if any, as the list was (`place`, see askAgain). If the
+    // open folder, a new one, went with them, the one over it is listed anew:
+    // `u` to the text before would be read as that one's, all of it deleted.
     function discardNow(lines, place) {
         const spot = listingSpot();
         const r = JSON.parse(koil.discard(JSON.stringify(lines)));
-        showListing(false, "", spot);
+        showListing(r.moved, "", r.moved ? null : spot);
         report(r);
         if (r.ok)
             askAgain(place);

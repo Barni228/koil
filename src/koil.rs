@@ -573,8 +573,10 @@ pub mod qobject {
         /// Takes back the changes of the lines `picked` (indexes into what
         /// `actions` gave last), and those that need them, changing nothing
         /// on disk (`Koil::discard_only`), then reads the open dir again.
-        /// Returns `{ ok, message, spans }`: how many of each kind it took
-        /// back, its words' places in the message (see `apply`).
+        /// Returns `{ ok, message, spans, moved }`: how many of each kind it
+        /// took back, its words' places in the message (see `apply`), and
+        /// whether something else is open now, as the open dir was one of
+        /// them (a new one).
         #[qinvokable]
         fn discard(self: Pin<&mut Koil>, picked: &QString) -> QString;
 
@@ -2316,6 +2318,8 @@ impl qobject::Koil {
         let actions: Vec<Action> = pick(&self.shown, picked);
         let remote = self.reads_remote(&[]);
         let discarded = self.reading(remote, move |koil| {
+            let open = |koil: &koil_core::Koil| (koil.location(), koil.pattern().cloned());
+            let was = open(koil);
             let before: Vec<Action> = koil.changes().into_iter().map(|c| c.action).collect();
             let report = (koil.discard_only(&actions))
                 .map_err(|e| format!("Can't read the listing again: {e}"))?;
@@ -2323,14 +2327,12 @@ impl qobject::Koil {
             // than picked, maybe): what's no longer pending.
             let left: HashSet<Action> = koil.changes().into_iter().map(|c| c.action).collect();
             let gone: Vec<Action> = before.into_iter().filter(|a| !left.contains(a)).collect();
-            Ok(counted_message(
-                report,
-                "discarded",
-                &listing::action_kinds(&gone),
-                "",
-            ))
+            let said = counted_message(report, "discarded", &listing::action_kinds(&gone), "");
+            Ok((said, open(koil) != was))
         });
-        said_outcome(discarded.unwrap_or_else(|| Err(STOPPED.to_string())))
+        let discarded = discarded.unwrap_or_else(|| Err(STOPPED.to_string()));
+        let moved = matches!(discarded, Ok((_, true)));
+        undo_outcome_at(discarded.map(|(said, _)| said), Vec::new(), moved)
     }
 
     fn create_steps(self: Pin<&mut Self>, paths: &QString) -> QString {
@@ -2661,16 +2663,6 @@ fn undo_outcome_at(
     let outcome =
         json!({ "ok": ok, "message": message, "spans": spans, "forGood": lost, "moved": moved });
     to_json(&outcome)
-}
-
-/// What a discard did, or why it didn't, as QML takes it: `{ ok, message,
-/// spans }` (see `apply`).
-fn said_outcome(result: Result<(String, Vec<[usize; 2]>), String>) -> QString {
-    let (ok, (message, spans)) = match result {
-        Ok(said) => (true, said),
-        Err(message) => (false, (message, Vec::new())),
-    };
-    to_json(&json!({ "ok": ok, "message": message, "spans": spans }))
 }
 
 /// Runs `undo` on `koil` with what of `steps` it would delete for good
