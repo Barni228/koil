@@ -102,6 +102,14 @@
   of a long one (`:set hidden`, a find that found as much) had only its
   first line drawn, until an edit. So the layout lays them out again right
   after (`TextLayout::rebuild`).
+  An edit can leave the text so too: at the end of a long file,
+  `:%s/ *$//` or `:8,$d` left the view empty until something else changed,
+  as the last line then started before where the built ones had. So the
+  layout notes where the text in view starts at each frame (`drawnFrom`),
+  and after an edit that leaves none from there on, has the lines built
+  from scratch in the next frame (`prepareFrame`), as `followTextLength`'s
+  `q_invalidate`, for one that's short now, is lost if anything changes
+  after it.
   Qt decides whether a text is long only when it's set, so one that grew
   long by edits (a paste of 100,000 lines) had all its lines built, and
   each key took seconds (`j` 1.7 s, against 80 ms in the same text

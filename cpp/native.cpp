@@ -1283,6 +1283,13 @@ public:
              rows.at(line) * rowHeight() };
   }
 
+  // Has the lines in view built from scratch in the next frame.
+  void rebuildNext()
+  {
+    rebuilding = true;
+    textEdit->update();
+  }
+
   // Has the TextEdit build the lines in view from scratch (see redrawText),
   // as Qt does when fonts change (q_invalidate, a slot of Qt's, not
   // public), which tells the document all of its text changed, though it
@@ -1309,6 +1316,9 @@ protected:
   {
     const bool told = std::exchange(textChanged, false);
     auto* doc = document();
+    // Qt would build none of the lines left (see drawnFrom).
+    if (told && doc->lastBlock().position() < drawnFrom)
+      rebuildNext();
     // Made now, in this thread, if clearing the text deleted it: Qt Quick
     // asks for it as it draws, in its render thread (where a QObject of the
     // document can't be made), and Qt's layout asked first.
@@ -1738,6 +1748,25 @@ private:
       QMetaObject::invokeMethod(textEdit, slot);
   }
 
+  // Before a frame is synced: lays out the lines in view, or builds them
+  // from scratch if an edit asked for that, and notes where they start.
+  void prepareFrame()
+  {
+    // What it was is of the text before, which building again tells of.
+    drawnFrom = 0;
+    if (std::exchange(rebuilding, false))
+      rebuild();
+    else
+      shapeInView();
+    if (textEdit->flags().testFlag(QQuickItem::ItemObservesViewport) && !stale &&
+        rows.size() == document()->blockCount()) {
+      const qreal top = textEdit->property("topPadding").toReal() + document()->documentMargin();
+      const auto row = qint64(std::floor((textEdit->clipRect().top() - top) / rowHeight()));
+      const QTextBlock first = blockAtRow(qBound<qint64>(0, row, rows.total() - 1));
+      drawnFrom = first.isValid() ? first.position() : 0;
+    }
+  }
+
   // Lays out the lines in view before each frame of `window` is synced, and
   // lays out none as asked while it is (see shapeAsked).
   void watchWindow(QQuickWindow* window)
@@ -1749,7 +1778,7 @@ private:
     if (!window)
       return;
     windowConnections = {
-      connect(window, &QQuickWindow::afterAnimating, this, &TextLayout::shapeInView),
+      connect(window, &QQuickWindow::afterAnimating, this, &TextLayout::prepareFrame),
       // In its render thread, while this one waits.
       connect(
         window,
@@ -1792,6 +1821,14 @@ private:
   QList<QMetaObject::Connection> windowConnections;
   // Whether `tell` is due.
   bool telling = false;
+  // Where the text in view started as it was drawn last. Qt builds a long
+  // text's lines from there on, and after an edit those that changed from
+  // where they started before it: none of them, if the text's last line
+  // starts before that now, so the view stayed empty until something else
+  // changed (`:%s/ *$//` or `:8,$d` at the end of a long file). Then the
+  // lines are built from scratch in the next frame.
+  int drawnFrom = 0;
+  bool rebuilding = false;
   // Whether the text must be laid out again (the layout was disabled).
   bool stale = true;
   // Whether the document told of a change to the text since the last
@@ -2635,17 +2672,15 @@ redrawText(QObject* textEdit)
   // (to the text, its colors or the selection) asks for the changed lines
   // only, as before. The layout lays out the lines in view after it (see
   // TextLayout::rebuild).
+  if (auto* layout = childOf<TextLayout>(item->property("textDocument").value<QObject*>())) {
+    layout->rebuildNext();
+    return;
+  }
   QObject::connect(
     item->window(),
     &QQuickWindow::afterAnimating,
     item,
-    [item] {
-      auto* textDocument = item->property("textDocument").value<QObject*>();
-      if (auto* layout = childOf<TextLayout>(textDocument))
-        layout->rebuild();
-      else
-        QMetaObject::invokeMethod(item, "q_invalidate");
-    },
+    [item] { QMetaObject::invokeMethod(item, "q_invalidate"); },
     Qt::SingleShotConnection);
 }
 
