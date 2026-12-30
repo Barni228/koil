@@ -38,6 +38,10 @@ pub struct Steps {
     pub base: Option<u32>,
 }
 
+/// What's on disk in the open dir as koil last read it: the IDs, and which
+/// are dirs.
+pub type OnDisk = HashMap<Id, bool>;
+
 /// How much text (in UTF-16) `follow` goes through at most, all the texts
 /// of the steps together: some 100 ms.
 const MOST_TEXT: usize = 30_000_000;
@@ -56,16 +60,41 @@ struct Was {
 impl Known {
     /// Those in `hidden` (the listing's) and `steps`, as `koil` has them.
     pub fn of(koil: &Koil, hidden: &[Hidden], steps: &Steps) -> Known {
+        let is_dir = |id| koil.metadata(id).map(|meta| meta.is_dir);
+        Known::with(koil, hidden, steps, |id| (koil.is_listed(id), is_dir(id)))
+    }
+
+    /// As [`Known::of`], but as they were `on_disk` when the listing was
+    /// shown last, once `koil` has read the disk again.
+    pub fn before(koil: &Koil, hidden: &[Hidden], steps: &Steps, on_disk: &OnDisk) -> Known {
+        Known::with(koil, hidden, steps, |id| {
+            (on_disk.contains_key(&id), on_disk.get(&id).copied())
+        })
+    }
+
+    /// Whether `id` is in one of them.
+    pub fn has(&self, id: Id) -> bool {
+        self.0.contains_key(&id) || self.0.contains_key(&id.moving())
+    }
+
+    /// `was` says whether each is listed, and a dir.
+    fn with(
+        koil: &Koil,
+        hidden: &[Hidden],
+        steps: &Steps,
+        was: impl Fn(Id) -> (bool, Option<bool>),
+    ) -> Known {
         let steps = steps.undo.iter().chain(&steps.redo);
         let in_steps =
             steps.flat_map(|step| step.removed_hidden.iter().chain(&step.inserted_hidden));
         let ids: HashSet<Id> = hidden.iter().chain(in_steps).filter_map(id_of).collect();
         let known = ids.into_iter().filter_map(|id| {
             let name = koil.relative(koil.path_of(id)?);
+            let (listed, is_dir) = was(id);
             let was = Was {
                 name: name.map(|name| shown_name(&name)),
-                is_dir: koil.metadata(id).map(|meta| meta.is_dir),
-                listed: koil.is_listed(id),
+                is_dir,
+                listed,
             };
             Some((id, was))
         });
@@ -305,6 +334,11 @@ pub fn follow(
 }
 
 impl Known {
+    /// [`Known::edits`], of the text the listing has now.
+    pub fn edits_now(&self, koil: &Koil, parsed: &Parsed, added: &[Entry]) -> Vec<Edit> {
+        self.edits(koil, parsed, &added.iter().collect::<Vec<_>>())
+    }
+
     /// What changed on disk as edits to the listing read as `parsed`, one
     /// the user had or will have: what's gone goes, what's renamed there
     /// is, where they didn't rename it themselves, and `added` comes.

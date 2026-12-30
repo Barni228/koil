@@ -205,12 +205,27 @@ pub mod qobject {
         fn take_settings(self: Pin<&mut Koil>) -> QString;
 
         /// The listing of what's open: `{ path, text, hidden, names, colors,
-        /// infos, busy }` (see `listing::Rendered`). Counts the sizes of its
+        /// infos, busy, changed }` (see `listing::Rendered`). Counts the sizes of its
         /// dirs, when it's sorted by size (see `dirSizes`). On a share, the
         /// disk is asked about its entries on the work's thread, and once
         /// the user stops waiting, they're shown without that.
         #[qinvokable]
         fn render(self: Pin<&mut Koil>) -> QString;
+
+        /// How the listing `text`, whose icons hide `hidden`, and `steps`,
+        /// vim's undo steps of it (JSON, see `listing::Steps`), change for
+        /// what changed on disk since it was shown or synced, before the
+        /// one last rendered takes its place (see `listing::changed_since`,
+        /// also for `restored`): `{ edits, colors, steps }`, or "" if
+        /// nothing did.
+        #[qinvokable]
+        fn follow(
+            self: &Koil,
+            text: &QString,
+            hidden: &QString,
+            steps: &QString,
+            restored: bool,
+        ) -> QString;
 
         /// What's shown after the lines of the dirs whose sizes are being
         /// counted, as far as they are, and which still are: `{ infos, busy
@@ -701,6 +716,10 @@ pub struct KoilRust {
     syncs: Newest<Option<PathBuf>, 1>,
     sync_count: u64,
     sync: Option<(koil_core::Koil, listing::Synced)>,
+    /// What was on disk in the open dir when the listing was shown, or
+    /// synced, last, and the time before that (see `follow`).
+    on_disk: listing::OnDisk,
+    was_on_disk: listing::OnDisk,
     /// What `actions` showed, which `apply` picks from: what the user saw,
     /// so a change they didn't see is never applied.
     shown: Vec<Action>,
@@ -1536,6 +1555,9 @@ impl qobject::Koil {
             return QString::default();
         }
         rust.koil.set(koil);
+        if !synced.failed {
+            rust.on_disk = listing::as_read(&rust.koil);
+        }
         // Moved, the listing is rendered again.
         if !synced.failed && !synced.moved {
             rust.count_sizes(&mut synced.notes);
@@ -1615,7 +1637,22 @@ impl qobject::Koil {
         rust.timed = rendered.notes.times.clone();
         rust.executables = std::mem::take(&mut rendered.looks.executables);
         rust.files = Arc::new(std::mem::take(&mut rendered.looks.files));
+        let on_disk = listing::as_read(&rust.koil);
+        rendered.changed = on_disk != rust.on_disk;
+        rust.was_on_disk = std::mem::replace(&mut rust.on_disk, on_disk);
         to_json(&rendered)
+    }
+
+    fn follow(&self, text: &QString, hidden: &QString, steps: &QString, restored: bool) -> QString {
+        let followed = listing::changed_since(
+            &self.koil,
+            &self.sizes.known(self.measure()),
+            &self.was_on_disk,
+            (&text.to_string(), &read_hidden(hidden)),
+            &from_json(steps),
+            restored,
+        );
+        followed.map_or(QString::default(), |followed| to_json(&followed))
     }
 
     fn dir_sizes(&self) -> QString {

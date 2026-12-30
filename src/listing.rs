@@ -29,7 +29,7 @@ use koil_core::{
 use serde::{Deserialize, Serialize};
 
 use self::steps::Known;
-pub use self::steps::Steps;
+pub use self::steps::{OnDisk, Steps};
 use crate::archive;
 use crate::link;
 use crate::names;
@@ -105,6 +105,9 @@ pub struct Rendered {
     pub notes: Notes,
     #[serde(flatten)]
     pub looks: Looks,
+    /// Whether koil found something else on disk there than when it was
+    /// shown last (see [`changed_since`]). Set by `Koil::render`.
+    pub changed: bool,
 }
 
 /// The listing of what `koil` has open, with the sizes of its dirs counted
@@ -1555,6 +1558,65 @@ pub fn sync(
             .unwrap_or_default(),
         failed: false,
     }
+}
+
+/// What's on disk in the open dir, as `koil` last read it.
+pub fn as_read(koil: &Koil) -> OnDisk {
+    let is_dir = |id| koil.metadata(id).is_some_and(|meta| meta.is_dir);
+    koil.listed().map(|id| (id, is_dir(id))).collect()
+}
+
+/// How the listing's text, and vim's undo steps of it, change for what
+/// changed on disk (see [`changed_since`]).
+#[derive(Debug, Default, Serialize)]
+pub struct Followed {
+    #[serde(flatten)]
+    pub merge: Merge,
+    pub steps: Option<Steps>,
+}
+
+/// How the listing `text` (with `hidden`) and `steps`, vim's undo steps of
+/// it, change for what `koil` found changed on disk since that was `before`,
+/// as it read the open dir again for something else than a sync (a sort, a
+/// `:e .`, a discard): what a [`sync`] would have changed, had it come first.
+/// The listing is then shown as an edit, and undoing that took a file that
+/// came meanwhile for one the user deleted. None if it's as it was.
+///
+/// A text `restored` from before an apply can lack what a sync added since.
+pub fn changed_since(
+    koil: &Koil,
+    sizes: &dyn SizeOf,
+    before: &OnDisk,
+    (text, hidden): (&str, &[Hidden]),
+    steps: &Steps,
+    restored: bool,
+) -> Option<Followed> {
+    let known = Known::before(koil, hidden, steps, before);
+    let came = |id: Id| !known.has(id) && (restored || !before.contains_key(&id));
+    // Not what's pending to be deleted, or moved away.
+    let added: Vec<Entry> = match koil.listed().any(came) {
+        true => (koil.listing().into_iter())
+            .filter(|entry| entry.id.is_some_and(|id| koil.is_listed(id) && came(id)))
+            .collect(),
+        false => Vec::new(),
+    };
+    if added.is_empty() && before.keys().all(|&id| koil.is_listed(id)) {
+        return None;
+    }
+    let parsed = read(koil, text, hidden);
+    let edits = known.edits_now(koil, &parsed, &added);
+    let merge = merge(koil, sizes, text, &parsed, &edits);
+    let added: Vec<Edit> = added.into_iter().map(Edit::Add).collect();
+    let steps = steps::follow(
+        koil,
+        sizes,
+        &known,
+        &added,
+        (text, hidden),
+        &merge.edits,
+        steps,
+    );
+    Some(Followed { merge, steps })
 }
 
 /// Takes the other way in `conflicts` (a [`Question`]'s, which the user

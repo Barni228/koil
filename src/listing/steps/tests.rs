@@ -5,7 +5,7 @@ use koil_core::Settings;
 use tempfile::TempDir;
 
 use super::*;
-use crate::listing::{actions, render, show_location, sync, update};
+use crate::listing::{actions, as_read, changed_since, render, show_location, sync, update};
 use crate::sizes::DirSizes;
 
 /// A listing with vim's undo steps of it, as the GUI has them.
@@ -96,6 +96,32 @@ impl Vim {
         self.now = self.now.edited(&synced.merge.edits);
         self.steps = synced.steps.unwrap();
         synced.questions.len()
+    }
+
+    /// Updates, and opens the dir again, as `:e .` does, or a sort: shows what
+    /// koil has then as an edit, after what it found changed on disk.
+    fn open_again(&mut self) {
+        let before = as_read(&self.koil);
+        let text = String::from_utf16_lossy(&self.now.text);
+        let (path, settings) = (show_location(&self.koil), Settings::default());
+        let hidden = &self.now.hidden;
+        let again = Some(path.as_str());
+        let updated = update(&mut self.koil, &path, &text, hidden, &settings, again, None);
+        assert!(updated.ok && !updated.moved, "{}", updated.message);
+        let sizes = DirSizes::new();
+        let listing = (text.as_str(), hidden.as_slice());
+        let steps = &self.steps;
+        if let Some(followed) = changed_since(&self.koil, &sizes, &before, listing, steps, false) {
+            self.now = self.now.edited(&followed.merge.edits);
+            self.steps = followed.steps.unwrap();
+        }
+        let rendered = render(&self.koil, &sizes);
+        let shown = State {
+            text: rendered.text.encode_utf16().collect(),
+            hidden: rendered.hidden,
+        };
+        self.steps.undo.extend(step(&self.now, &shown, 0));
+        self.now = shown;
     }
 
     /// The names on the lines, and what applying would do.
@@ -269,4 +295,53 @@ fn test_step() {
         [0, 7, 9, 13, 14, 20].map(|at| past(at, &edits)),
         [5, 12, 14, 18, 20, 26]
     );
+}
+
+/// The open dir is read again for something else before a sync showed what
+/// changed there: undoing goes back to texts with that in them, not to ones
+/// that take a file that came for one the user deleted.
+#[test]
+fn test_undo_after_reading_again() {
+    let mut vim = Vim::open(&["a", "b", "c"]);
+    vim.edit(|_| names(&["a", "b2<-b", "c"]));
+    write(vim.temp.path(), "n");
+    fs::remove_file(vim.path("c")).unwrap();
+    vim.open_again();
+    let renamed = names(&["MOVE   b -> b2"]);
+    assert_eq!(vim.shows(), (names(&["a", "b2", "n"]), renamed.clone()));
+    // Only the rename to undo: the disk's changes are no edit.
+    assert_eq!(vim.steps.undo.len(), 1);
+    vim.undo();
+    assert_eq!(vim.shows(), only(&["a", "b", "n"]));
+    vim.redo();
+    assert_eq!(vim.shows(), (names(&["a", "b2", "n"]), renamed));
+
+    // With nothing to undo, nor any line, as the dir was empty.
+    let mut vim = Vim::open(&[]);
+    write(vim.temp.path(), "n");
+    vim.open_again();
+    assert!(vim.steps.undo.is_empty());
+    assert_eq!(vim.shows(), only(&["n"]));
+}
+
+/// Nothing changed on disk: what it reads again is an edit as ever.
+#[test]
+fn test_undo_after_reading_the_same_again() {
+    let mut vim = Vim::open(&["a", "b"]);
+    vim.edit(|_| names(&["b"]));
+    let before = as_read(&vim.koil);
+    let text = String::from_utf16_lossy(&vim.now.text);
+    let listing = (text.as_str(), vim.now.hidden.as_slice());
+    let followed = changed_since(
+        &vim.koil,
+        &DirSizes::new(),
+        &before,
+        listing,
+        &vim.steps,
+        false,
+    );
+    assert!(followed.is_none());
+    vim.open_again();
+    vim.undo();
+    assert_eq!(vim.shows(), only(&["a", "b"]));
 }

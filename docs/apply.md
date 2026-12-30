@@ -495,6 +495,20 @@
   which also runs when it's closed by a click outside). Until answered it
   stays the safe way; Yes resolves it (`Koil.resolve`), as an edit undo
   can take back.
+  - *Read again for something else* (`followDisk`, `listing::changed_since`):
+    an update that opens the dir again (a sort, `:e .`, `gr`) or a discard
+    can find what changed before a sync did: in the moment before the
+    watcher tells, after a name was typed (`midway`), or long after, on a
+    share, whose other computers' changes nothing tells. What it finds is
+    shown as an edit, so undoing it, or anything before, went back to a
+    text without the file that came, which Koil then took for deleted. So
+    `showListing` has it merged first, as a sync's, into the text and
+    vim's undo steps, and only then shows the rest as an edit. What came
+    is what's listed now (koil-core's `Koil::listed`) and wasn't when the
+    listing was shown or synced last (`KoilRust::on_disk`), and is in no
+    text there is; a text from before an apply that `u` in the question
+    undid (`restored`) goes by the texts alone, as it can lack what a sync
+    added since.
 - **Quitting**: `modified` (the title's dot) is the file's unsaved
   changes, or in the listing, edits or pending changes
   (`pendingChanges`: `koil.hasChanges()` after each update, koil-core's

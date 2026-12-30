@@ -1200,8 +1200,9 @@ ApplicationWindow {
     // stays instead (scrolling only to show the cursor). Then the entries
     // that were marked stay marked (see Vim.markTexts), wherever they go.
     // Vim stays in the path field or the command-line window if it was
-    // there.
-    function showListing(moved, from, keep) {
+    // there. The same listing with a text `restored` from before is one
+    // that can lack what came on disk since (see followDisk).
+    function showListing(moved, from, keep, restored) {
         // The listing shown was edited: something done there (the text is
         // still its own, and Koil has just read it, or it's left).
         if (listing && isEdited())
@@ -1246,6 +1247,8 @@ ApplicationWindow {
         const back = listing && activeView === pathView || activeView === commandView ? activeView : null;
         activate(editorView);
         if (listing && !moved) {
+            if (r.changed || restored)
+                followDisk(restored === true);
             vim.replaceText(r.text, r.hidden);
         } else {
             listing = true;
@@ -1288,6 +1291,21 @@ ApplicationWindow {
             Qt.callLater(syncListing);
         // Another dir can have the cursor where it was.
         Qt.callLater(followPreview, false);
+    }
+
+    // Koil read the open dir again for what showListing shows next (sorted
+    // another way, say), and found something else there: has the listing and
+    // vim's undo steps say so first, as a sync would, or undoing that edit
+    // took a file that came meanwhile for one the user deleted. On a share,
+    // whose other computers' changes nothing tells, that can be long after.
+    function followDisk(restored) {
+        const followed = koil.follow(editorView.textArea.latest.text, hiddenJson(editorView.hidden),
+            JSON.stringify({ undo: vim.undoStack, redo: vim.redoStack }), restored);
+        if (!followed)
+            return;
+        const r = JSON.parse(followed);
+        iconColors = Object.assign({}, iconColors, r.colors);
+        vim.mergeEdits(r.edits, false, r.steps);
     }
 
     // Puts `path`, the location listed, in the path field (while vim edits
@@ -3962,7 +3980,7 @@ ApplicationWindow {
             koilBase = vim.base();
             // As Koil has it, which is the same, unless its sizes, say,
             // sort it another way now: as an edit, which u takes back.
-            showListing(false, "", before.spot);
+            showListing(false, "", before.spot, true);
         } else {
             // From scratch: if a step failed, Koil has what's on disk, and
             // where another dir is open, the text would be read as its.
