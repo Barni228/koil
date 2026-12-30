@@ -332,13 +332,17 @@
     box takes a key by where it is (`nativeScanCode`, `key_of`), as a
     Cyrillic layout gives Л for K, which Windows still takes as K.
   - *The installer* ends the program before it replaces its file, starts it
-    again if it ran, and takes the value away as Koil is uninstalled (only the
-    user's who uninstalls it: another's runs nothing then, as the file's
-    gone).
+    again if it ran, and takes the value away as Koil is uninstalled, for each
+    user signed in (`SignedIn`; another's runs nothing then, as the file's
+    gone). Not by `HKEY_CURRENT_USER`: where the user isn't an administrator,
+    the one whose password was given runs it, so it's that one's, and the
+    user's value stayed.
   - Tried on Windows 11 with a debug build beside Qt's DLLs, as installed:
     turned on and off as Settings does, and pressed in Explorer with a file
-    selected, a folder, and nothing. Not tried: the installer's part, and
-    Windows starting it as the user signs in.
+    selected, a folder, and nothing. The installer's part too, installed
+    for one user: updated, it ran again with its keys, and uninstalled, it
+    and its value were gone. Not tried: that for all users, with another
+    account's password, and Windows starting it as the user signs in.
     `cargo test --bin koil-shortcut -- --ignored` checks what's selected in
     a real Explorer window, which it opens. Its window's class
     (`WNDCLASSW`) is in the `windows` crate only with the feature

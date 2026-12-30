@@ -249,15 +249,24 @@ begin
       Result := Code = 0;
 end;
 
-// The keys that Windows runs it with for the user, or '' if it doesn't, or
-// runs another copy's.
-function ShortcutKeys: String;
+// The users signed in now, whose part of the registry is loaded, by their
+// IDs (S-1-5-21-...). If the user isn't an administrator, the one whose
+// password was given runs this, and HKEY_CURRENT_USER is that one's.
+function SignedIn: TArrayOfString;
+begin
+  if not RegGetSubkeyNames(HKEY_USERS, '', Result) then
+    SetArrayLength(Result, 0);
+end;
+
+// The keys that Windows runs it with for the user with the ID User, or ''
+// if it doesn't, or runs another copy's.
+function ShortcutKeys(User: String): String;
 var
   Command, Start: String;
 begin
   Result := '';
   Start := '"' + ShortcutProgram + '" ';
-  if RegQueryStringValue(HKEY_CURRENT_USER, RunKey, ShortcutValue, Command) then
+  if RegQueryStringValue(HKEY_USERS, User + '\' + RunKey, ShortcutValue, Command) then
     if CompareText(Copy(Command, 1, Length(Start)), Start) = 0 then
       Result := Copy(Command, Length(Start) + 1, Length(Command));
 end;
@@ -271,26 +280,40 @@ end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
 var
-  Code: Integer;
+  Users: TArrayOfString;
+  I, Code: Integer;
 begin
   if CurStep = ssPostInstall then
   begin
     SetPath(WizardIsTaskSelected('addtopath'));
-    if ShortcutRan and (ShortcutKeys <> '') then
-      ExecAsOriginalUser(ShortcutProgram, ShortcutKeys, '', SW_SHOWNORMAL, ewNoWait, Code);
+    if ShortcutRan then
+    begin
+      Users := SignedIn;
+      for I := 0 to GetArrayLength(Users) - 1 do
+        if ShortcutKeys(Users[I]) <> '' then
+        begin
+          ExecAsOriginalUser(ShortcutProgram, ShortcutKeys(Users[I]), '', SW_SHOWNORMAL, ewNoWait, Code);
+          Break;
+        end;
+    end;
   end;
 end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+var
+  Users: TArrayOfString;
+  I: Integer;
 begin
   if CurUninstallStep = usUninstall then
   begin
     EndShortcut;
-    if ShortcutKeys <> '' then
-    begin
-      RegDeleteValue(HKEY_CURRENT_USER, RunKey, ShortcutValue);
-      RegDeleteValue(HKEY_CURRENT_USER, ApprovedKey, ShortcutValue);
-    end;
+    Users := SignedIn;
+    for I := 0 to GetArrayLength(Users) - 1 do
+      if ShortcutKeys(Users[I]) <> '' then
+      begin
+        RegDeleteValue(HKEY_USERS, Users[I] + '\' + RunKey, ShortcutValue);
+        RegDeleteValue(HKEY_USERS, Users[I] + '\' + ApprovedKey, ShortcutValue);
+      end;
   end;
   if CurUninstallStep = usPostUninstall then
     SetPath(False);
