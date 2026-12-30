@@ -728,7 +728,7 @@ dependencies = [
 [[package]]
 name = "koil-core"
 version = "0.1.0"
-source = "git+https://github.com/Barni228/koil-core#6f11c762df5f9a6ddccf16c8ba3e2361e9db2e71"
+source = "git+https://github.com/Barni228/koil-core#a3099b34b56146ff91913e0aae42b832e1d513a3"
 dependencies = [
  "dunce",
  "fancy-regex",
