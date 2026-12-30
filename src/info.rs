@@ -243,7 +243,14 @@ impl Shown {
 /// it's shown; for a volume's top dir, the volume's space instead, which
 /// says what all of it would count) and what a dir has, its times, its
 /// permissions and owner, and what the system keeps of it besides (flags).
+/// Nothing is downloaded for it, also where a link points into a folder
+/// that isn't (see cloud.rs).
 pub fn read(path: &Path) -> Entry {
+    cloud::without_download(|| read_entry(path))
+}
+
+/// See [`read`].
+fn read_entry(path: &Path) -> Entry {
     let entry = |heading, rows| Entry {
         path: path.to_path_buf(),
         heading,
@@ -252,10 +259,9 @@ pub fn read(path: &Path) -> Entry {
     let meta = match fs::symlink_metadata(path) {
         Ok(meta) => meta,
         Err(error) => {
-            let why = Text::of(format!("Can't be read: {}", describe(&error)), Kind::Error);
             return entry(
                 path_text(&show_path(path), Kind::Plain),
-                vec![row("Error", why)],
+                vec![row("Error", unread(&error))],
             );
         }
     };
@@ -334,7 +340,15 @@ pub fn read(path: &Path) -> Entry {
     entry(path_text(&slashed(show_path(path), lists), name), rows)
 }
 
-/// A row of text.
+/// Why something isn't shown, which couldn't be read by `error`: that it
+/// isn't downloaded, if reading it would have been that.
+fn unread(error: &io::Error) -> Text {
+    match cloud::refused(error) {
+        true => Text::of("Not downloaded", Kind::Muted),
+        false => Text::of(format!("Can't be read: {}", describe(error)), Kind::Error),
+    }
+}
+
 /// What `K` shows of `path` while it's read, as a share's server may take
 /// long to say what's there, or never do.
 pub fn reading(path: &Path) -> Info {
@@ -346,6 +360,7 @@ pub fn reading(path: &Path) -> Info {
     entry.show(|_| None, Measure::default())
 }
 
+/// A row of text.
 fn row(label: &'static str, text: Text) -> Row {
     let value = Value::Text(text);
     Row { label, value }
@@ -401,16 +416,17 @@ fn special_kind(_kind: &FileType) -> &'static str {
 fn target_rows(path: &Path, target: &io::Result<Metadata>) -> Vec<Row> {
     let written = match fs::read_link(path) {
         Ok(written) => written,
-        Err(error) => {
-            let why = Text::of(format!("Can't be read: {}", describe(&error)), Kind::Error);
-            return vec![row("Target", why)];
-        }
+        Err(error) => return vec![row("Target", unread(&error))],
     };
     let shown = Text::of(show_path(&written), Kind::Link);
     let target = match target {
         Ok(target) => target,
         Err(error) if error.kind() == io::ErrorKind::NotFound => {
             return vec![row("Target", shown.and(" (not there)", Kind::Error))];
+        }
+        // In a folder that isn't, so what it is can't be told.
+        Err(error) if cloud::refused(error) => {
+            return vec![row("Target", shown.and(" (not downloaded)", Kind::Muted))];
         }
         Err(error) => {
             let why = format!(" (can't be read: {})", describe(error));
@@ -628,9 +644,7 @@ fn count(n: u64, one: &str, many: &str, kind: Kind) -> Text {
 fn contents(path: &Path) -> Text {
     let entries = match fs::read_dir(path) {
         Ok(entries) => entries,
-        Err(error) => {
-            return Text::of(format!("Can't be read: {}", describe(&error)), Kind::Error);
-        }
+        Err(error) => return unread(&error),
     };
     let [mut dirs, mut files, mut links, mut others, mut hidden] = [0; 5];
     for entry in entries.flatten() {

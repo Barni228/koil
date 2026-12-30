@@ -274,6 +274,39 @@ fn online() {
     }
 }
 
+/// What git ignores is left out of a folder, unless what says so isn't
+/// downloaded: then it's shown, rather than that read.
+#[test]
+fn ignores_not_downloaded() {
+    let dir = tempfile::tempdir().unwrap();
+    let sub = dir.path().join("sub");
+    for made in [".git/info", "sub"] {
+        fs::create_dir_all(dir.path().join(made)).unwrap();
+    }
+    fs::write(dir.path().join(".git/HEAD"), "ref: refs/heads/main\n").unwrap();
+    // Told apart by their sizes below.
+    fs::write(dir.path().join(".gitignore"), "a.txt\n# 1\n").unwrap();
+    fs::write(dir.path().join(".git/info/exclude"), "b.txt\n# 234\n").unwrap();
+    for name in ["a.txt", "b.txt", "c.txt"] {
+        fs::write(sub.join(name), "").unwrap();
+    }
+    let shown = |gitignore: bool, online: u64| {
+        let settings = Settings {
+            respect_gitignore: gitignore,
+            ..Settings::default()
+        };
+        let online = |meta: &Metadata| meta.is_file() && meta.len() == online;
+        let known = |_: &Path| Properties::default();
+        let preview = super::read(&sub, &settings, known, online, &Arc::default());
+        names(&preview).join(" ")
+    };
+    let all = "a.txt b.txt c.txt";
+    assert_eq!(shown(true, 0), "c.txt");
+    assert_eq!(shown(true, "a.txt\n# 1\n".len() as u64), all);
+    assert_eq!(shown(true, "b.txt\n# 234\n".len() as u64), all);
+    assert_eq!(shown(false, 0), all);
+}
+
 /// Once nobody waits for it, it reads no more.
 #[test]
 fn stopped() {
@@ -295,7 +328,7 @@ fn stopped() {
     let asked = |_: &Path| panic!("asked");
     let preview = super::read(&path, &Settings::default(), asked, stop_now, &stop);
     assert_eq!(preview, Preview::default());
-    let folder = super::folder(dir.path(), &Settings::default(), &stop);
+    let folder = super::folder(dir.path(), &Settings::default(), |_| false, &stop);
     assert_eq!((folder.kind, folder.count), (Kind::None, 0));
 }
 

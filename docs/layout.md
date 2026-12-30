@@ -94,7 +94,8 @@
   which takes the dirs as koil-core gives them, and one of a temp dir.
 - `src/cloud.rs`: what iCloud, Google Drive or OneDrive keeps online
   only, which reading would download: telling it (`not_downloaded`), and
-  having a thread never do it (`never_download`; see Preview).
+  having a thread never do it (`never_download`; see Preview), or not
+  while it reads something (`without_download`, for `K`; see Info).
 - `src/remote.rs`: folders on another computer (see Shares): whether a
   path is on one (`is_network`), and which (`share_of`), a share written as a URL and where it's
   mounted, mounting it (`share_path`), and watching a share's dirs on

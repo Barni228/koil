@@ -244,6 +244,34 @@ fn symlinks() {
     assert_eq!(row(&info.text, "Real path"), None);
 }
 
+/// What would be downloaded to be read says that it isn't, not why reading
+/// it failed. No test can make one, so only the system's error is.
+#[cfg(target_os = "macos")]
+#[test]
+fn not_downloaded() {
+    let refused = || io::Error::from_raw_os_error(libc::EDEADLK);
+    assert_eq!(unread(&refused()).plain(), "Not downloaded");
+    let denied = unread(&io::Error::from_raw_os_error(libc::EACCES)).plain();
+    assert!(denied.starts_with("Can't be read: "), "{denied}");
+
+    let dir = tempfile::tempdir().unwrap();
+    let link = dir.path().join("link");
+    std::os::unix::fs::symlink("cloud/a.txt", &link).unwrap();
+    let kind = fs::symlink_metadata(&link).unwrap().file_type();
+    assert_eq!(kind_text(&kind, Some(&Err(refused()))).plain(), "Symlink");
+    let rows = target_rows(&link, &Err(refused()));
+    let [Row { label, value }] = rows.as_slice() else {
+        panic!("{rows:?}");
+    };
+    let Value::Text(value) = value else {
+        panic!("{value:?}");
+    };
+    assert_eq!(
+        (*label, value.plain().as_str()),
+        ("Target", "cloud/a.txt (not downloaded)")
+    );
+}
+
 #[cfg(unix)]
 #[test]
 fn a_path_through_a_link() {

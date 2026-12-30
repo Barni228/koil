@@ -189,7 +189,7 @@ pub fn read(
                 return picture(path, &meta, &known);
             }
         }
-        return folder(path, settings, stop);
+        return folder(path, settings, online, stop);
     }
     // A pipe would keep its reader waiting, and a device has no end.
     if !meta.is_file() {
@@ -390,10 +390,18 @@ fn lines(text: &str) -> String {
 /// The folder at `path`, as its listing would be with `settings`, its
 /// first `LINES` entries a line each, as the listing has them (its icon,
 /// two spaces and its name, with a `/` after a dir's), until `stop` is set,
-/// as a big one takes seconds to read.
-fn folder(path: &Path, settings: &Settings, stop: &Arc<AtomicBool>) -> Preview {
+/// as a big one takes seconds to read. Also with what git ignores, if what
+/// says so isn't downloaded, by `online` (see `ignores_online`).
+fn folder(
+    path: &Path,
+    settings: &Settings,
+    online: impl Fn(&Metadata) -> bool,
+    stop: &Arc<AtomicBool>,
+) -> Preview {
     let mut koil = Koil::default();
-    if let Err(err) = koil.open_until(path, settings.clone(), Arc::clone(stop)) {
+    let mut settings = settings.clone();
+    settings.respect_gitignore = settings.respect_gitignore && !ignores_online(path, online);
+    if let Err(err) = koil.open_until(path, settings, Arc::clone(stop)) {
         return Preview {
             message: listing::describe_open(&err),
             ..Preview::default()
@@ -410,6 +418,21 @@ fn folder(path: &Path, settings: &Settings, stop: &Arc<AtomicBool>) -> Preview {
         preview.push_entry(&listing::slashed(name, entry.is_dir));
     }
     preview
+}
+
+/// Whether a file that says what git ignores in the folder at `path`, there
+/// or in a folder it's in, isn't downloaded, as `online` says by its
+/// metadata: koil-core reads them, on threads that `cloud::never_download`
+/// isn't for, and Windows would get them anyway.
+fn ignores_online(path: &Path, online: impl Fn(&Metadata) -> bool) -> bool {
+    // A folder before what's in it, which is asked only if it's here.
+    const FILES: [&str; 4] = [".gitignore", ".git", ".git/info", ".git/info/exclude"];
+    let real = dunce::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    let is_online = |file: &Path| match std::fs::metadata(names::exact(file)) {
+        Ok(meta) => online(&meta),
+        Err(err) => cloud::refused(&err),
+    };
+    (real.ancestors()).any(|dir| FILES.iter().any(|file| is_online(&dir.join(file))))
 }
 
 /// What the zip at `path` has, as a folder's listing would have it (see

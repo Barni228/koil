@@ -57,7 +57,10 @@
   that out), which it says is purgeable (`68 GB (10 GB purgeable)`, as
   Finder's Get Info). What's on a network share is read on a thread, and K
   says "Reading…" until it comes (see Waiting). Of a folder that isn't downloaded (see
-  Preview) it only says so, as what it has would be fetched. A dir's size
+  Preview) it only says so, as what it has would be fetched. Nor is that
+  for a link into one: it's read with nothing downloaded
+  (`cloud::without_download`, on macOS), so its target is "(not
+  downloaded)" (untried, as there was no such folder here). A dir's size
   (not a link's: the counts don't follow links) is counted by `Sizes`, by
   the listing's measure (`measure`, as it counts by one at a time; by the
   others too if they're kept, how many items it has being one, see

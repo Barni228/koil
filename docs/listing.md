@@ -838,7 +838,11 @@
     opened as Finder does, and in a shell). Tried in iCloud Drive: the pane,
     `K` and Space P left a file and a folder not downloaded, a read on such
     a thread failed (`EDEADLK`), and Space o downloaded the file, as it's
-    asked to.
+    asked to. With `:set gitignore`, koil-core reads a folder's
+    `.gitignore` (and those of the folders it's in, and `.git/info/exclude`)
+    on threads of its own, which that isn't for, so if one isn't
+    downloaded, the folder is shown with what git ignores
+    (`ignores_online`), also on Windows.
   - A pipe, a socket or a device (`Kind::None`), which reading could
     wait on forever: "No preview", or what can't be read, which says why
     ("Can't read it: …").

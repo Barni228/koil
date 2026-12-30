@@ -68,6 +68,36 @@ pub fn never_download() {
     }
 }
 
+/// Runs `read`, with nothing it reads on this thread downloaded (see
+/// [`never_download`]), then has the thread download again if it did: for
+/// what's read on the thread Koil itself runs on.
+pub fn without_download<T>(read: impl FnOnce() -> T) -> T {
+    #[cfg(target_os = "macos")]
+    let _as_it_was = {
+        // SAFETY: it takes two numbers, and changes nothing.
+        let policy = unsafe { getiopolicy_np(MATERIALIZE_DATALESS_FILES, THREAD) };
+        never_download();
+        AsItWas(policy)
+    };
+    read()
+}
+
+/// Has the thread download as this policy says, once dropped, so also if
+/// what it was changed for panics.
+#[cfg(target_os = "macos")]
+struct AsItWas(libc::c_int);
+
+#[cfg(target_os = "macos")]
+impl Drop for AsItWas {
+    fn drop(&mut self) {
+        // SAFETY: it takes three numbers, and changes only this thread. 0 is
+        // the default, if the policy couldn't be read (-1).
+        unsafe {
+            setiopolicy_np(MATERIALIZE_DATALESS_FILES, THREAD, self.0.max(0));
+        }
+    }
+}
+
 /// Whether reading failed with `error` as it would have downloaded what's
 /// read (see [`never_download`]).
 pub fn refused(error: &io::Error) -> bool {
@@ -87,6 +117,7 @@ const OFF: libc::c_int = 1;
 #[cfg(target_os = "macos")]
 unsafe extern "C" {
     fn setiopolicy_np(iotype: libc::c_int, scope: libc::c_int, policy: libc::c_int) -> libc::c_int;
+    fn getiopolicy_np(iotype: libc::c_int, scope: libc::c_int) -> libc::c_int;
 }
 
 #[cfg(test)]
@@ -134,9 +165,6 @@ mod tests {
     #[cfg(target_os = "macos")]
     #[test]
     fn only_this_thread() {
-        unsafe extern "C" {
-            fn getiopolicy_np(iotype: libc::c_int, scope: libc::c_int) -> libc::c_int;
-        }
         // SAFETY: it takes two numbers, and changes nothing.
         let policy = || unsafe { getiopolicy_np(MATERIALIZE_DATALESS_FILES, THREAD) };
         let before = policy();
@@ -149,5 +177,17 @@ mod tests {
         assert_eq!(there.join().unwrap(), (OFF, true));
         assert_ne!(before, OFF);
         assert_eq!(policy(), before);
+        // Or only while something is read, also if that panics.
+        assert_eq!(without_download(policy), OFF);
+        assert_eq!(policy(), before);
+        assert!(std::panic::catch_unwind(|| without_download(|| panic!("in a test"))).is_err());
+        assert_eq!(policy(), before);
+        // A thread that never does stays so.
+        let there = std::thread::spawn(move || {
+            never_download();
+            without_download(|| ());
+            policy()
+        });
+        assert_eq!(there.join().unwrap(), OFF);
     }
 }
