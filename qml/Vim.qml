@@ -3122,6 +3122,9 @@ QtObject {
                     setCursors((v.selections || []).map(c => Object.assign({}, c,
                         { pos: at(c.pos), anchor: at(c.anchor) })));
                 }
+                // A block to its lines' ends, after `$`, is that still.
+                if (v.wantCol === Infinity)
+                    wantCol = Infinity;
             }
             break;
         case "gh":
