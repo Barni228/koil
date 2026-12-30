@@ -46,7 +46,10 @@
   list's colors are those of changes not made yet), and shows the
   listing again as an edit (`showListing` not `moved`, as the IDs stay),
   which `u` takes back, also another dir's changes (see Update in
-  docs/listing.md: `koilAtText`). With none picked, Yes and Discard are off
+  docs/listing.md: `koilAtText`). Not if the open dir went with them, a
+  new one (`moved`): the dir over it is listed anew, with nothing to undo,
+  as the text before is another dir's, and read as this one's it had all
+  its files deleted. With none picked, Yes and Discard are off
   ("Pick what to apply or discard"). After either, if any are left, the
   question is asked again about those (`askAgain`, from the listing as
   it is now), so what was left out can be applied or discarded next, as
