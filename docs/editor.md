@@ -110,6 +110,14 @@
   from scratch in the next frame (`prepareFrame`), as `followTextLength`'s
   `q_invalidate`, for one that's short now, is lost if anything changes
   after it.
+  Scrolling up, Qt builds the lines that come into view, going back from
+  the first it has, and takes one more for built than it did when the
+  view's top is in the room between two lines, which a line's text
+  doesn't fill (`updatePaintNode`'s `renderedRegion`): in one of five
+  scrolls up in small steps, as a trackpad does, the top line stayed
+  empty. So `prepareFrame` has it build those in view at each step up
+  (`updateWholeDocument`), which costs nothing worth measuring, as it
+  does so at most steps by itself.
   Qt decides whether a text is long only when it's set, so one that grew
   long by edits (a paste of 100,000 lines) had all its lines built, and
   each key took seconds (`j` 1.7 s, against 80 ms in the same text

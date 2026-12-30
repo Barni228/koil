@@ -1758,13 +1758,21 @@ private:
       rebuild();
     else
       shapeInView();
-    if (textEdit->flags().testFlag(QQuickItem::ItemObservesViewport) && !stale &&
-        rows.size() == document()->blockCount()) {
-      const qreal top = textEdit->property("topPadding").toReal() + document()->documentMargin();
-      const auto row = qint64(std::floor((textEdit->clipRect().top() - top) / rowHeight()));
-      const QTextBlock first = blockAtRow(qBound<qint64>(0, row, rows.total() - 1));
-      drawnFrom = first.isValid() ? first.position() : 0;
-    }
+    if (!textEdit->flags().testFlag(QQuickItem::ItemObservesViewport))
+      return;
+    const qreal view = textEdit->clipRect().top();
+    // Scrolled up, Qt builds the lines that came into view, but takes the
+    // one over the first it builds for built too (if the view's top is in
+    // the room between them, which our lines have), so that stayed empty
+    // as it came into view: it's asked at each step.
+    if (view < std::exchange(viewTop, view))
+      QMetaObject::invokeMethod(textEdit, "updateWholeDocument");
+    if (stale || rows.size() != document()->blockCount())
+      return;
+    const qreal top = textEdit->property("topPadding").toReal() + document()->documentMargin();
+    const auto row = qint64(std::floor((view - top) / rowHeight()));
+    const QTextBlock first = blockAtRow(qBound<qint64>(0, row, rows.total() - 1));
+    drawnFrom = first.isValid() ? first.position() : 0;
   }
 
   // Lays out the lines in view before each frame of `window` is synced, and
@@ -1829,6 +1837,8 @@ private:
   // lines are built from scratch in the next frame.
   int drawnFrom = 0;
   bool rebuilding = false;
+  // Where the view's top was as the text was drawn last.
+  qreal viewTop = 0;
   // Whether the text must be laid out again (the layout was disabled).
   bool stale = true;
   // Whether the document told of a change to the text since the last
