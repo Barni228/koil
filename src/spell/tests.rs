@@ -551,3 +551,18 @@ fn test_word_at() {
     assert_eq!(None, at("a koil_thing", 1));
     assert_eq!(None, at("", 0));
 }
+
+/// The user's words as format 1 has them (see docs/formats.md), which users
+/// have: if this fails, the format changed, and needs a migration, not
+/// another sample.
+#[test]
+fn test_reads_format_1() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("words.txt");
+    fs::write(&path, include_str!("../../tests/formats/words-1.txt")).unwrap();
+    let words = Words::at(Some(path));
+    let set = |words: &[&str]| words.iter().map(|word| word.to_string()).collect();
+    assert_eq!(words.words, set(&["koil", "blarg"]));
+    assert_eq!(words.wrong, set(&["form"]));
+    assert_eq!(words.patterns, [r"[A-Z]+-\d+"]);
+}

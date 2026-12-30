@@ -2727,6 +2727,26 @@ function addHighlight(t, spans, start, end, current) {
     }
 }
 
+// The shortcuts in `json`, as the settings and an export have them (see
+// main.qml's shortcuts), leaving out what isn't one, as both can be edited
+// by hand.
+function readShortcuts(json) {
+    let list;
+    try {
+        list = JSON.parse(json);
+    } catch (e) {
+        return [];
+    }
+    return Array.isArray(list) ? list.filter(s => s && typeof s.macro === "string").map(s => ({
+        name: typeof s.name === "string" ? s.name : "",
+        keys: typeof s.keys === "string" ? s.keys : "",
+        macro: s.macro,
+        normal: s.normal !== false,
+        visual: s.visual === true,
+        enabled: s.enabled !== false
+    })) : [];
+}
+
 // The names in `names`, a list between commas (:set findskip).
 function namesIn(names) {
     return names.split(",").map(name => name.trim()).filter(name => name);

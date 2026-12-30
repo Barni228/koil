@@ -5,6 +5,7 @@ import QtQuick.Controls
 import QtTest
 
 import "../qml"
+import "../qml/text.js" as Txt
 
 // The Shortcuts window with the keys alone: Tab goes through all of it
 // (which Qt's own Tab doesn't on macOS, unless Keyboard navigation is on).
@@ -101,23 +102,6 @@ TestCase {
         }
         function macroList() {
             return [{ name: "q", keys: ":!ls<CR>" }, { name: "w", keys: "dd" }];
-        }
-        // As main.qml's.
-        function readShortcuts(json) {
-            let list;
-            try {
-                list = JSON.parse(json);
-            } catch (e) {
-                return [];
-            }
-            return Array.isArray(list) ? list.filter(s => s && typeof s.macro === "string").map(s => ({
-                name: typeof s.name === "string" ? s.name : "",
-                keys: typeof s.keys === "string" ? s.keys : "",
-                macro: s.macro,
-                normal: s.normal !== false,
-                visual: s.visual === true,
-                enabled: s.enabled !== false
-            })) : [];
         }
     }
 
@@ -1111,6 +1095,21 @@ TestCase {
         mouseRelease(list, 60, 2);
         compare(app.shortcuts[0].name, "1");
         compare(app.shortcuts.length, 20);
+    }
+
+    // The shortcuts as format 1 has them (see docs/formats.md), which users
+    // have in their settings and in what they exported: if this fails, the
+    // format changed, and needs a migration, not other shortcuts here.
+    function test_readsFormat1() {
+        const saved = '[{"name":"Sort","keys":" c","macro":"Vip:sort<CR>","normal":true,"visual":false,"enabled":true},'
+            + '{"name":"","keys":"<C-k>","macro":"dd","normal":false,"visual":true,"enabled":false}]';
+        compare(JSON.stringify(Txt.readShortcuts(saved)), saved);
+        // By hand: what's left out is as it is at first, and what isn't a
+        // shortcut goes.
+        compare(Txt.readShortcuts('[{"macro":"dd"}, {"keys":"x"}, null, 1]'),
+            [{ name: "", keys: "", macro: "dd", normal: true, visual: false, enabled: true }]);
+        compare(Txt.readShortcuts('{"macro":"dd"}'), []);
+        compare(Txt.readShortcuts("[{"), []);
     }
 
     // + makes a new one, and Esc goes back to the list.

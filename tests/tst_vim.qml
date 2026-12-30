@@ -2794,6 +2794,19 @@ TestCase {
         vim.hasPreviewer = false;
     }
 
+    // The values of format 1's settings (see docs/formats.md), which users
+    // have saved: if this fails, one was renamed or taken out, and needs a
+    // migration, not other values here. New ones are fine.
+    function test_savedValues() {
+        vim.hasPreviewer = true;
+        const saved = { colorScheme: ["system", "light", "dark"], confirmChanges: ["always", "deleting", "never"],
+            previewer: ["auto", "peek", "quicklook"] };
+        for (const name in saved) {
+            const values = vim.options.find(o => o.property === name).values;
+            compare(saved[name].filter(value => !values.includes(value)), [], name);
+        }
+    }
+
     // :settings sets the saved settings as :set sets the ones in use, and
     // uses them now: from what's saved, & to Koil's own defaults, with the
     // settings that aren't vim's options; those it doesn't save are

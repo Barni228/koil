@@ -76,6 +76,67 @@ TestCase {
         }
     }
 
+    // The settings as format 1 has them, and as a format 2 could, which has
+    // a setting renamed, with its values, and migrates it as docs/formats.md
+    // says: the old one is declared still, so it's read by its type, and
+    // stays for a Koil of format 1.
+    Component {
+        id: format1
+
+        Settings {
+            location: tc.savedFile
+            category: tc.savedRun + "-format"
+            property int settingsVersion: 1
+            property string confirmChanges: "always"
+            property string shortcuts: "[]"
+            Component.onCompleted: shortcutsChanged()
+        }
+    }
+    Component {
+        id: format2
+
+        Settings {
+            location: tc.savedFile
+            property int settingsVersion: 2
+            property string confirmChanges: "always"
+            property bool asks: true
+            property string shortcuts: "[]"
+            Component.onCompleted: {
+                if (settingsVersion < 2) {
+                    asks = confirmChanges !== "never";
+                    settingsVersion = 2;
+                }
+                shortcutsChanged();
+            }
+        }
+    }
+
+    // The number tells a user of format 1 from a new install, whose
+    // settings are migrated once; and a Koil of format 1 started again
+    // leaves the number and the new setting as they are, or the next start
+    // of the new one would migrate them again.
+    function test_settingsVersion() {
+        const started = (component, category, use) => {
+            const s = component.createObject(tc, { category: tc.savedRun + category });
+            const result = use(s);
+            s.destroy();
+            wait(0);
+            return result;
+        };
+        started(format1, "-format", s => {
+            s.confirmChanges = "never";
+            s.shortcuts = "[1]";
+        });
+        const values = s => [s.settingsVersion, s.confirmChanges, s.asks, s.shortcuts];
+        compare(started(format2, "-format", values), [2, "never", false, "[1]"]);
+        // the user changes it, which another migration would undo
+        started(format2, "-format", s => s.asks = true);
+        compare(started(format1, "-format", s => [s.settingsVersion, s.confirmChanges]), [2, "never"]);
+        compare(started(format2, "-format", values), [2, "never", true, "[1]"]);
+        // a new install
+        compare(started(format2, "-new", values), [2, "always", true, "[]"]);
+    }
+
     // The saved settings, those the window shows.
     QtObject {
         id: saved

@@ -490,7 +490,7 @@ Window {
     }
     // Saves the shortcuts picked (or those Y took, `exportOnly`) to the
     // file at `path`, as JSON: a list of
-    // them as the settings keep it (see app.readShortcuts), so a file can
+    // them as the settings keep it (see Txt.readShortcuts), so a file can
     // be edited, or its list put in the settings, by hand. Then back to the
     // list, or if it can't, the export page says why.
     function writeExport(path) {
@@ -528,7 +528,7 @@ Window {
             say(qsTr("Can't import “%1”: it isn't shortcuts as Export saves them.").arg(name), true);
             return;
         }
-        const found = app.readShortcuts(read.text);
+        const found = Txt.readShortcuts(read.text);
         const list = shortcuts.slice();
         let added = 0, same = 0, off = 0;
         for (const s of found) {

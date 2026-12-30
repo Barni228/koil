@@ -239,7 +239,8 @@
   merge, not empty, which would make every apply one the other undid, and
   each Koil writes it through a temp file of its own
   (`history.json.<pid>.new`). It's then written over, but kept as
-  `history.json.broken`, and an apply in it that has something this Koil
+  `history.json.broken` for 30 days (see Damaged files; a change of its
+  format takes a migration instead, see Changing a format), and an apply in it that has something this Koil
   doesn't know, as a newer one's can (the installed one and a debug build
   share the file), is written back as it was: a Koil that started with
   such a file had no history, and wrote only its next apply. Two merge

@@ -31,6 +31,7 @@ the only record of why things are as they are. A section named elsewhere
 | `docs/help.md` | Help, Help window, Help links, Help folds, Scrolling boxes |
 | `docs/questions.md` | Questions, Lists to pick from, Registers' list |
 | `docs/ui.md` | Theme and zoom, Settings |
+| `docs/formats.md` | Kept files, Changing a format, Settings' version, Format samples, Damaged files |
 | `docs/platform.md` | App icon, cxx-qt, macOS, Windows |
 
 ## Layout
@@ -77,7 +78,8 @@ A line a file; `docs/layout.md` says what each has, by function.
   that share its look.
 - `tests/tst_vim.qml`, `tests/tst_shortcuts.qml`,
   `tests/tst_settings.qml`, `tests/tst_menus.qml`; Rust tests in
-  `src/*/tests.rs`.
+  `src/*/tests.rs`. `tests/formats/`: what Koil keeps, as each format has
+  it; `src/saved_settings.rs`: a test alone, of the settings'.
 - `scripts/`, `packaging/`, `fonts/`, `dictionaries/`: bundling, icons,
   the Nerd Font, what spell checking knows.
 - `web/`: the web version's build (`CMakeLists.txt`, the `koil_web` crate,
@@ -219,6 +221,12 @@ A line a file; `docs/layout.md` says what each has, by function.
   (`listing::key` in Rust), which colors it (docs/listing.md, Long
   messages).
 - A "see" in help.js names a `:h` topic; the tests check it.
+- What Koil keeps (the settings, `history.json`, `recent.json`,
+  `words.txt`, shortcuts) changes its format only with a migration, which
+  makes the new one of what the user has: never by setting it aside as
+  `.broken`, nor by starting anew. If a `reads_format` test or
+  saved_settings.rs fails, write the migration, not another sample
+  (docs/formats.md).
 - A regex the user writes is `Txt.regExp` or `Txt.searchRegExp` with the
   `regexEngine` (PCRE2's), never `new RegExp`, which has no look behind
   (docs/vim-commands.md, Regular expressions).

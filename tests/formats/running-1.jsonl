@@ -1,0 +1,4 @@
+{"Applying":{"time":{"secs_since_epoch":1766000200,"nanos_since_epoch":0},"dir":"/Users/me/docs","undo":{"Rename":["/Users/me/docs/b.txt","/Users/me/docs/a.txt"]}}}
+{"Applied":{"time":{"secs_since_epoch":1766000200,"nanos_since_epoch":0},"dir":"/Users/me/docs","undo":{"Rename":["/Users/me/docs/b.txt","/Users/me/docs/a.txt"]}}}
+{"Undoing":{"time":{"secs_since_epoch":1766000100,"nanos_since_epoch":5},"step":{"Trash":"/Users/me/docs/new.txt"}}}
+{"Undone":{"time":{"secs_since_epoch":1766000100,"nanos_since_epoch":5},"step":{"Trash":"/Users/me/docs/new.txt"}}}

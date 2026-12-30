@@ -11,8 +11,19 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use koil_core::{Applied, Koil, Ran};
 use serde_json::Value;
 
+use crate::web;
+
+/// The history's file, in Koil's data dir. A new format has a name of its
+/// own (`history.2.json`), which Koil makes of this one: see
+/// docs/formats.md, before changing what's in it.
+const FILE: &str = "history.json";
+
 /// How many applies are kept, the newest.
 pub const KEPT: usize = 100;
+
+/// How long a history that couldn't be read is kept, once it's set aside
+/// (see `set_aside`): someone may get back what's in it by hand.
+const KEPT_BROKEN: Duration = Duration::from_secs(30 * 24 * 60 * 60);
 
 /// The file the history is kept in, and the history as it was the last
 /// time Koil's and the file's were merged.
@@ -28,7 +39,7 @@ pub struct History {
 
 impl Default for History {
     fn default() -> Self {
-        History::at(data_dir().map(|dir| dir.join("history.json")))
+        History::at(data_dir().map(|dir| dir.join(FILE)))
     }
 }
 
@@ -103,7 +114,7 @@ impl History {
             // What's in it isn't gone: someone may get it back from there.
             Read::Broken => {
                 merged == saved || {
-                    let _ = fs::rename(path, path.with_extension("json.broken"));
+                    set_aside(path);
                     write(path, &merged, &others).is_ok()
                 }
             }
@@ -275,6 +286,57 @@ fn write(path: &Path, history: &[Applied], others: &[Value]) -> io::Result<()> {
     file.sync_all()?;
     drop(file);
     fs::rename(&temp, path)
+}
+
+/// Where the history at `path` goes if it can't be read.
+fn broken(path: &Path) -> PathBuf {
+    path.with_extension("json.broken")
+}
+
+/// Keeps the history at `path`, which can't be read, in a file next to it,
+/// in place of one kept before, for `KEPT_BROKEN` from now.
+fn set_aside(path: &Path) {
+    let broken = broken(path);
+    if fs::rename(path, &broken).is_ok() {
+        // Its time is when it was written, which can be long ago.
+        let file = File::options().write(true).open(&broken);
+        let _ = file.and_then(|file| file.set_modified(SystemTime::now()));
+    }
+}
+
+/// Takes away the history that couldn't be read, if there's one, once it's
+/// been kept for `KEPT_BROKEN`. For Koil's start.
+pub fn take_old_broken() {
+    let Some(path) = data_dir().map(|dir| dir.join(FILE)) else {
+        return;
+    };
+    // The web has no threads, and there no other Koil merges, which this
+    // would wait for.
+    if cfg!(target_os = "emscripten") {
+        take_old_broken_of(&path);
+    } else {
+        std::thread::spawn(move || take_old_broken_of(&path));
+    }
+}
+
+/// `take_old_broken`, for the history at `path`.
+fn take_old_broken_of(path: &Path) {
+    let broken = broken(path);
+    let is_old = || {
+        let written = fs::metadata(&broken).and_then(|meta| meta.modified());
+        // None for a time to come, by a clock that was wrong.
+        let age = written.ok().and_then(|time| time.elapsed().ok());
+        age.is_some_and(|age| age > KEPT_BROKEN)
+    };
+    if !is_old() {
+        return;
+    }
+    // Another Koil could set one aside just now: looked at again once none
+    // can.
+    let lock = lock(path);
+    if !matches!(lock, Lock::Busy) && is_old() && fs::remove_file(&broken).is_ok() {
+        web::disk_changed();
+    }
 }
 
 /// See [`lock`].

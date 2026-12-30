@@ -392,3 +392,98 @@ fn test_koils_merge_at_once() {
     };
     assert_eq!(60, applies.len());
 }
+
+/// A history that couldn't be read is kept for a while from when it was set
+/// aside, however old it was, and then goes.
+#[test]
+fn test_old_broken_goes() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("history.json");
+    let broken = temp.path().join("history.json.broken");
+    let date = |path: &Path, days: u64| {
+        let time = SystemTime::now() - Duration::from_secs(days * 24 * 60 * 60);
+        let file = File::options().write(true).open(path).unwrap();
+        file.set_modified(time).unwrap();
+    };
+    // none there
+    take_old_broken_of(&path);
+    assert!(!path.with_extension("lock").exists());
+
+    fs::write(&path, "[{").unwrap();
+    date(&path, 400);
+    let mut koil = Koil::default();
+    koil.set_history(vec![applied(1, "/a")]);
+    History::at(Some(path.clone())).merge(&mut koil);
+    take_old_broken_of(&path);
+    assert_eq!("[{", fs::read_to_string(&broken).unwrap());
+    date(&broken, 29);
+    take_old_broken_of(&path);
+    assert!(broken.exists());
+
+    // not while another Koil merges, which could set one aside
+    date(&broken, 31);
+    let held = lock(&path);
+    take_old_broken_of(&path);
+    assert!(broken.exists());
+    drop(held);
+    take_old_broken_of(&path);
+    assert!(!broken.exists());
+    // the history stays, however old
+    date(&path, 400);
+    take_old_broken_of(&path);
+    assert_eq!(Read::Applies(vec![applied(1, "/a")], vec![]), read(&path));
+}
+
+/// Whether `value` has all that `sample` has, as it is there: it can have
+/// more, a field that came later.
+fn has_all(value: &Value, sample: &Value) -> bool {
+    match (value, sample) {
+        (Value::Object(value), Value::Object(sample)) => (sample.iter())
+            .all(|(key, sample)| value.get(key).is_some_and(|value| has_all(value, sample))),
+        (Value::Array(value), Value::Array(sample)) => {
+            value.len() == sample.len() && value.iter().zip(sample).all(|(v, s)| has_all(v, s))
+        }
+        _ => value == sample,
+    }
+}
+
+/// The history as format 1 has it (see docs/formats.md), which users have:
+/// if this fails, the format changed, and needs a migration, not another
+/// sample.
+#[test]
+fn test_reads_format_1() {
+    let sample = if cfg!(target_os = "macos") {
+        include_str!("../../tests/formats/history-1-macos.json")
+    } else {
+        include_str!("../../tests/formats/history-1-windows.json")
+    };
+    let temp = tempfile::tempdir().unwrap();
+    fs::write(temp.path().join("history.json"), sample).unwrap();
+    let mut koil = Koil::default();
+    History::at(Some(temp.path().join(FILE))).merge(&mut koil);
+    let (read, sample) = (
+        serde_json::to_value(koil.history()).unwrap(),
+        serde_json::from_str(sample).unwrap(),
+    );
+    assert!(has_all(&read, &sample), "{read:#}\nisn't\n{sample:#}");
+}
+
+/// As `test_reads_format_1`, for what a Koil that was killed left (see
+/// `History::start`), which the update that follows may be the one to read.
+#[test]
+fn test_reads_running_format_1() {
+    let sample = include_str!("../../tests/formats/running-1.jsonl");
+    let temp = tempfile::tempdir().unwrap();
+    fs::write(temp.path().join("running-1-1.jsonl"), sample).unwrap();
+    let path = temp.path().join(FILE);
+    let stopped = stopped(&path);
+    let read = serde_json::to_value(&stopped[0].1).unwrap();
+    let lines = sample.lines().map(serde_json::from_str);
+    let sample = Value::Array(lines.collect::<Result<_, _>>().unwrap());
+    assert!(has_all(&read, &sample), "{read:#}\nisn't\n{sample:#}");
+
+    let mut koil = Koil::default();
+    History::at(Some(path)).merge(&mut koil);
+    let step = Undo::Rename("/Users/me/docs/b.txt".into(), "/Users/me/docs/a.txt".into());
+    assert_eq!(vec![step], koil.history()[0].steps);
+}

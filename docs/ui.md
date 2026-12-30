@@ -25,7 +25,9 @@
   with a new setting reset the user's shortcuts and Start in, though only
   from the second start on, as the first had loaded them.
   `Component.onCompleted` there has Qt take them all again, once they're
-  loaded, before it writes them. The ones in use are vim's (`fontSize`, `fontFamily`, `number`,
+  loaded, before it writes them. They say which format they're in
+  (`settingsVersion`), and one that's there already isn't renamed, nor its
+  type or default changed, without a migration (see Settings' version). The ones in use are vim's (`fontSize`, `fontFamily`, `number`,
   `relativeNumber`, `syntax`, `wrap`, `visualWhitespace`, `shell`,
   `dirsFirst`, `findSkip` (see Finding), `autoSave`, `autoPairs` (see Auto pairs), `autoIndent` (see
   Auto-indent), `spell`, `spellCode` and `spellNames` (see Spelling),

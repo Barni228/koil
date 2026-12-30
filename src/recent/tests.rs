@@ -201,3 +201,19 @@ fn test_kept_without_a_file() {
     recent.forget(&["/b".to_string()]);
     assert_eq!(vec![folder("/a", 1.0, 1)], recent.folders());
 }
+
+/// The folders as format 1 has them (see docs/formats.md), which users have:
+/// if this fails, the format changed, and needs a migration, not another
+/// sample.
+#[test]
+fn test_reads_format_1() {
+    let temp = tempfile::tempdir().unwrap();
+    let sample = include_str!("../../tests/formats/recent-1.json");
+    fs::write(temp.path().join("recent.json"), sample).unwrap();
+    let mut recent = Recent::at(Some(temp.path().join(FILE)));
+    let folders = vec![
+        folder("/Users/me/src", 3.0, 1766000000),
+        folder("C:/Users/me/docs", 0.9, 1765000000),
+    ];
+    assert_eq!(folders, recent.folders());
+}

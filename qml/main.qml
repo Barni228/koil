@@ -384,7 +384,7 @@ ApplicationWindow {
     // written as Vim.commandKeys' are (" c" is Space c, "gc"; "" for none),
     // `macro` the keys it runs (as a register's text), and `normal` and
     // `visual` whether it runs in that mode.
-    readonly property var shortcuts: readShortcuts(settings.shortcuts)
+    readonly property var shortcuts: Txt.readShortcuts(settings.shortcuts)
     // Koil's own keys (see Vim.commandKeys), which the shortcuts' list
     // shows under the user's, to run but not to change, as { keys, name,
     // normal, visual, where }: the modes they're in, as a shortcut's (all
@@ -5103,25 +5103,6 @@ ApplicationWindow {
         }
     }
 
-    // The shortcuts saved as `json` (see shortcuts), leaving out what isn't
-    // one, as the settings can be edited by hand.
-    function readShortcuts(json) {
-        let list;
-        try {
-            list = JSON.parse(json);
-        } catch (e) {
-            return [];
-        }
-        return Array.isArray(list) ? list.filter(s => s && typeof s.macro === "string").map(s => ({
-            name: typeof s.name === "string" ? s.name : "",
-            keys: typeof s.keys === "string" ? s.keys : "",
-            macro: s.macro,
-            normal: s.normal !== false,
-            visual: s.visual === true,
-            enabled: s.enabled !== false
-        })) : [];
-    }
-
     // Saves the shortcuts, which vim then runs, in every window.
     function saveShortcuts(list) {
         changeSetting("shortcuts", JSON.stringify(list));
@@ -5258,6 +5239,12 @@ ApplicationWindow {
         // Any one's change has it take them all again, as they are now.
         Component.onCompleted: startDirChanged()
 
+        // The format of the settings below: one more each time one that's
+        // there already changes (its name, type or default, or what its
+        // values mean), with a migration. See docs/formats.md, before
+        // changing any. The number saved says what the user's are; this
+        // one is only what a new install starts with.
+        property int settingsVersion: 1
         property int fontSize: root.defaultFontSize
         property string fontFamily: root.defaultFontFamily
         property string colorScheme: "system"

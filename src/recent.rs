@@ -20,6 +20,11 @@ use crate::web;
 /// `_ZO_MAXAGE`, but smaller: Koil's stops are fewer than a shell's `cd`s).
 pub const MAX_TOTAL: f64 = 1000.0;
 
+/// The folders' file, in Koil's data dir. A new format has a name of its
+/// own (`recent.2.json`), which Koil makes of this one: see
+/// docs/formats.md, before changing `Folder`.
+const FILE: &str = "recent.json";
+
 const HOUR: u64 = 60 * 60;
 const DAY: u64 = 24 * HOUR;
 const WEEK: u64 = 7 * DAY;
@@ -56,7 +61,7 @@ pub struct Recent {
 
 impl Default for Recent {
     fn default() -> Self {
-        Recent::at(data_dir().map(|dir| dir.join("recent.json")))
+        Recent::at(data_dir().map(|dir| dir.join(FILE)))
     }
 }
 

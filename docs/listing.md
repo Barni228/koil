@@ -439,7 +439,8 @@
   to one list. One that can't be read is taken as it was read last. Two
   Koils that write at the same moment can lose a visit, which a rank
   doesn't miss, so it isn't merged as the undo history is (which mustn't
-  lose an apply). The list is a question with lines to pick from, as
+  lose an apply). Their format, `Folder`, changes only with a migration
+  (see Changing a format). The list is a question with lines to pick from, as
   `:reg`'s (see Registers' list): best first, but not the dir open,
   which there's no going to, each the path as shown, with `~`, its dir
   dimmed (`lead`), so the name stands out, on one line (`cut`). It

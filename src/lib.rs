@@ -32,6 +32,8 @@ mod qml_words;
 mod recent;
 mod remote;
 mod save;
+#[cfg(test)]
+mod saved_settings;
 mod shell;
 mod sizes;
 mod skips;
@@ -99,6 +101,7 @@ pub fn run() {
     }
     *cli::ARGS.lock().unwrap() = args;
     temp::take_leftovers();
+    history::take_old_broken();
 
     // Qt's caches (QML's compiled code, the graphics pipeline's) in memory,
     // not in the home dir that the browser keeps (see web/pre.js).

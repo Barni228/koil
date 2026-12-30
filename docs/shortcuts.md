@@ -21,7 +21,7 @@
   Their keys run other shortcuts (as macros recorded with them need),
   which can loop (see Macros).
   They're saved in `settings.shortcuts`, as JSON of `{ name, keys, macro,
-  normal, visual, enabled }` (`readShortcuts` drops what isn't one, as
+  normal, visual, enabled }` (`Txt.readShortcuts` drops what isn't one, as
   the settings can be edited by hand), which Restore Defaults leaves
   alone, and only the enabled ones with keys reach vim. The form has a
   checkbox for each mode, and one in neither can't be saved; Koil's own
@@ -96,7 +96,7 @@
   browser downloads it, as `:export` does). Its import button
   asks for one (on the web, `chooseImportFile`: the browser's picker,
   through `Document.pickFile`, whose `filePicked` gives where it put the
-  file), and `importFrom` adds what `app.readShortcuts` reads of it
+  file), and `importFrom` adds what `Txt.readShortcuts` reads of it
   after the user's, but those already there (the same keys running the
   same keys in the same modes); one that's on, but whose keys can't be
   used there (`problemOf` against the list so far: a built-in's, like
