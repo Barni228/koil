@@ -27,7 +27,7 @@ path = "src/bin/koil-shortcut.rs"
 
 [dependencies]
 # First-party dependencies
-koil-core = { git = "https://github.com/Barni228/koil-core" }
+koil-core = "0.1"
 
 # Third-party dependencies
 # the command line (`command!` takes the name and version from here)

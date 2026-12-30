@@ -107,10 +107,10 @@ A line a file; `docs/layout.md` says what each has, by function.
   scratch dir: it really moves and trashes files.
 - `cargo test` runs the Rust tests (install.rs's run `osascript`, but
   never as admin); `cargo clippy --all-targets`, `cargo fmt`.
-- koil-core comes from GitHub (CI checks out only this repo), locked in
-  `Cargo.lock`; `cargo update -p koil-core` takes its latest commit. To try
-  local changes to `../koil-core`, patch it in `.cargo/config.toml` (not
-  committed) with `[patch."https://github.com/Barni228/koil-core"]
+- koil-core comes from crates.io, locked in `Cargo.lock`; `cargo update -p
+  koil-core` takes its latest release (a change to it reaches Koil, and CI,
+  only once released). To try local changes to `../koil-core`, patch it in
+  `.cargo/config.toml` (not committed) with `[patch.crates-io]
   koil-core = { path = "../koil-core" }`.
 - `build.rs` adds every `.qml` and `.js` in `qml/` to the QML module. A file
   whose name starts with an uppercase letter becomes a type (and must end in

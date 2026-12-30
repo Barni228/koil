@@ -728,7 +728,8 @@ dependencies = [
 [[package]]
 name = "koil-core"
 version = "0.1.0"
-source = "git+https://github.com/Barni228/koil-core#e6777a2ab8b2980677b043e10fbadda3fd1263d5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "db2249fc4b843596e34228d2d7dab2d498eb8e655e2a4981d2638291510b3f63"
 dependencies = [
  "dunce",
  "fancy-regex",
