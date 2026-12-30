@@ -2251,7 +2251,7 @@ impl qobject::Koil {
             left => format!(", {left} left"),
         };
         let applied = (applied
-            .map(|report| counted_message(Report { changes, ..report }, "applied", &kinds, &left)))
+            .map(|report| counted_message(of_changes(report, changes), "applied", &kinds, &left)))
         .map_err(|e| match stopped {
             true => listing::describe_apply(&this.koil, &e) + &left,
             false => listing::describe_apply(&this.koil, &e),
@@ -2511,7 +2511,7 @@ impl qobject::Koil {
         // are pending again, as `apply` says.
         let undone = undo_message(
             &rust.koil,
-            undone.map(|report| Report { changes, ..report }),
+            undone.map(|report| of_changes(report, changes)),
             &kinds,
         );
         // The sizes kept that it changed, before the watcher tells.
@@ -2675,6 +2675,12 @@ fn take_settings(koil: &mut koil_core::Koil, settings: Settings) -> String {
             format!("Can't read `{dir}`: {}", listing::describe(&error))
         }
     }
+}
+
+/// `report`, of as many `changes` as the question listed.
+fn of_changes(mut report: Report, changes: usize) -> Report {
+    report.changes = changes;
+    report
 }
 
 /// What the status line says of an undo of the kinds `kinds`: like "3
