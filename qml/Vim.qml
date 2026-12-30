@@ -2695,7 +2695,8 @@ QtObject {
     function moveBy(cmd) {
         const t = bufferText();
         const count = Math.max(cmd.count, 1);
-        const r = motion(t, cursor, cmd.motion, count, cmd.count > 0, false);
+        const from = cursor;
+        const r = motion(t, from, cmd.motion, count, cmd.count > 0, false);
         if (r) {
             let p = r.pos;
             if (isVisual)
@@ -2706,7 +2707,10 @@ QtObject {
                 wantCol = r.eol ? Infinity : Txt.column(t, p);
             setCursor(p);
         }
-        if (!r || r.failed)
+        // l on a line's last character goes nowhere, which fails as in vim:
+        // a macro that goes on along the line (qalx@aq) ends there.
+        const stuck = r && !isVisual && ["l", "<Right>", " "].includes(cmd.motion.name) && cursor === from;
+        if (!r || r.failed || stuck)
             macroFails();
         if (cursors.length && (mode === "normal" || mode === "visual"))
             moveCursors(t, cmd.motion, count, cmd.count > 0);

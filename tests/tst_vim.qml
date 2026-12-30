@@ -919,6 +919,11 @@ TestCase {
             ["one\n", "jclx<Esc>", "one\n|x"],
             ["one\n", "chx<Esc>", "|xone\n"],
             ["one", "$de", "o|n"],
+            // l fails on a line's last character, which ends a macro
+            ["abcdef", "qalxq09@a", "ad|f"],
+            ["abc\nxyz", "qaqqalx@aqj0@a", "ac\nx|z"],
+            ["abc\nxyz", "qa9lxqj03@a", "ab\nx|y"],
+            ["abc", "$ylp", "abc|c"],
             // Repeating t and T: past a match right beside, but not with a
             // count
             ["x a x a x a x a", "tx;", "x a x a| x a x a"],

@@ -183,8 +183,9 @@
   times) on `typeahead`, whose keys a run (see Batches and runs) gives
   `runKey` with no key event, so vim types insert-mode keys itself
   (`typeKey`, `insertMove`). A failing command (bad keys, failed motion,
-  `showError`) empties `typeahead` (`macroFails`). Past `maxMacroDepth`
-  frames it's E223,
+  `showError`) empties `typeahead` (`macroFails`); so does `l` on a line's
+  last character (`moveBy`), which a macro that goes along a line, then
+  runs itself (`qalx@aq`), ends by. Past `maxMacroDepth` frames it's E223,
   as vim's `'maxmapdepth'`, and so is a chain of that many shortcuts and
   `@`s with no other command between (`chainedRuns`): one that runs
   itself last (`qa@aq`, or `s` running `ys`, which runs `s`) doesn't nest,
