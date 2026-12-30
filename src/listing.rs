@@ -1257,6 +1257,8 @@ pub fn update(
             };
             return failed(Vec::new(), path_problems, message);
         }
+        // What koil-core may add (its error enums can grow).
+        Err(error) => return failed(Vec::new(), Vec::new(), describe(&error)),
     };
     // As the listing names it, so in the drives, its drive (`C:`).
     let from = koil.relative(&before_dir);
