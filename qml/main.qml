@@ -2047,7 +2047,10 @@ ApplicationWindow {
     // keeping the cursor on its line. Not while the user is halfway through
     // something (it waits for that). Not if the update would do more than
     // sort it, opening a path typed in the path field, or fail on the
-    // listing's errors: the next one sorts it.
+    // listing's errors: the next one sorts it. With nothing to undo before
+    // it, there's nothing after either: the user didn't sort it, and `u`
+    // after an apply, which changed some sizes, unsorted it instead of
+    // asking to undo the apply.
     function sortCounted() {
         if (midway)
             return;
@@ -2058,8 +2061,17 @@ ApplicationWindow {
             return;
         // showListing keeps the view, as for gs, while sortedCounting is
         // set, and then clears it.
-        if (targetKey(fieldTarget()) !== location || problems.some(p => p.severity === "error") || !updateListing())
+        const steps = () => (activeView === editorView ? vim : editorView.saved || {}).undoStack || [];
+        const clean = !steps().length;
+        if (targetKey(fieldTarget()) !== location || problems.some(p => p.severity === "error") || !updateListing()) {
             sortedCounting = false;
+        } else if (clean && steps().length) {
+            if (activeView === editorView)
+                vim.forgetSteps();
+            else
+                editorView.saved = Object.assign({}, editorView.saved, { undoStack: [] });
+            keepBase();
+        }
     }
 
     // Puts `merge`'s edits (see Koil.sync) in the listing, while vim edits

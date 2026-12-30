@@ -185,7 +185,9 @@
   it was sorted before they were), keeping the view as for `gs`; not while
   the user is halfway through something (it waits), nor if the update
   would fail on errors or open a path typed in the field (the next update
-  sorts it).
+  sorts it). It's no step of vim's undo if there was none before it: an
+  apply changes the sizes of the dirs it's in, and `u` right after it
+  unsorted the listing, rather than ask to undo the apply.
 - **Items** (`gsi`, `Measure::Items`, koil-core's `SortBy::Items`): how
   many entries a dir has in it, and in the dirs in it (`1,204,331 items`),
   to tell which ones make a walk slow, to leave out of finding (see

@@ -6832,6 +6832,13 @@ QtObject {
         return first;
     }
 
+    // Leaves nothing to undo: an edit of Koil's that isn't the user's (the
+    // listing sorted by sizes counted since).
+    function forgetSteps() {
+        commitChange(true);
+        undoStack = [];
+    }
+
     function setBase(n) {
         if (base() === n)
             return;
