@@ -76,14 +76,16 @@
   `history-1-windows.json` (the trash is told apart otherwise there),
   `running-1.jsonl`, `recent-1.json`, `words-1.txt` and `settings-1.txt`
   (the settings as main.qml declares them, which saved_settings.rs
-  compares). The tests that read them (`test_reads_format_1`) fail when a
-  format changes: then it's a migration that's missing, and the sample
-  stays as it is, for the test to read through it. A new format has a
-  sample of its own. Only a new setting is added to the newest one's. The
-  shortcuts' sample is in tst_shortcuts.qml (`test_readsFormat1`), and the
-  settings' values in tst_vim.qml (`test_savedValues`), as QML can't read
-  files; tst_settings.qml's `test_settingsVersion` has a migration of
-  settings, as above.
+  compares). Those Windows reads have times of whole 100 ns, as its clock
+  does: it would read another as less, and the test fail. The tests that
+  read them (`test_reads_format_1`) fail when a format changes: then it's
+  a migration that's missing, and the sample stays as it is, for the test
+  to read through it. A new format has a sample of its own. Only a new
+  setting is added to the newest one's. The shortcuts' sample is in
+  tst_shortcuts.qml (`test_readsFormat1`), and the settings' values in
+  tst_vim.qml (`test_savedValues`), as QML can't read files;
+  tst_settings.qml's `test_settingsVersion` has a migration of settings,
+  as above.
 - **Damaged files**: only a history that isn't one at all (a disk that
   failed, an edit by hand) is set aside, as `history.json.broken`
   (`set_aside`), in place of one from before: it says where what's in the
