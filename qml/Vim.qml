@@ -573,6 +573,9 @@ QtObject {
     // Where gj and gk (and the page keys, while lines wrap) left the
     // cursor, and the x in its row they keep to (see onRow), as { at, x }.
     property var rowWant: null
+    // Whether vim edited the text since the editor had a key (see
+    // editorKey).
+    property bool columnOld: false
     property var lastFind: null
     property var lastSearch: null
     // While searches go from many cursors in one text (see
@@ -1531,7 +1534,7 @@ QtObject {
         if (own)
             tok = own;
         if (tok === null)
-            return longLineKey(event);
+            return editorKey(event);
         // Ctrl+Alt and a letter or digit off macOS, which Windows gives as
         // the key's text: Qt's editor would type it, as if it were AltGr's
         // (which tokenFor tells apart).
@@ -1620,7 +1623,22 @@ QtObject {
         // vim has, would load the page again.
         if (inBrowser && !isMac && /^<C-(?:S-)?[a-z]>$/i.test(tok) && !fieldCtrlKeys.some(k => event.matches(k)))
             return true;
-        return longLineKey(event);
+        return editorKey(event);
+    }
+
+    // Leaves an insert-mode key, `event`, to the editor, but one that vim
+    // does (see longLineKey): true if it did. The editor's Up and Down go by
+    // the column it kept as the cursor was last put somewhere, which an edit
+    // of vim's that takes the cursor along (Backspace, `db`) isn't: so it
+    // went to where the cursor was before what's deleted. So the cursor is
+    // put where it is, which `cursorPosition` does nothing for.
+    function editorKey(event) {
+        if (longLineKey(event))
+            return true;
+        if (columnOld && editor.selectionStart === editor.selectionEnd)
+            editor.select(editor.cursorPosition, editor.cursorPosition);
+        columnOld = false;
+        return false;
     }
 
     // The keys that move the cursor in a text field, those that select with
@@ -6690,6 +6708,7 @@ QtObject {
     // two changes, between which QML has the text made again (all of a
     // long one).
     function replaceInEditor(start, end, text) {
+        columnOld = true;
         if (editor.replace) {
             editor.replace(start, end, text);
             return;

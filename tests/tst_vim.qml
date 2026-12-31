@@ -919,6 +919,12 @@ TestCase {
             ["one\n", "jclx<Esc>", "one\n|x"],
             ["one\n", "chx<Esc>", "|xone\n"],
             ["one", "$de", "o|n"],
+            // Up and Down while typing, after what moves the cursor by an edit
+            ["abcdef\nabcdefgh", "A<BS><BS><Down>x<Esc>", "abcd\nabcd|xefgh"],
+            ["abcdefgh\nabcdef", "jAx<BS><BS><Up>x<Esc>", "abcde|xfgh\nabcde"],
+            ["abcdef\nx\nabcdefgh", "A<BS><Down><Down>x<Esc>", "abcde\nx\nabcde|xfgh"],
+            ["abcd efg\nabcd efgh", "$dbi<Down>x<Esc>", "abcd g\nabcd |xefgh"],
+            ["abcdef\nabcdefgh", "$XXi<Down>x<Esc>", "abcf\nabc|xdefgh"],
             // l fails on a line's last character, which ends a macro
             ["abcdef", "qalxq09@a", "ad|f"],
             ["abc\nxyz", "qaqqalx@aqj0@a", "ac\nx|z"],

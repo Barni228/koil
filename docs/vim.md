@@ -26,6 +26,11 @@
   cursor, where Koil draws a bar (`insertBar`). Outside insert mode the
   `TextArea` is `readOnly`, so macOS doesn't open the accent picker on held
   keys and only vim edits the text.
+  Its Up and Down go by the column it kept as its cursor was last put
+  somewhere, which an edit of vim's that takes the cursor along isn't
+  (Backspace, or `db` before `i`): they went to where the cursor was before
+  what was deleted, so after such an edit the cursor is put where it is
+  before the editor's next key (`editorKey`).
   Changing `readOnly` makes the editor scroll to a stale cursor position, so
   `setMode` restores the view and then scrolls only if the cursor is out of it
   (`showCursor`: to all of the character under the block, and the padding
