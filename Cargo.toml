@@ -1,6 +1,6 @@
 [package]
 name = "koil"
-version = "0.1.0"
+version = "1.0.0"
 edition = "2024"
 description = "File manager that works like a text editor, with vim"
 repository = "https://github.com/Barni228/koil"
