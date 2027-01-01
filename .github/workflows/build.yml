@@ -177,7 +177,8 @@ jobs:
         uses: actions/deploy-pages@v5
 
   # Pushing a tag like v0.1.0 publishes both installers as a GitHub release,
-  # if the tests pass.
+  # if the tests pass, with the notes in release-notes/v0.1.0.md above the
+  # ones GitHub generates (those alone if there's no such file).
   release:
     if: startsWith(github.ref, 'refs/tags/v')
     needs: [windows, macos, test]
@@ -185,6 +186,9 @@ jobs:
     permissions:
       contents: write
     steps:
+      # For release-notes/. Before the download, as it empties the dir.
+      - uses: actions/checkout@v7
+
       # Only the installers: the web job's github-pages artifact (a tar)
       # is for the pages job.
       - uses: actions/download-artifact@v8
@@ -196,4 +200,5 @@ jobs:
       - uses: softprops/action-gh-release@v3
         with:
           files: dist/*
+          body_path: release-notes/${{ github.ref_name }}.md
           generate_release_notes: true

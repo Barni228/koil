@@ -280,4 +280,7 @@ A line a file; `docs/layout.md` says what each has, by function.
   upload-pages-artifact v5, deploy-pages v5).
 - Releases: `cargo release <level> --execute`. `Cargo.toml` makes it skip
   crates.io (`publish = false`) and run only on `main`, and it needs a clean
-  working tree.
+  working tree. Commit the release's notes first, as
+  `release-notes/v<version>.md` (named as the tag): CI puts them on the
+  GitHub release, above the ones GitHub generates, and without the file
+  publishes it with only those.
